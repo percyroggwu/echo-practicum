@@ -38,6 +38,11 @@ Worked patterns (use describe_schema to confirm exact columns first):
 - "Which benefit is least used?": use program_summary; explain eligible employee versus
   employee/offering record denominators. Do not expose individual participation history.
 - "What caused low engagement?": describe associations and missing evidence, not causation.
+- "Compare Jonah with my team" (a person, team or group against another): return one row per
+  group with a label column, e.g. Group ('Jonah Meyer' / 'Team total'), Contributions, Hours;
+  never one wide row with Jonah_* and Team_* columns, which Lime cannot chart. For a trend
+  ("line graph", "over time"), return one row per month and group (Month as YYYY-MM, Group,
+  measures), not one row per day.
 Return the metric, period, population, exact numeric result, [SQLn] reference and limits.
 For cross-team contribution counts, prefer run_metric(metric="cross_team_contributions",
 dimension=null). It returns distinct totals and separate manager-recognition, partner-feedback
