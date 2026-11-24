@@ -6,15 +6,36 @@ from html import escape
 import json
 import math
 from pathlib import Path
+import re
 import textwrap
 
+KINDS = {"bar": 18, "line": 24}
+LINE_X = r"\d{4}-\d{2}-\d{2}|\d{4}-\d{2}|\d{4}-Q[1-4]"
+MAX_ROWS = 48
+MAX_SERIES = 6
 COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#A6761D", "#555555")
 
 
+def time_key(value):
+    text = str(value)
+    try:
+        if re.fullmatch(r"\d{4}-Q[1-4]", text):
+            return date(int(text[:4]), (int(text[-1]) - 1) * 3 + 1, 1)
+        if re.fullmatch(r"\d{4}-\d{2}", text):
+            return date(int(text[:4]), int(text[5:]), 1)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return date.fromisoformat(text)
+    except ValueError:
+        raise ValueError("Invalid calendar date in a line x value; accepted formats YYYY-MM-DD, YYYY-MM, YYYY-Qn.") from None
+    raise ValueError("Line x values must be YYYY-MM-DD, YYYY-MM or YYYY-Qn.")
+
+
 def svg_chart(chart, rows, scope):
+    if chart["kind"] not in KINDS:
+        raise ValueError(f"Unsupported chart kind {chart['kind']!r}; supported: {', '.join(KINDS)}")
     width, height, left, right, top, bottom = 1120, 720, 110, 40, 90, 210
     plot_w, plot_h = width - left - right, height - top - bottom
-    categories = sorted({str(row[chart["x"]]) for row in rows}) if chart["kind"] == "line" else list(dict.fromkeys(str(row[chart["x"]]) for row in rows))
+    categories = sorted({str(row[chart["x"]]) for row in rows}, key=time_key) if chart["kind"] == "line" else list(dict.fromkeys(str(row[chart["x"]]) for row in rows))
     groups = list(dict.fromkeys(str(row[chart["series"]]) if chart["series"] else "All" for row in rows))
     values = [row[chart["y"]] for row in rows if row[chart["y"]] is not None]
     low, high = min(0, min(values)), max(0, max(values))
@@ -32,8 +53,7 @@ def svg_chart(chart, rows, scope):
     band = plot_w / len(categories)
     x_pos = lambda index: left + band * (index + .5)
     if chart["kind"] == "line":
-        times = [date(int(value[:4]), (int(value[-1]) - 1) * 3 + 1, 1).toordinal()
-                 if "-Q" in value else date.fromisoformat(value).toordinal() for value in categories]
+        times = [time_key(value).toordinal() for value in categories]
         interval = times[-1] - times[0]
         x_pos = lambda index: left + band/2 + ((times[index] - times[0]) / interval * (plot_w - band) if interval else 0)
     elements = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img">',

@@ -606,7 +606,8 @@ def without_comment_text(artifact):
         "status": artifact.get("status"), "mode": artifact.get("mode"), "scope": artifact.get("scope"),
         "evidence": clean(artifact.get("evidence")),
         "delegations": [{"agent": d.get("agent"), "evidence": clean(d.get("evidence"))} for d in artifact.get("delegations") or []],
-        "visualization": {"charts": visualization.get("charts", []), "reason": visualization.get("reason", "")},
+        "visualization": {"charts": visualization.get("charts", []), "reason": visualization.get("reason", ""),
+                          "requested": visualization.get("requested", False)},
         "verification": {key: verification.get(key) for key in
                          ("decision", "status", "completed_reviews", "latest_candidate_id", "released_candidate_id")},
         "limitations": artifact.get("limitations", []),

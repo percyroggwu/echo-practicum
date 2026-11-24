@@ -1,11 +1,11 @@
 """Lime: an independent model chooses evidence-bound indicator charts."""
 
 from dataclasses import dataclass, asdict, field
-from datetime import date
 import json
 import math
 import re
 
+from .chart_export import KINDS, LINE_X, MAX_ROWS, MAX_SERIES, export_charts, time_key
 from .runtime import RunBudget, function_tool, reject_calls, decline_tool, parse_decline
 from .execution_log import record, error_summary
 from .capture import checkpoint, checkpoint_progress
@@ -44,16 +44,37 @@ Examples (column names apply only if present in the supplied SQL rows):
 Use titles/labels in clear English, including the actual metric. Explain why the chosen
 chart relates to the question, or what evidence is missing. A failed schema check is tool
 feedback: correct the plan using existing rows, never disguise an unsupported indicator.
+""" + f"""Chart rules: supported kinds are {', '.join(KINDS)}. A line x must match YYYY-MM-DD,
+YYYY-MM or YYYY-Qn, one format per chart. series and denominator are exact column names or
+null, never sentences. Provide one row per (x, series). A histogram or distribution is a bar
+chart over bins Cherry already computed (x = bin label, in row order). For scatter, bubble,
+stacked, pie or other unsupported types, use decline_task naming the type and offer the
+nearest bar or line chart. If the source mixes row types (e.g. monthly rows plus NULL-month
+total rows), say so in the reason and submit charts=[] or decline; do not guess.
+Limits: at most {MAX_ROWS} rows, {MAX_SERIES} series, and {KINDS['line']} line or {KINDS['bar']} bar categories.
 """
+CHART_RULES_FOR_LIME = INSTRUCTIONS
 
 CHART_FIELDS = {"source_id", "kind", "x", "y", "series", "title", "x_label", "y_label", "unit", "denominator"}
 chart_schema = {"type": "object", "properties": {
-    "source_id": {"type": "string"}, "kind": {"type": "string", "enum": ["bar", "line"]},
+    "source_id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
     "x": {"type": "string"}, "y": {"type": "string"},
     "series": {"type": ["string", "null"]}, "title": {"type": "string"},
     "x_label": {"type": "string"}, "y_label": {"type": "string"},
     "unit": {"type": "string"}, "denominator": {"type": ["string", "null"]}},
     "required": sorted(CHART_FIELDS), "additionalProperties": False}
+
+
+class ChartError(ValueError):
+    def __init__(self, message, owner):
+        super().__init__(message)
+        self.owner = owner
+
+
+class ChartPlanError(RuntimeError):
+    def __init__(self, message, owner):
+        super().__init__(message)
+        self.owner = owner
 
 
 @dataclass
@@ -78,8 +99,8 @@ def validate_visuals(plan, evidence, scope):
     for index, chart in enumerate(plan["charts"]):
         if not isinstance(chart, dict) or set(chart) != CHART_FIELDS:
             raise ValueError("Chart fields differ from the required schema.")
-        if chart["kind"] not in {"bar", "line"}:
-            raise ValueError("Supported chart types are bar and line.")
+        if chart["kind"] not in KINDS:
+            raise ChartError(f"charts[{index}].kind={chart['kind']!r} is unsupported; supported kinds: {', '.join(KINDS)}.", "Lime")
         for key in CHART_FIELDS - {"series", "denominator"}:
             if not isinstance(chart[key], str) or not 1 <= len(chart[key].strip()) <= 160:
                 raise ValueError("Chart references and labels must be nonempty bounded strings.")
@@ -90,46 +111,79 @@ def validate_visuals(plan, evidence, scope):
         if source is None or "sql" not in source or source.get("producer") != "Cherry" or source.get("scope") != scope.__dict__:
             raise ValidationError("visual_source", f"charts[{index}].source_id", "Select existing SQL evidence produced by Cherry in the authorized scope.", item_index=index)
         rows = source.get("rows")
-        if source.get("truncated") or not isinstance(rows, list) or not 1 <= len(rows) <= 48:
-            raise ValueError("Charts require 1-48 complete rows; ask Cherry to aggregate larger results.")
-        columns = [chart[key] for key in ("x", "y", "series", "denominator") if chart[key] is not None]
-        if any(not isinstance(row, dict) or any(col not in row for col in columns) for row in rows):
-            raise ValidationError("visual_columns", f"charts[{index}]", "Every chart column must exist in every source row. Select columns from the supplied source.", item_index=index)
-        values, keys, groups, categories = [], set(), set(), set()
-        for row in rows:
+        if source.get("truncated") or not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
+            raise ChartError(f"charts[{index}]: {chart['source_id']} must have 1-{MAX_ROWS} complete rows (truncated={bool(source.get('truncated'))}, "
+                             f"rows={len(rows) if isinstance(rows, list) else 'invalid'}); ask Cherry to aggregate larger results.", "Cherry")
+        if any(not isinstance(row, dict) for row in rows):
+            raise ValueError(f"charts[{index}]: every source row must be an object.")
+        fields = [key for key in ("x", "y", "series", "denominator") if chart[key] is not None]
+        for key in fields:
+            if not any(chart[key] in row for row in rows):
+                # The submitted value is model text (it was a sentence naming an employee once): never echo it.
+                raise ChartError(f"charts[{index}].{key} is not a column of {chart['source_id']}. Available columns: {sorted(rows[0])}. "
+                                 "series and denominator must be exact column names or null, never prose.", "Lime")
+        if any(token in chart["y"].lower() for token in ("percent", "rate", "mean", "avg")) and not chart["denominator"]:
+            raise ChartError(f"charts[{index}].denominator is null but y={chart['y']!r} is a rate/mean; name the source denominator column.", "Lime")
+        problems = []
+        def flag(message, found):
+            if found:
+                problems.append(f"{message} in {len(found)} of {len(rows)} rows (rows {', '.join(map(str, found[:5]))})")
+        for key in fields:
+            flag(f"column {chart[key]!r} ({key}) is absent", [i for i, row in enumerate(rows) if chart[key] not in row])
+        if problems:
+            problems.append("a column present in only some rows usually means mixed row types (e.g. monthly rows plus total rows)")
+            raise ChartError(f"charts[{index}]: " + "; ".join(problems) + ".", "Cherry")
+        values, keys, groups, categories, formats, bad = [], set(), set(), set(), set(), {}
+        dup, bad_x, bad_y, bad_den, long_label = [], [], [], [], []
+        for position, row in enumerate(rows):
             x = row[chart["x"]]
             group = row[chart["series"]] if chart["series"] else "All"
+            for name, value, label in ((chart["x"], x, "x"), (chart["series"], group, "series")):
+                if value is None or isinstance(value, (dict, list)):
+                    bad.setdefault(f"{label} column {name!r} is null or non-scalar", []).append(position)
             if x is None or isinstance(x, (dict, list)) or group is None or isinstance(group, (dict, list)):
-                raise ValueError("Category/series values must be non-null scalars.")
+                continue
             if len(str(x)) > 100 or len(str(group)) > 100:
-                raise ValueError("Category/series labels are too long.")
+                long_label.append(position)
             key = (str(x), str(group))
             if key in keys:
-                raise ValueError("Duplicate category/series rows: choose a real series or ask Cherry to aggregate.")
+                dup.append(position)
             keys.add(key); groups.add(str(group)); categories.add(str(x))
-            if chart["kind"] == "line" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}|\d{4}-Q[1-4]", str(x)):
-                raise ValueError("Line charts require ISO dates or YYYY-Qn quarter labels.")
             if chart["kind"] == "line":
-                if "-Q" in str(x):
-                    date(int(str(x)[:4]), (int(str(x)[-1]) - 1) * 3 + 1, 1)
-                else:
-                    date.fromisoformat(str(x))
+                try:
+                    if not re.fullmatch(LINE_X, str(x)):
+                        raise ValueError
+                    time_key(x)
+                    formats.add("Q" if "Q" in str(x) else len(str(x)))
+                except ValueError:
+                    bad_x.append(position)
             y = row[chart["y"]]
             if y is not None and (type(y) not in {int, float} or not math.isfinite(y)):
-                raise ValueError("Indicator values must be finite SQL numbers or null, never generated strings.")
-            if y is not None:
+                bad_y.append(position)
+            elif y is not None:
                 values.append(y)
-            denominator = row[chart["denominator"]] if chart["denominator"] else None
-            if chart["denominator"] and (type(denominator) not in {int, float} or not math.isfinite(denominator) or denominator < 0):
-                raise ValueError("Denominators must be finite nonnegative source numbers.")
-            if chart["denominator"] and denominator == 0 and y is not None:
-                raise ValueError("A displayed mean/rate cannot have a zero denominator; return null for unavailable coverage.")
-        if not values or len(groups) > 6 or len(categories) > (24 if chart["kind"] == "line" else 18):
-            raise ValueError("Chart lacks numeric values or has too many categories/series for a readable export.")
-        if chart["kind"] == "line" and len({"quarter" if "-Q" in value else "date" for value in categories}) != 1:
-            raise ValueError("Do not mix date and quarter formats in one temporal chart.")
-        if any(token in chart["y"].lower() for token in ("percent", "rate", "mean", "avg")) and not chart["denominator"]:
-            raise ValueError("Rates/means require a source denominator column.")
+            if chart["denominator"]:
+                d = row[chart["denominator"]]
+                if type(d) not in {int, float} or not math.isfinite(d) or d < 0 or (d == 0 and y is not None):
+                    bad_den.append(position)
+        for message, found in bad.items():
+            flag(message, found)
+        flag("x/series label longer than 100 characters", long_label)
+        flag(f"duplicate (x, series) pairs for x={chart['x']!r}, series={chart['series']!r}", dup)
+        if bad_x:
+            flag(f"x column {chart['x']!r} is not a line date (accepted: YYYY-MM-DD, YYYY-MM, YYYY-Qn)", bad_x)
+        elif len(formats) > 1:
+            problems.append(f"x column {chart['x']!r} mixes date formats (use one of YYYY-MM-DD, YYYY-MM, YYYY-Qn per chart)")
+        flag(f"y column {chart['y']!r} is non-numeric or non-finite", bad_y)
+        flag(f"denominator {chart['denominator']!r} is non-numeric, negative, or zero where y is present", bad_den)
+        if not values:
+            problems.append(f"y column {chart['y']!r} has no numeric values")
+        if len(groups) > MAX_SERIES:
+            problems.append(f"{len(groups)} series exceed the maximum of {MAX_SERIES}")
+        if len(categories) > KINDS[chart["kind"]]:
+            problems.append(f"{len(categories)} x categories exceed the {chart['kind']} maximum of {KINDS[chart['kind']]}")
+        if problems:
+            raise ChartError(f"charts[{index}] on {chart['source_id']}: " + "; ".join(problems) + ".", "Cherry")
     return plan
 
 
@@ -164,7 +218,7 @@ class LimeAgent:
                               "review_feedback": feedback, "scope": self.scope.__dict__}, ensure_ascii=False)
         if len(payload) > 150_000:
             raise ValueError("Visualization evidence is too large; narrow the query.")
-        history, trace = [{"role": "user", "content": payload}], []
+        history, trace, failed, last = [{"role": "user", "content": payload}], [], set(), None
         for attempt in range(3):
             self.budget.consume("model")
             turn = self.budget.respond(self.model, with_policies(INSTRUCTIONS), history, self.tools, True)
@@ -186,9 +240,12 @@ class LimeAgent:
                 continue
             call = turn.calls[0]
             self.budget.consume("tool")
+            if call.arguments in failed:
+                raise ChartPlanError(str(last), getattr(last, "owner", "Lime"))
             try:
                 plan = validate_visuals(json.loads(call.arguments), evidence, self.scope)
             except (ValueError, TypeError, KeyError) as error:
+                failed.add(call.arguments); last = error
                 record("structured_response_repair", agent="Lime", **error_summary(error))
                 diagnostic = rejection_diagnostic(error, "Lime", call.name, attempt + 1, attempt + 1)
                 self.diagnostics["rejected_attempts"].append(diagnostic)
@@ -202,10 +259,9 @@ class LimeAgent:
             for entry in self.diagnostics["rejected_attempts"]:
                 entry.update(resolution="accepted_visual_submission", accepted_model_turn=attempt + 1)
             return VisualizationResult(plan["charts"], plan["reason"], self.mode, trace, diagnostics=self.diagnostics)
-        raise RuntimeError("Lime did not return a valid evidence-bound chart plan.")
+        raise ChartPlanError(str(last) if last else "Lime did not return a valid evidence-bound chart plan.", getattr(last, "owner", "Lime"))
 
     @staticmethod
     def export(visualization, evidence, scope, output_dir):
-        from .chart_export import export_charts
         plan = validate_visuals({key: visualization[key] for key in ("charts", "reason")}, evidence, scope)
         return export_charts(plan["charts"], evidence, scope, output_dir)

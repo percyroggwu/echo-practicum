@@ -732,6 +732,20 @@ class OriginalContractTests(unittest.TestCase):
         self.assertIn("No chart was requested", candidate.visualization["reason"])
         self.assertEqual(agent.chart_blocks("Show a chart of recognition scores.", candidate, failure), failure)
 
+    def test_requested_chart_failure_reason_names_cause(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        agent = original_agent(Scripted())
+        agent.chart_outcomes = {}
+        class Boom(RuntimeError): owner = "Cherry"
+        candidate = SimpleNamespace(answer="a", evidence=[], diagnostics={}, visualization={})
+        with patch("agents.original.LimeAgent.plan", side_effect=Boom("x column has NULL values")):
+            failure = agent.plan_chart({"include_chart": True}, candidate, "Show a line chart.", [], None, None, set())
+        self.assertTrue(candidate.visualization["reason"].startswith("Requested chart could not be built:"))
+        self.assertIn("NULL values", candidate.visualization["reason"])
+        self.assertIs(candidate.visualization["requested"], True)
+        self.assertEqual((failure["owner"], failure["message"]), ("Cherry", "x column has NULL values"))
+
     def test_repair_answers_each_open_correction_and_keeps_disputes(self):
         def silent(context, tool):
             value = answer(context, tool)

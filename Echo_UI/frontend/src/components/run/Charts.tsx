@@ -209,11 +209,15 @@ function ExportDialog({ spec, runId, rows, onClose }: { spec: ChartSpec; runId: 
 }
 
 export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: ChartSpec; evidence: SqlEvidence; height?: number; runId?: string }) {
-  const { data, series } = pivot(spec, evidence.rows)
+  const pivoted = pivot(spec, evidence.rows)
+  const { series } = pivoted
+  // ISO dates, YYYY-MM and YYYY-Qn sort correctly as strings.
+  const data = spec.kind === 'line' ? [...pivoted.data].sort((a, b) => String(a[spec.x]).localeCompare(String(b[spec.x]))) : pivoted.data
   const single = series.length === 1
   const [asking, setAsking] = useState(false)
   const axis = { stroke: 'currentColor', fontSize: 11, tickLine: false, axisLine: false }
   const Chart = spec.kind === 'bar' ? BarChart : LineChart
+  if (spec.kind !== 'bar' && spec.kind !== 'line') return <p className="text-sm text-slate-500">Chart type not supported: {String(spec.kind)}</p>
   // With a run to export from, clicking the chart offers to open it in Power BI, Tableau or Excel.
   const clickable = runId
     ? {

@@ -18,6 +18,16 @@ function friendlyFailure(meta: RunMeta) {
     : "Echo couldn't finish this answer. This is usually a temporary model limit or outage — try again later, or try demo mode."
 }
 
+/** Shown where the chart would be when the question asked for one and none could be built. */
+export function ChartFailedNote({ reason }: { reason: string }) {
+  return (
+    <div role="note" className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+      <div className="font-semibold">Requested chart could not be built</div>
+      <p className="mt-1 text-xs">{reason}</p>
+    </div>
+  )
+}
+
 /** Answer text with numbered source markers; data sources expand inline, comments stay redacted. */
 export function SourcedText({ text, sources, onOpen, onOpenPulse }: { text: string; sources: Map<string, SqlEvidence | null>; onOpen: (id: string) => void; onOpenPulse: () => void }) {
   const parts: (string | string)[] = []
@@ -171,6 +181,8 @@ export default function AnswerBubble({ meta, artifact, onOpenPulse }: { meta: Ru
           <SqlBlock evidence={opened} />
         </div>
       )}
+
+      {!chart && artifact.visualization?.requested && artifact.visualization.reason && <ChartFailedNote reason={artifact.visualization.reason} />}
 
       {chart && chartSource && (
         <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">

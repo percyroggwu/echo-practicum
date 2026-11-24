@@ -10,7 +10,7 @@ import { ALL_AGENTS, type AgentName } from '../lib/agents'
 import { isSql, type Artifact, type Example, type RunMeta, type SqlEvidence, type TriangleSide } from '../lib/api'
 import { ROLES } from './AgentStage'
 import DiscoverySection from './DiscoverySection'
-import { SourcedText } from './AnswerBubble'
+import { ChartFailedNote, SourcedText } from './AnswerBubble'
 import Fold from './Fold'
 import StateOfTeam from './StateOfTeam'
 import { ActionIcon, Tiles, answerActions, toneStyle } from './visual'
@@ -337,6 +337,7 @@ export default function Brief({
   const queries = [...sources.values()].filter((e): e is SqlEvidence => !!e && !e.sql.startsWith('--'))
   const chart = artifact.visualization?.charts?.[0]
   const chartSource = chart ? sources.get(chart.source_id) : null
+  const chartFailed = !chart && !!artifact.visualization?.requested && !!artifact.visualization?.reason
   const verified = artifact.verification?.decision === 'accept' && artifact.verification?.status !== 'failed' && artifact.status === 'complete'
   const opened = openSource ? sources.get(openSource) : null
   const made = artifact.made
@@ -485,11 +486,14 @@ export default function Brief({
             </section>
           )}
           {/* The work's journey and its chart sit side by side on wide screens. */}
+          {/* A requested chart that failed says so in its slot, so the journey is never mistaken for it. */}
           {artifact.journey ? (
-            <div className={clsx('grid gap-4', chartFold && '2xl:grid-cols-2')}>
+            <div className={clsx('grid gap-4', (chartFold || chartFailed) && '2xl:grid-cols-2')}>
               <WorkJourney steps={artifact.journey.steps} quarter={artifact.journey.quarter} />
-              {chartFold}
+              {chartFailed ? <ChartFailedNote reason={artifact.visualization!.reason!} /> : chartFold}
             </div>
+          ) : chartFailed ? (
+            <ChartFailedNote reason={artifact.visualization!.reason!} />
           ) : (
             chartFold
           )}

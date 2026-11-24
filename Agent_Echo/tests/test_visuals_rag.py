@@ -6,6 +6,7 @@ from copy import deepcopy
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -17,7 +18,8 @@ from agents import AccessScope, VanillaAgent, LimeAgent, ZeroSugarAgent, Origina
 from agents.connections import ModelRegistry
 from agents.model import ConfigurationError, ModelTurn, ScriptedDemoModel
 from agents.preflight import check_connections
-from agents.lime import validate_visuals
+from agents.lime import validate_visuals, ChartError, ChartPlanError
+from agents.chart_export import KINDS, svg_chart
 from agents.vanilla import sentiment_summary, validate_sentiment_labels, SENTIMENT_LABELS
 from agents.sentiment_rubric import SENTIMENT_RUBRIC_VERSION
 from agents.data_access import ScopedData
@@ -114,6 +116,73 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual(len(result.tool_trace), 2)
         self.assertIn("existing SQL", model.histories[1][-1]["output"])
 
+
+    def month_rows(self, months):
+        return [{"Team": "A", "Month": m, "Mean_Score": 3.0 + i, "Responses": 5} for i, m in enumerate(months)]
+
+    def test_line_accepts_year_month_and_sorts_chronologically(self):
+        sources = evidence(); sources[0]["rows"] = self.month_rows(["2026-09", "2026-07", "2026-08"])
+        proposed = plan(); proposed["charts"][0]["x"] = "Month"
+        validate_visuals(proposed, sources, SCOPE)
+        svg = svg_chart(proposed["charts"][0], sources[0]["rows"], SCOPE)
+        self.assertLess(svg.index(">2026-07<"), svg.index(">2026-08<"))
+        self.assertLess(svg.index(">2026-08<"), svg.index(">2026-09<"))
+        xs = [float(m) for m in re.findall(r'<circle cx="([\d.]+)"', svg)]
+        self.assertEqual(xs, sorted(xs))
+        self.assertEqual(re.findall(r"Mean_Score=([\d.]+)", svg), ["4.0", "5.0", "3.0"])
+
+    def test_renderer_rejects_unknown_kind(self):
+        chart = plan()["charts"][0]; chart["kind"] = "pie"
+        with self.assertRaisesRegex(ValueError, "Unsupported chart kind 'pie'"):
+            svg_chart(chart, evidence()[0]["rows"], SCOPE)
+
+    def test_every_supported_kind_validates_and_exports(self):
+        for kind in KINDS:
+            proposed = plan(); proposed["charts"][0]["kind"] = kind
+            with self.subTest(kind=kind), TemporaryDirectory() as output:
+                validate_visuals(proposed, evidence(), SCOPE)
+                files = LimeAgent.export(proposed, evidence(), SCOPE, output)
+                ET.fromstring(Path(files[0]["svg"]).read_text(encoding="utf-8"))
+
+    def test_histogram_is_bar_over_prebinned_rows(self):
+        bins = ["0-10", "10-20", "20-30", "5-9"]
+        sources = evidence(); sources[0]["rows"] = [{"Bin": b, "Count": i + 1} for i, b in enumerate(bins)]
+        proposed = {"charts": [{"source_id": "SQL1", "kind": "bar", "x": "Bin", "y": "Count", "series": None, "denominator": None,
+            "title": "Distribution", "x_label": "Bin", "y_label": "Count", "unit": "Employees"}], "reason": "Cherry binned the scores."}
+        validate_visuals(proposed, sources, SCOPE)
+        svg = svg_chart(proposed["charts"][0], sources[0]["rows"], SCOPE)
+        positions = [svg.index(f">{b}<") for b in bins]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_visual_errors_name_field_columns_and_counts(self):
+        proposed = plan(); proposed["charts"][0]["denominator"] = "the number of responses"
+        with self.assertRaises(ChartError) as caught:
+            validate_visuals(proposed, evidence(), SCOPE)
+        self.assertIn("charts[0].denominator", str(caught.exception))
+        self.assertIn("Available columns", str(caught.exception))
+        self.assertEqual(caught.exception.owner, "Lime")
+        sources = evidence(); sources[0]["rows"][0]["Survey_Date"] = None; sources[0]["rows"][1]["Survey_Date"] = None
+        with self.assertRaises(ChartError) as caught:
+            validate_visuals(plan(), sources, SCOPE)
+        self.assertIn("2 of", str(caught.exception))
+        self.assertEqual(caught.exception.owner, "Cherry")
+
+    def test_identical_resubmission_stops_lime_after_two_calls(self):
+        invalid = plan(); invalid["charts"][0]["denominator"] = "prose here"
+        model = SequenceModel([tool_turn("submit_visuals", invalid), tool_turn("submit_visuals", invalid), tool_turn("submit_visuals", plan())])
+        with self.assertRaises(ChartPlanError) as caught:
+            LimeAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", evidence())
+        self.assertEqual(len(model.histories), 2)
+        self.assertEqual(caught.exception.owner, "Lime")
+        self.assertIn("Available columns", str(caught.exception))
+
+    def test_null_x_rows_report_cherry_as_owner(self):
+        sources = evidence(); sources[0]["rows"][2]["Survey_Date"] = None
+        bad = plan()
+        model = SequenceModel([tool_turn("submit_visuals", bad)] * 1 + [tool_turn("submit_visuals", {**bad, "reason": "second"}), tool_turn("submit_visuals", {**bad, "reason": "third"})])
+        with self.assertRaises(ChartPlanError) as caught:
+            LimeAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", sources)
+        self.assertEqual(caught.exception.owner, "Cherry")
 
 
 class RagAndConnectionTests(unittest.TestCase):
