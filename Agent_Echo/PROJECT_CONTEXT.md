@@ -1,5 +1,67 @@
 # Echo: current project context
 
+## Chart pipeline (Cherry and Lime), 2026-11-25
+
+Branch `chart-pipeline`, cut from `main` at `24920c4` (PR #12 merge; `main` already holds PRs #9-#12). Not pushed:
+the user runs one Live round first, then pushes and opens the PR. Commits: `774cfef` charts export on the
+result's (narrowed) scope; `4c5298c` a per-case Cherry pattern (one row per group), superseded and deleted by
+`a422a2a`, the general fix below. Run outputs stay local.
+
+**Why.** UI Live run 2026-11-18 23:19 UTC (`Echo_UI/runs/20261118_181917_7bdbf4`, log
+`reports/logs/20261118_231918_65f866924653.jsonl`) asked for a monthly line graph. Cherry mixed monthly rows with
+NULL-month totals in one result (and used `YYYY-MM`, which Lime then rejected); Lime put a sentence in `denominator`
+and resubmitted the same spec 8 times against a generic `visual_columns` error; each repair draft re-ran Lime on
+unchanged evidence and routed the fix to Original only; the run hit the 32-call limit mid-review (partial).
+Earlier runs (17:40, 17:45 local) failed on one wide row (`Jonah_*`, `Team_*`). The UI showed the presenter's
+WorkJourney bars, which read as the requested chart. Five read-only researcher reports led to the plan below.
+
+**What changed (`a422a2a`), for any chart kind.**
+- **One contract.** [chart_export.py](agents/chart_export.py) holds `KINDS` (`bar` 18, `line` 24 x values),
+  `LINE_X`, `MAX_ROWS` 48, `MAX_SERIES` 6 and `time_key`. Lime validates with them; Cherry's prompt is built from
+  them. Line x accepts `YYYY-MM-DD`, `YYYY-MM` and `YYYY-Qn`, sorted by date; an unknown kind raises.
+- **Cherry** ([cherry.py](agents/cherry.py) `CHART_DATA_RULES`): one long-format query per chart, totals in a
+  separate query, no NULL x or group, first-of-month dates, denominators beside averages, histograms binned in
+  SQL, scatter/bubble declared unsupported. Original adds `chart_requested` to Cherry's context when Lime is planned.
+- **Lime** ([lime.py](agents/lime.py)): the validator collects every row problem into one `ChartError` naming
+  fields, columns, counts and row indices (never row or submitted values) with an owner: `Cherry` for data shape,
+  `Lime` for the spec. An identical failed resubmission ends the plan with `ChartPlanError`. Histograms are bars
+  over Cherry's bins; other kinds are declined with the nearest bar or line offered.
+- **Original** ([original.py](agents/original.py)): chart failures are memoised per evidence fingerprint (Lime is
+  not re-run on the same rows), the chart correction goes to the error's owner, and the repair loop stops on
+  `chart_unfixable` or `budget_reserve` (fewer than `REVIEW_RESERVE_CALLS` = 8 model calls left). The reason reads
+  "Requested chart could not be built: ..."; `visualization.requested` records whether the question asked for one.
+  The log event `chart_planning_failed` keeps only the error category and owner.
+- **Run and UI.** `run_agent.py` keeps the artifact when chart export fails. `Echo_UI/backend/app.py` passes
+  `requested`; Brief and AnswerBubble show an amber "Requested chart could not be built" note in the chart slot
+  (WorkJourney stays beside it); the run chart sorts line x and names unsupported kinds. Restart the server.
+- **Deferred.** A Lime row filter (only if Cherry still mixes row types), stacked bars, scatter/bubble,
+  multi-chart UI, and ZeroSugar's repeated `finding_missing` (one call per draft).
+- **Tests.** 120 tests in the 7 touched files pass (about 18 new; one budget test now expects the review reserve
+  to stop the loop instead of `workflow_call_limit`); frontend build passes. No full suite (user decision), no
+  browser check. Commands: [TESTING_AND_RAG.md](TESTING_AND_RAG.md#chart-pipeline-checks).
+- **Expected cost.** About +130 tokens per Cherry call and +170 per Lime call (prompt text); far fewer calls when
+  a chart fails (the incident spent 12 Lime calls and about 20 of 32 calls on repeats). An estimate, not measured.
+
+### Live round before the push (user-run)
+
+From `Agent_Echo`, each with `.\.venv\Scripts\python.exe run_agent.py original --database discovery_v1
+--manager M14 --start 2025-10-01 --end 2026-06-30 --profile gw_azure --run-seconds 1000 --question "<question>"
+--output reports/<report>.json`. Each run also writes `reports/logs/<run_id>.jsonl` and, for an accepted chart,
+`reports/visuals/<id>/`. The same questions can be asked from the UI Live mode (outputs in `Echo_UI/runs/<id>/`).
+
+| Report | Question | What we expect to see |
+|---|---|---|
+| `reports/chart_m14_line_1.json`, `_2.json` | "For Q2 2026, show a line chart of Jonah's contributions to other teams per month compared with my team's average per person." | Cherry: a long-format query with Month `2026-04-01`..`2026-06-01` and a group label, totals in another query. Lime: kind `line`, accepted in 1-2 calls, no identical resubmission. Status complete; SVG exported |
+| `reports/chart_m14_bar_1.json` | "For Q2 2026, compare Jonah's contributions and hours for other teams with my team's average per person in a bar chart." | One row per group (no `Jonah_*`/`Team_*` columns); Lime kind `bar`; a per-person average carries a people denominator |
+| `reports/chart_m14_histogram_1.json` | "For Q2 2026, show a histogram of hours per cross-team contribution for my team." | Cherry bins hours with `CASE` (one row per bin, in bin order); Lime kind `bar` over the bins |
+| `reports/chart_m14_bubble_1.json` | "For Q2 2026, show a bubble chart of my team's contributions, hours and people by partner team." | Lime declines naming bubble and offers a bar; `visualization.requested` true; reason states the cause; the UI shows the amber note; the loop stops with `requested_specialist_declined`, `chart_unfixable` or `budget_reserve`, never `workflow_call_limit` |
+| `reports/chart_m14_nochart_1.json` | "For Q2 2026, how many contributions did Jonah make to other teams and how many hours?" | Control: no Lime call, `requested` false or no chart planned, numbers unchanged (8 contributions, 117 h) |
+
+In every chart run: Lime `structured_response_repair` events name a field or column; a Lime failure is followed
+by `repair_requested` with the owner (`Cherry` for data shape) or by `repair_reuse`
+`same_evidence_same_failure`; any stop is `chart_unfixable` or `budget_reserve`, never the call limit; total
+model calls and tokens below the 23:19 run's. Then push `chart-pipeline` and open the PR.
+
 ## Discovery implementation status, 2026-11-18
 
 Branch `discovery-phases-0-5` is merged into `main` (PR #9, `ae1aff5`, 2026-11-18), after `main`'s UI redesign
