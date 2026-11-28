@@ -141,12 +141,15 @@ export type Review = {
   clarification_question: string | null
 }
 
+export type ChartKind = 'bar' | 'line' | 'histogram' | 'stacked_bar' | 'scatter' | 'bubble' | 'pie' | 'heatmap'
+
 export type ChartSpec = {
   source_id: string
-  kind: string
+  kind: ChartKind
   x: string
   y: string
   series?: string
+  size?: string | null
   title: string
   x_label: string
   y_label: string

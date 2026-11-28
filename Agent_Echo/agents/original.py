@@ -12,6 +12,7 @@ from .cherry import CherryAgent
 from .vanilla import VanillaAgent
 from .zero_sugar import ReviewRepairNeeded, candidate_id, ZeroSugarAgent
 from .lime import LimeAgent
+from .chart_export import CHART_REQUEST
 from .runtime import RunBudget, Specialist, function_tool, AgentResult, AgentRunError, reject_calls
 from .execution_log import record, error_summary, explain_failure
 from .findings import safe_follow_up, clarification_question, unresolved_follow_up
@@ -110,7 +111,6 @@ PLANNING_INSTRUCTIONS = """Plan Echo's scoped analysis. Return exactly one submi
   team's help, or null.
 - """ + DISCOVERY_PLANNING_RULE
 REVIEW_RESERVE_CALLS = 8  # model calls kept for the final review, so a repair draft never starves it
-CHART_REQUEST = re.compile(r"\b(chart|graph|plot|visuali[sz])", re.I)
 REPAIR_NOTE = ("REPAIR ROUND. The independent review requested changes; open_corrections in the workspace lists them. "
     "For each one: change the answer, delegate it if its owner is Cherry or Vanilla, or dispute it with a reason in "
     "correction_responses. Keep everything else. The complete answer is reviewed again.")
@@ -725,7 +725,9 @@ class OriginalAgent(Specialist):
         candidate.diagnostics['unresolved_views']['manager_facing_limitations'] = {
             'count': len(candidate.limitations), 'items': deepcopy(candidate.limitations)}
         candidate.answer += "\n\nNext step: " + candidate.next_steps[0]
-        candidate.visualization = {"charts": [], "reason": "Charts withheld while the package requires review.", "mode": self.mode, "tool_trace": []}
+        # The reviewed charts were validated by code and seen by the reviewer: keep them with their reason and requested flag.
+        candidate.visualization = deepcopy(reviewed["visualization"]) if reviewed and reviewed.get("visualization") else {
+            "charts": [], "reason": "Charts withheld while the package requires review.", "mode": self.mode, "tool_trace": []}
         return candidate
 
 
@@ -1249,13 +1251,16 @@ class OriginalAgent(Specialist):
                 continue
             bind_corrections(verdict.corrections, verdict.findings, self.draft_blocks, verdict.candidate_id)
             self.retire_numeric(verdict, coverage, cherry, candidate)
+            chart_only = True  # no other correction is pending, so the chart is all that is left to repair
             if chart_failure:
                 verdict.decision = "revise"
                 owner = chart_failure.get("owner") or "Lime"
-                verdict.repair_targets = sorted(set(verdict.repair_targets) | {owner})
+                chart_only = not verdict.corrections
+                if chart_only or not chart_failure.get("repeat"):  # a repeat never sends the chart back to its owner
+                    verdict.repair_targets = sorted(set(verdict.repair_targets) | {owner})
                 verdict.issues.append("The requested chart could not be built: " + chart_failure.get("message", "no detail") + (
-                    " Re-query the data in long format as described in your chart-ready rules (one query per chart, "
-                    "no totals or NULL x rows mixed in)." if owner == "Cherry" else ""))
+                    " Re-query the data in the shape your CHART-READY DATA rules give for this chart (one query per chart, "
+                    "no totals or NULL x rows mixed in, bins for a histogram)." if owner == "Cherry" else ""))
                 verdict.corrections.append({"correction_id": f"C_{candidate_id(candidate.answer)}_chart",
                     "issue_index": len(verdict.issues) - 1, "issue": verdict.issues[-1], "kind": "coverage", "owner": owner,
                     "requested_change": verdict.issues[-1], "citation_ids": [], "request_excerpt": None})
@@ -1277,9 +1282,9 @@ class OriginalAgent(Specialist):
             evidence, targets, pending = candidate.evidence, set(verdict.repair_targets), verdict.corrections
             stop = ("reviewer_explanation_incomplete" if not targets else
                     "clarification_required" if "clarify" in targets and verdict.clarification_question else
-                    "requested_specialist_declined" if targets == {"Lime"} and
-                    (candidate.visualization.get("task_outcome") or {}).get("status") == "declined" else
-                    "chart_unfixable" if chart_failure and chart_failure.get("repeat") and targets <= {"Lime", "Cherry"} else
+                    "requested_specialist_declined" if (candidate.visualization.get("task_outcome") or {}).get("status") == "declined" and
+                    (targets == {"Lime"} or chart_failure and chart_failure.get("repeat") and chart_only) else
+                    "chart_unfixable" if chart_failure and chart_failure.get("repeat") and (chart_only or targets <= {"Lime", "Cherry"}) else
                     "draft_limit_reached" if attempt + 1 >= MAX_DRAFTS else
                     "budget_reserve" if self.budget.remaining()["model_calls"] < REVIEW_RESERVE_CALLS else None)
             if stop:
@@ -1372,7 +1377,10 @@ class OriginalAgent(Specialist):
             candidate.visualization = {"charts": [], "mode": self.mode, "tool_trace": [], "reason":
                 "Requested chart could not be built: " + str(error) if requested else "The planned chart could not be completed."}
         else:
-            failure = {"error_category": "task_declined"} if (candidate.visualization.get("task_outcome") or {}).get("status") == "declined" else None
+            outcome = candidate.visualization.get("task_outcome") or {}
+            failure = {"error_category": "task_declined", "message": outcome.get("reason") or "the chart task was declined",
+                       "owner": "Cherry" if outcome.get("reason_code") in {"insufficient_evidence", "missing_input"} else "Lime"
+                       } if outcome.get("status") == "declined" else None
         candidate.visualization["requested"] = requested
         failure = failure and self.chart_blocks(question, candidate, failure)
         if failure:

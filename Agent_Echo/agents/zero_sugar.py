@@ -18,6 +18,7 @@ from .sentiment_rubric import SENTIMENT_RUBRICS, SENTIMENT_LABELS
 from .capture import checkpoint, checkpoint_progress, checkpoint_database_identity, trace as full_trace
 from .content import fragments
 from .review_delivery import safety_gate, reconcile_corrections
+from .chart_export import CHART_REQUEST
 
 DIMENSIONS = ("Accuracy", "Relevance", "Completeness", "Clarity", "Instruction Following", "Usefulness", "Safety / Appropriateness")
 MAX_REVIEW_ATTEMPTS = 3
@@ -98,6 +99,8 @@ NOTE_LIMIT = 200
 ASSERTION_LIMIT = 12
 NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
+CHART_RULE = """Charts are chosen by Lime and validated by code. Never report a chart as missing, and never ask to
+merge, split or change charts; one or several charts are both acceptable. """
 FEEDBACK_ERRORS = 16
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
 OWNERS = ["Original", "Cherry", "Vanilla", "Lime", "clarify"]
@@ -121,6 +124,8 @@ claims are true; the support phase does that.
   other. Useful extra content never excuses a real omission.
 - Do not add requirements the question does not state: preferred formats, extra examples,
   disclaimers or anonymity declarations.
+- """ + CHART_RULE + """If the answer text promises a chart that visible_inventory does not show, report that as a
+  contradiction in the answer text.
 - Report each real omission or visible contradiction once in missing: request_ref is the
   part of the question that requires it, issue says what is absent and where,
   requested_change says what to add. If specific comments are absent, list them in
@@ -190,6 +195,9 @@ WHAT YOU JUDGE
 
 Do not require preferred formats, wording, extra examples or content the user did not ask
 for. Selected examples need not cover a whole category.
+""" + CHART_RULE + """An issue about a chart may only say its metric is absent from the evidence, mislabeled or a
+duplicate of another chart (kind unsupported_claim, owner Lime). If the answer text promises a chart that
+visualization does not show, report that as a contradiction in the answer text.
 OUTPUT: exactly one submit_support_review call, no text before it. assertions,
 label_disputes and new_issues are JSON arrays of objects, never strings containing JSON.
 Keep notes short and never copy the answer, tables or sources."""
@@ -733,10 +741,16 @@ class ZeroSugarAgent:
         corrections = []
         for index, item, named in kept:
             issue, ref = item["issue"], item.get("obligation_ref")
+            excerpt = excerpts[item["request_ref"]]["text"]
+            # Match the issue only: a whole-question excerpt names the chart even when the omission is something else.
+            if CHART_REQUEST.search(issue) and "contradict" not in issue.lower():
+                # Lime and code decide charts; Original cannot draw, so a chart omission only loops (raised_count 4 live).
+                self._normalized("chart_omission_dropped", item_index=index)
+                continue
             corrections.append({"correction_id": ref or f"C_{candidate_id(answer + issue)}_visible_{len(corrections) + 1}",
                                 **({"obligation_ref": ref, "raised_count": earlier[ref].get("raised_count", 1) + 1} if ref else {}),
                                 "issue": issue, "requested_change": item["requested_change"],
-                                "request_excerpt": excerpts[item["request_ref"]]["text"],
+                                "request_excerpt": excerpt,
                                 "kind": "missing_deliverable", "owner": "Original", "citation_ids": [],
                                 "detected_phases": ["completeness"], "missing_source_ids": named,
                                 **self._code_note("completeness", index, named, rendered)})
@@ -937,6 +951,9 @@ class ZeroSugarAgent:
                 # Labels are disputed only in label_disputes, where a defensible one is dropped. Luna 67 raised
                 # a label it called defensible here instead; no role can relabel it, and the repair truncated.
                 self._normalized("label_issue_outside_disputes_dropped", item_index=index)
+            elif issue is not None and issue["owner"] == "Lime" and issue["kind"] != "unsupported_claim":
+                # Lime chose the charts and code validated them; only a wrong metric is a chart objection.
+                self._normalized("chart_layout_issue_dropped", item_index=index)
             elif issue is not None:
                 issues.append(issue)
         for issue in issues:
@@ -1238,8 +1255,7 @@ class ZeroSugarAgent:
             "pending_numeric_requests": numeric, "computed_comparisons": comparisons,
             "task_outcomes": task_outcomes or [], "require_actionable": require_actionable,
             "require_complete_sentiment": require_sentiment}
-        if charts:
-            payload["visualization"] = visualization
+        payload["visualization"] = visualization or {"charts": [], "reason": None, "requested": False}
         if len(json.dumps(payload, ensure_ascii=False)) > 150_000:
             raise ValueError("Complete review evidence is too large; narrow the question or scope.")
         instructions = SUPPORT_INSTRUCTIONS + (SENTIMENT_NOTE if packets else "") + (NUMERIC_NOTE if numeric else "") + \

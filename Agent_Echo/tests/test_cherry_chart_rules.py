@@ -13,6 +13,14 @@ class CherryChartRulesTests(unittest.TestCase):
         for banned in ("YYYY-MM,", "Jonah", "Team_"):
             self.assertNotIn(banned, text)
 
+    def test_new_chart_shapes_and_sql_rules(self):
+        text = cherry.INSTRUCTIONS
+        for needle in ("ONE value column", "Group_Label", "SELECT * FROM (...) ORDER BY", "using CASE over the per-record",
+                       "prepared aggregate metric", "scatter is one row per entity", "bubble is the same plus a numeric size",
+                       "pie is one row per category", "at most 8 categories", "heatmap"):
+            self.assertIn(needle, text)
+        self.assertNotIn("not supported by Lime", text)
+
     def test_old_case_specific_patterns_removed(self):
         self.assertNotIn("Plot Recognition by quarter", cherry.INSTRUCTIONS)
         self.assertNotIn("Compare Jonah", cherry.INSTRUCTIONS)

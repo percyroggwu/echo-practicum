@@ -15,7 +15,9 @@ from agents import AccessScope
 from agents.model import ScriptedDemoModel
 from agents.original import OriginalAgent, MAX_DRAFTS
 from agents.cherry import CherryAgent
-from agents.lime import LimeAgent
+from agents.lime import LimeAgent, VisualizationResult
+from agents.original import CHART_REQUEST
+from agents.execution_log import explain_failure
 
 DATABASE = Path(__file__).resolve().parents[1] / "data" / "echo.db"
 SCOPE = AccessScope("M14", "2024-10-01", "2026-09-30")
@@ -105,16 +107,18 @@ class WorkflowScenarios(unittest.TestCase):
         # The review reserve now stops the repair loop before the call limit is hit.
         self.assertEqual(result.verification["decision"], "revise")
 
-    def chart_failure_run(self, owner="Lime", reserve=None, forced=True):
+    def chart_failure_run(self, owner="Lime", reserve=None, forced=True, declined=None):
         """A requested chart whose Lime plan always fails; the support review forces Original repair rounds."""
         class ChartFail(RuntimeError):
             pass
         def fail(*args, **kwargs):
+            if declined:  # a declined plan is a normal result, not an exception
+                return VisualizationResult([], "Task declined: " + declined["reason"], "m", [], {"status": "declined", **declined})
             error = ChartFail("Chart plan failed: x column has NULL values.")
             error.owner = owner
             raise error
         calls, delegations, original = [], [], OriginalAgent.set_delegations
-        with patch.object(LimeAgent, "plan", autospec=True, side_effect=lambda self, *a, **k: (calls.append(1), fail())), \
+        with patch.object(LimeAgent, "plan", autospec=True, side_effect=lambda self, *a, **k: (calls.append(1), fail())[1]), \
                 patch.object(OriginalAgent, "set_delegations", lambda self, names: (delegations.append(set(names)), original(self, names))[1]), \
                 patch("agents.original.REVIEW_RESERVE_CALLS", reserve if reserve is not None else 8):
             result, _ = self.run_workflow(support=(lambda value, n: contradict_first(value) if n < 2 else value) if forced else None,
@@ -130,7 +134,7 @@ class WorkflowScenarios(unittest.TestCase):
         result, plans, delegations = self.chart_failure_run("Cherry", forced=False)
         owners = [c["owner"] for r in result.verification["reviews"] for c in r["corrections"] if c["correction_id"].endswith("_chart")]
         self.assertEqual(owners[0], "Cherry")
-        self.assertTrue(any("Re-query the data in long format" in c["requested_change"] for r in result.verification["reviews"] for c in r["corrections"]))
+        self.assertTrue(any("Re-query the data in the shape your CHART-READY DATA rules" in c["requested_change"] for r in result.verification["reviews"] for c in r["corrections"]))
         self.assertIn({"Cherry"}, delegations)
 
     def test_chart_unfixable_stops_repair_loop(self):
@@ -138,6 +142,40 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertEqual(plans, 1)
         self.assertLess(result.verification["drafts_checked"], MAX_DRAFTS)
         self.assertNotEqual(result.status, "complete")
+
+    DECLINE = {"reason_code": "insufficient_evidence", "reason": "the rows cannot be charted"}
+
+    def test_declined_chart_failure_carries_reason_and_owner(self):
+        result, plans, _ = self.chart_failure_run(forced=False, declined=self.DECLINE)
+        chart = [c for r in result.verification["reviews"] for c in r["corrections"] if c["correction_id"].endswith("_chart")]
+        self.assertEqual(chart[0]["owner"], "Cherry")
+        self.assertIn("the rows cannot be charted", chart[0]["requested_change"])
+        self.assertNotIn("no detail", chart[0]["requested_change"])
+
+    def test_explain_failure_task_declined_is_not_execution_error(self):
+        self.assertNotIn("execution error", explain_failure({"error_category": "task_declined"}))
+
+    def test_partial_run_keeps_reviewed_charts_and_requested(self):
+        result, _ = self.run_workflow(support=lambda value, n: contradict_first(value), question="Show a line chart of " + QUESTION)
+        self.assertEqual(result.status, "partial")
+        self.assertTrue(result.visualization["charts"])
+        self.assertIs(result.visualization["requested"], True)
+
+    def test_partial_run_with_failed_chart_keeps_reason_for_ui(self):
+        result, *_ = self.chart_failure_run()
+        self.assertIs(result.visualization["requested"], True)
+        self.assertTrue(result.visualization["reason"].startswith(("Requested chart could not be built", "Task declined")))
+
+    def test_repeated_decline_stops_even_with_original_targets(self):
+        result, plans, _ = self.chart_failure_run(declined={"reason_code": "out_of_role", "reason": "pie charts are not supported"})
+        self.assertEqual(plans, 1)
+        self.assertLess(result.verification["drafts_checked"], MAX_DRAFTS)
+        self.assertGreater(result.verification["drafts_checked"], 1)
+
+    def test_chart_request_matches_new_kinds(self):
+        for kind in ("histogram", "bubble", "scatter", "pie", "heatmap"):
+            self.assertTrue(CHART_REQUEST.search(f"Show a {kind} of scores"), kind)
+        self.assertFalse(CHART_REQUEST.search("how many contributions"))
 
     def test_repair_stops_when_review_reserve_is_gone(self):
         result, *_ = self.chart_failure_run(reserve=10 ** 6)

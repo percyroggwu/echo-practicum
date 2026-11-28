@@ -341,9 +341,11 @@ export default function Brief({
   const sources = new Map<string, SqlEvidence | null>()
   for (const item of allEvidence) if (!sources.has(item.citation_id)) sources.set(item.citation_id, isSql(item) ? item : null)
   const queries = [...sources.values()].filter((e): e is SqlEvidence => !!e && !e.sql.startsWith('--'))
-  const chart = artifact.visualization?.charts?.[0]
-  const chartSource = chart ? sources.get(chart.source_id) : null
-  const chartFailed = !chart && !!artifact.visualization?.requested && !!artifact.visualization?.reason
+  const charts = (artifact.visualization?.charts ?? []).flatMap((spec) => {
+    const source = sources.get(spec.source_id)
+    return source ? [{ spec, source }] : []
+  })
+  const chartFailed = !(artifact.visualization?.charts?.length) && !!artifact.visualization?.requested && !!artifact.visualization?.reason
   const verified = artifact.verification?.decision === 'accept' && artifact.verification?.status !== 'failed' && artifact.status === 'complete'
   const opened = openSource ? sources.get(openSource) : null
   const made = artifact.made
@@ -370,9 +372,20 @@ export default function Brief({
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 4)
-  const chartFold = chart && chartSource && (
-    <Fold title={chart.title} icon={<span className="size-2.5 rounded-full" style={{ background: agentColor('Lime') }} />} meta="Charts">
-      <EvidenceChart spec={chart} evidence={chartSource} height={260} runId={meta.id} />
+  const chartFold = charts.length > 0 && (
+    <Fold
+      title={charts.length === 1 ? charts[0].spec.title : `${charts.length} charts`}
+      icon={<span className="size-2.5 rounded-full" style={{ background: agentColor('Lime') }} />}
+      meta="Charts"
+    >
+      <div className="space-y-5">
+        {charts.map(({ spec, source }, i) => (
+          <div key={i}>
+            {charts.length > 1 && <div className="mb-1 text-sm font-medium">{spec.title}</div>}
+            <EvidenceChart spec={spec} evidence={source} height={260} runId={meta.id} />
+          </div>
+        ))}
+      </div>
     </Fold>
   )
   const steps = artifact.next_steps?.length > 0 && (

@@ -72,6 +72,7 @@ def explain_failure(failure):
         "invalid_review": "The verifier did not produce a valid review, so unverified findings were withheld.",
         "review_protocol_error": "The model's review could not be processed within the allowed delivery attempts; this is not a substantive rejection of the analysis.",
         "invalid_plan": "The coordinator did not produce a valid analysis plan.",
+        "task_declined": "The requested chart could not be built; the chart note gives the reason.",
         "tool_validation": "The requested data could not be obtained through valid tool calls."}
     if failure.get("error_category") == "provider_http":
         return "The model provider rejected or could not complete a request (HTTP " + str(failure.get("http_status", "unknown")) + ")."

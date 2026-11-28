@@ -132,13 +132,15 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual(re.findall(r"Mean_Score=([\d.]+)", svg), ["4.0", "5.0", "3.0"])
 
     def test_renderer_rejects_unknown_kind(self):
-        chart = plan()["charts"][0]; chart["kind"] = "pie"
-        with self.assertRaisesRegex(ValueError, "Unsupported chart kind 'pie'"):
+        chart = plan()["charts"][0]; chart["kind"] = "radar"
+        with self.assertRaisesRegex(ValueError, "Unsupported chart kind 'radar'"):
             svg_chart(chart, evidence()[0]["rows"], SCOPE)
 
     def test_every_supported_kind_validates_and_exports(self):
-        for kind in KINDS:
+        # scatter and bubble need numeric x columns: they have their own tests below.
+        for kind in sorted(set(KINDS) - {"scatter", "bubble"}):
             proposed = plan(); proposed["charts"][0]["kind"] = kind
+            if kind in ("histogram", "pie"): proposed["charts"][0]["series"] = None
             with self.subTest(kind=kind), TemporaryDirectory() as output:
                 validate_visuals(proposed, evidence(), SCOPE)
                 files = LimeAgent.export(proposed, evidence(), SCOPE, output)
@@ -153,6 +155,162 @@ class VisualizationTests(unittest.TestCase):
         svg = svg_chart(proposed["charts"][0], sources[0]["rows"], SCOPE)
         positions = [svg.index(f">{b}<") for b in bins]
         self.assertEqual(positions, sorted(positions))
+
+    def case(self, kind, rows, x, y, **fields):
+        """A one-chart plan and its evidence for the given rows; fields override the chart defaults."""
+        chart = {"source_id": "SQL1", "kind": kind, "x": x, "y": y, "series": None, "denominator": None, "size": None,
+                 "title": f"{kind} <t>", "x_label": x, "y_label": y, "unit": "Units", **fields}
+        return {"charts": [chart], "reason": "Test."}, [{**evidence()[0], "rows": rows}]
+
+    def check_kind(self, proposed, sources, *labels):
+        """Validate, export, parse the SVG and require the labels in it."""
+        validate_visuals(proposed, sources, SCOPE)
+        with TemporaryDirectory() as output:
+            files = LimeAgent.export(proposed, sources, SCOPE, output)
+            svg = Path(files[0]["svg"]).read_text(encoding="utf-8")
+            ET.fromstring(svg)
+            with Path(files[0]["csv"]).open(encoding="utf-8-sig", newline="") as handle:
+                header = next(csv.reader(handle))
+        for label in labels:
+            self.assertIn(label, svg)
+        return svg, header
+
+    def assertRejected(self, proposed, sources, owner, text):
+        with self.assertRaises(ChartError) as caught:
+            validate_visuals(proposed, sources, SCOPE)
+        self.assertEqual(caught.exception.owner, owner)
+        self.assertIn(text, str(caught.exception))
+
+    def test_null_denominator_rows_are_allowed(self):
+        rows = [{"Entity": "2026-07", "Mean_Score": 4.0, "Responses": None}, {"Entity": "2026-08", "Mean_Score": 3.5, "Responses": 35}]  # Jonah, then the team
+        for kind in ("bar", "line"):
+            proposed, sources = self.case(kind, rows, "Entity", "Mean_Score", denominator="Responses")
+            self.check_kind(proposed, sources, "Responses")
+        for bad in (0, -1, "35"):
+            proposed, sources = self.case("bar", [dict(rows[0], Responses=bad), rows[1]], "Entity", "Mean_Score", denominator="Responses")
+            with self.subTest(denominator=bad):
+                self.assertRejected(proposed, sources, "Cherry", "NULL means not applicable")
+        proposed, sources = self.case("bar", rows, "Entity", "Mean_Score")
+        self.assertRejected(proposed, sources, "Lime", "name the source denominator column")
+
+    def test_requested_chart_rejects_empty_plan(self):
+        empty = lambda reason: tool_turn("submit_visuals", {"charts": [], "reason": reason})
+        model = SequenceModel([empty("one"), empty("two"), empty("three")])
+        with self.assertRaises(ChartPlanError) as caught:
+            LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((len(model.histories), caught.exception.owner), (3, "Lime"))
+        self.assertIn("A chart was requested", str(caught.exception))
+        self.assertIn("insufficient_evidence", model.histories[1][-1]["output"])
+        model = SequenceModel([empty("one"), tool_turn("submit_visuals", plan())])
+        result = LimeAgent(SCOPE, model).plan("Show a heat map.", "", evidence())
+        self.assertEqual(len(result.charts), 1)
+        result = LimeAgent(SCOPE, SequenceModel([empty("No chart helps.")])).plan("Explain the themes.", "", evidence())
+        self.assertEqual(result.charts, [])
+
+    def test_duplicate_and_axis_swapped_charts_rejected(self):
+        proposed = plan(); proposed["charts"].append({**proposed["charts"][0], "title": "Same again"})
+        self.assertRejected(proposed, evidence(), "Lime", "charts[1] duplicates charts[0]")
+        proposed["charts"][1]["series"] = None  # another series is a different chart
+        proposed["charts"][1]["denominator"] = "Responses"
+        validate_visuals(proposed, evidence(), SCOPE)
+        rows = [{"A": 1, "B": 5}, {"A": 2, "B": 3}, {"A": 4, "B": 8}]
+        proposed, sources = self.case("scatter", rows, "A", "B")
+        proposed["charts"].append({**proposed["charts"][0], "x": "B", "y": "A"})
+        self.assertRejected(proposed, sources, "Lime", "charts[1] repeats charts[0] with the axes inverted")
+
+    def test_histogram_validates_and_exports(self):
+        rows = [{"Bin": b, "Count": c} for b, c in (("0-10", 3), ("10-20", 5), ("20-30", 2))]
+        proposed, sources = self.case("histogram", rows, "Bin", "Count")
+        svg, _ = self.check_kind(proposed, sources, "histogram chart", "&lt;t&gt;")
+        positions = [svg.index(f">{b}<") for b in ("0-10", "10-20", "20-30")]
+        self.assertEqual(positions, sorted(positions))
+        for mutation, owner, text in (("series", "Lime", "series must be null"), ("negative", "Cherry", "must be >= 0"), ("duplicate", "Cherry", "duplicate")):
+            proposed, sources = self.case("histogram", deepcopy(rows), "Bin", "Count", series="Bin" if mutation == "series" else None)
+            if mutation == "negative": sources[0]["rows"][0]["Count"] = -1
+            if mutation == "duplicate": sources[0]["rows"][1]["Bin"] = "0-10"
+            with self.subTest(mutation=mutation):
+                self.assertRejected(proposed, sources, owner, text)
+
+    def test_stacked_bar_validates_and_exports(self):
+        rows = [{"Month": m, "Team": t, "Count": c} for m, t, c in (("Jul", "Alpha", 4), ("Jul", "Beta", 6), ("Aug", "Alpha", 5), ("Aug", "Beta", 1))]
+        proposed, sources = self.case("stacked_bar", rows, "Month", "Count", series="Team")
+        svg, _ = self.check_kind(proposed, sources, "stacked_bar chart", ">Jul<", ">Alpha<", ">Beta<")
+        self.assertEqual(len(re.findall(r"<rect[^>]*><title>", svg)), 4)  # one segment per (month, team)
+        proposed, sources = self.case("stacked_bar", rows, "Month", "Count")
+        self.assertRejected(proposed, sources, "Lime", "series is required for stacked_bar")
+        proposed, sources = self.case("stacked_bar", deepcopy(rows), "Month", "Count", series="Team")
+        sources[0]["rows"][0]["Count"] = -4
+        self.assertRejected(proposed, sources, "Cherry", "must be >= 0")
+        sources[0]["rows"][0].update(Count=4, Team="Beta")
+        self.assertRejected(proposed, sources, "Cherry", "duplicate (x, series)")
+
+    def test_scatter_validates_and_exports(self):
+        rows = [{"Team": t, "Hours": h, "Score": s} for t, h, s in (("A", 10, 3.5), ("A", 10, 3.9), ("B", 20, 4.1))]
+        proposed, sources = self.case("scatter", rows, "Hours", "Score", series="Team")  # duplicate (x, series) is allowed
+        svg, _ = self.check_kind(proposed, sources, "scatter chart", ">A<", ">B<")
+        self.assertEqual(len(re.findall(r'<circle [^>]*r="5"', svg)), 3)
+        proposed, sources = self.case("scatter", deepcopy(rows), "Hours", "Score")
+        sources[0]["rows"][0]["Hours"] = "10"
+        self.assertRejected(proposed, sources, "Cherry", "never strings")
+        sources[0]["rows"] = rows[:1]
+        self.assertRejected(proposed, sources, "Cherry", "at least 2 points")
+
+    def test_bubble_validates_and_exports(self):
+        rows = [{"Team": "A", "Hours": 10, "Score": 3.5, "Size": 100}, {"Team": "B", "Hours": 20, "Score": 4.1, "Size": 400}]
+        proposed, sources = self.case("bubble", rows, "Hours", "Score", size="Size", series="Team")
+        svg, header = self.check_kind(proposed, sources, "bubble chart", "Size=400")
+        self.assertEqual(header, ["Hours", "Score", "Team", "Size"])
+        small, large = map(float, re.findall(r'<circle [^>]*r="([\d.]+)" fill=', svg))
+        self.assertAlmostEqual(large / small, 2, places=1)  # area proportional to size
+
+    def test_bubble_requires_size(self):
+        rows = [{"Hours": 10, "Score": 3.5, "Size": 100}, {"Hours": 20, "Score": 4.1, "Size": -1}]
+        proposed, sources = self.case("bubble", rows, "Hours", "Score")
+        self.assertRejected(proposed, sources, "Lime", "size is required for bubble")
+        proposed, sources = self.case("bubble", rows, "Hours", "Score", size="Size")
+        self.assertRejected(proposed, sources, "Cherry", "size column 'Size'")
+
+    def test_size_only_for_bubble(self):
+        for kind in ("bar", "line", "scatter"):
+            proposed = plan(); proposed["charts"][0].update(kind=kind, size="Responses")
+            with self.subTest(kind=kind):
+                self.assertRejected(proposed, evidence(), "Lime", f"size must be null for {kind}")
+
+    def test_old_spec_without_size_still_validates(self):
+        old = plan()
+        self.assertNotIn("size", old["charts"][0])
+        checked = validate_visuals(old, evidence(), SCOPE)
+        self.assertIsNone(checked["charts"][0]["size"])
+        with TemporaryDirectory() as output:
+            files = LimeAgent.export(old, evidence(), SCOPE, output)
+            ET.fromstring(Path(files[0]["svg"]).read_text(encoding="utf-8"))
+            with Path(files[0]["csv"]).open(encoding="utf-8-sig", newline="") as handle:
+                self.assertNotIn("size", next(csv.reader(handle)))
+
+    def test_pie_validates_and_exports(self):
+        rows = [{"Program": p, "Count": c} for p, c in (("Peer awards", 30), ("Spot bonus", 10), ("Thanks", 10))]
+        proposed, sources = self.case("pie", rows, "Program", "Count")
+        self.check_kind(proposed, sources, "pie chart", "Peer awards", "60.0%", "20.0%")
+        many = [{"Program": f"P{i}", "Count": 1} for i in range(9)]
+        for mutation, owner, text in (("slices", "Cherry", "exceed the pie maximum of 8"), ("zero", "Cherry", "sum to more than 0"),
+                                      ("negative", "Cherry", "must be >= 0"), ("series", "Lime", "series must be null")):
+            proposed, sources = self.case("pie", deepcopy(many if mutation == "slices" else rows), "Program", "Count", series="Program" if mutation == "series" else None)
+            if mutation == "zero": [row.update(Count=0) for row in sources[0]["rows"]]
+            if mutation == "negative": sources[0]["rows"][0]["Count"] = -1
+            with self.subTest(mutation=mutation):
+                self.assertRejected(proposed, sources, owner, text)
+
+    def test_heatmap_validates_and_exports(self):
+        rows = [{"Team": t, "Quarter": q, "Score": s} for t, q, s in (("Alpha", "Q1", 3.0), ("Alpha", "Q2", 4.5), ("Beta", "Q1", None), ("Beta", "Q2", 2.0))]
+        proposed, sources = self.case("heatmap", rows, "Quarter", "Score", series="Team")
+        svg, _ = self.check_kind(proposed, sources, "heatmap chart", ">Q1<", ">Alpha<", ">4.5<", ">N/A<", "linearGradient")
+        proposed, sources = self.case("heatmap", rows, "Quarter", "Score")
+        self.assertRejected(proposed, sources, "Lime", "series is required for heatmap")
+        wide = [{"Team": f"T{i}", "Quarter": "Q1", "Score": i} for i in range(13)]
+        proposed, sources = self.case("heatmap", wide, "Quarter", "Score", series="Team")
+        self.assertRejected(proposed, sources, "Cherry", "13 series exceed the maximum of 12")
+        proposed, sources = self.case("heatmap", wide[:7], "Quarter", "Score", series="Team")  # more than MAX_SERIES is fine here
+        validate_visuals(proposed, sources, SCOPE)
 
     def test_visual_errors_name_field_columns_and_counts(self):
         proposed = plan(); proposed["charts"][0]["denominator"] = "the number of responses"

@@ -700,7 +700,7 @@ def chart_table(run_id, source_id):
     source = next((e for e in evidence if e.get("citation_id") == source_id and isinstance(e.get("sql"), str)), None)
     if source is None or source.get("source") == "HR_survey_comments":
         raise HTTPException(404, "The chart's source rows are not available.")
-    columns = [c for c in (spec.get("x"), spec.get("series"), spec.get("y"), spec.get("denominator")) if c]
+    columns = [c for c in (spec.get("x"), spec.get("series"), spec.get("y"), spec.get("size"), spec.get("denominator")) if c]
     columns = list(dict.fromkeys(c for c in columns if any(c in row for row in source.get("rows") or [])))
     return spec, columns, [[row.get(c) for c in columns] for row in source.get("rows") or []]
 
@@ -746,9 +746,22 @@ def chart_story(spec, artifact, info, x_col, y_col, series_col, bar):
     return sections, footer
 
 
+EXPORT_KINDS = {"bar", "line", "histogram", "stacked_bar", "scatter", "bubble", "pie"}  # drawn natively by every export; a histogram is a gapless bar
+XY_KINDS = ("scatter", "bubble")
+
+
+def require_export_kind(spec):
+    """Refuse a chart kind the export formats cannot draw, instead of exporting a wrong chart."""
+    kind = spec.get("kind")
+    if kind not in EXPORT_KINDS:
+        raise HTTPException(422, f"This export does not support {kind} charts; download the SVG or CSV instead")
+    return kind
+
+
 def export_context(run_id, source_id):
     """Everything an export needs: the chart spec, the run's artifact and meta, the team name and the plotted rows."""
     spec, _, _ = chart_table(run_id, source_id)
+    require_export_kind(spec)
     path = run_dir(run_id)
     artifact = read_json(path / "artifact.json") or {}
     info = read_json(path / "meta.json", {})
@@ -847,18 +860,24 @@ def build_powerbi_project(run_id, spec, artifact, info, team):
     used = {"order", "colour", "bar colour"}
     x_col = pbi_label(spec.get("x_label") or spec["x"], used)
     y_col = pbi_label(spec.get("y_label") or spec["y"], used)
-    series_col = pbi_label(spec["series"], used) if spec.get("series") and any(spec["series"] in r for r in rows) else None
+    kind = require_export_kind(spec)
+    xy = kind in XY_KINDS
+    series_col = pbi_label(spec["series"], used) if kind != "pie" and spec.get("series") and any(spec["series"] in r for r in rows) else None
+    size_col = pbi_label(spec["size"], used) if kind == "bubble" and spec.get("size") and any(spec["size"] in r for r in rows) else None
     n_col = pbi_label(spec["denominator"], used) if spec.get("denominator") and any(spec["denominator"] in r for r in rows) else None
-    bar = spec.get("kind") == "bar"
+    bar = kind in ("bar", "histogram", "stacked_bar", "pie")  # drawn with one colour per category
     single = series_col is None
 
     # Category order exactly as Echo drew it; a hidden Order column keeps Power BI from sorting alphabetically.
     order = {}
     for r in rows:
         order.setdefault(str(r.get(spec["x"])), len(order) + 1)
-    columns = [(x_col, "STRING"), ("Order", "INTEGER"), (y_col, "DOUBLE")]
+    # A scatter's x is a number, and each row is its own point, so Order numbers the rows instead.
+    columns = [(x_col, "DOUBLE" if xy else "STRING"), ("Order", "INTEGER"), (y_col, "DOUBLE")]
     if series_col:
         columns.append((series_col, "STRING"))
+    if size_col:
+        columns.append((size_col, "DOUBLE"))
     if n_col:
         columns.append((n_col, "DOUBLE"))
     columns.append(("Colour", "STRING"))
@@ -870,11 +889,15 @@ def build_powerbi_project(run_id, spec, artifact, info, team):
             return "0"
 
     data_rows = []
-    for r in rows:
+    for point, r in enumerate(rows, start=1):
         x = str(r.get(spec["x"]))
-        cells = [dax_text(x), str(order[x]), number(r.get(spec["y"]))]
+        if xy:
+            order[x] = point
+        cells = [number(r.get(spec["x"])) if xy else dax_text(x), str(order[x]), number(r.get(spec["y"]))]
         if series_col:
             cells.append(dax_text(r.get(spec["series"], "")))
+        if size_col:
+            cells.append(number(r.get(spec["size"])))
         if n_col:
             cells.append(number(r.get(spec["denominator"])))
         cells.append(dax_text(PBI_PALETTE[(order[x] - 1) % len(PBI_PALETTE)]))
@@ -897,10 +920,11 @@ def build_powerbi_project(run_id, spec, artifact, info, team):
                   f"table {tmdl_name(table)}\n\n"
                   f"\t/// Pastel colour for each category, used to colour the bars.\n"
                   f"\tmeasure 'Bar colour' = SELECTEDVALUE({tmdl_name(table)}[Colour])\n\n"
-                  + tmdl_column(x_col, "string", sort_by="Order") + "\n"
+                  + (tmdl_column(x_col, "double", fmt="#,##0.##") if xy else tmdl_column(x_col, "string", sort_by="Order")) + "\n"
                   + tmdl_column("Order", "int64", hidden=True, fmt="0") + "\n"
                   + tmdl_column(y_col, "double", fmt="#,##0.##") + "\n"
                   + (tmdl_column(series_col, "string") + "\n" if series_col else "")
+                  + (tmdl_column(size_col, "double", fmt="#,##0.##") + "\n" if size_col else "")
                   + (tmdl_column(n_col, "double", fmt="#,##0") + "\n" if n_col else "")
                   + tmdl_column("Colour", "string", hidden=True) + "\n"
                   + f"\tpartition {tmdl_name(table)} = calculated\n\t\tmode: import\n\t\tsource =\n\t\t\t\t{datatable}\n")
@@ -911,41 +935,55 @@ def build_powerbi_project(run_id, spec, artifact, info, team):
     page = pbi_id(run_id, spec["source_id"], "page")
     x_field = column_field(table, x_col)
     y_field = {"Aggregation": {"Expression": column_field(table, y_col), "Function": 0}}
-    query = {
-        "queryState": {
-            "Category": {"projections": [{"field": x_field, "queryRef": f"{table}.{x_col}", "nativeQueryRef": x_col, "active": True}]},
-            "Y": {"projections": [{"field": y_field, "queryRef": f"Sum({table}.{y_col})", "nativeQueryRef": f"Sum of {y_col}", "displayName": y_col}]},
-        },
-        "sortDefinition": {"sort": [{"field": x_field, "direction": "Ascending"}], "isDefaultSort": True},
-    }
+    def total(field, name):
+        return {"field": {"Aggregation": {"Expression": field, "Function": 0}}, "queryRef": f"Sum({table}.{name})", "nativeQueryRef": f"Sum of {name}", "displayName": name}
+    if xy:  # one point per row: Order is the point's identity, x and y are summed per point
+        order_field = column_field(table, "Order")
+        query = {"queryState": {
+            "Category": {"projections": [{"field": order_field, "queryRef": f"{table}.Order", "nativeQueryRef": "Order", "active": True}]},
+            "X": {"projections": [total(column_field(table, x_col), x_col)]},
+            "Y": {"projections": [total(column_field(table, y_col), y_col)]},
+        }}
+        if size_col:
+            query["queryState"]["Size"] = {"projections": [total(column_field(table, size_col), size_col)]}
+    else:
+        query = {
+            "queryState": {
+                "Category": {"projections": [{"field": x_field, "queryRef": f"{table}.{x_col}", "nativeQueryRef": x_col, "active": True}]},
+                "Y": {"projections": [{"field": y_field, "queryRef": f"Sum({table}.{y_col})", "nativeQueryRef": f"Sum of {y_col}", "displayName": y_col}]},
+            },
+            "sortDefinition": {"sort": [{"field": x_field, "direction": "Ascending"}], "isDefaultSort": True},
+        }
     if series_col:
-        query["queryState"]["Series"] = {"projections": [{"field": column_field(table, series_col), "queryRef": f"{table}.{series_col}", "nativeQueryRef": series_col}]}
+        query["queryState"]["Legend" if xy else "Series"] = {"projections": [{"field": column_field(table, series_col), "queryRef": f"{table}.{series_col}", "nativeQueryRef": series_col}]}
     chart_objects = {
         "labels": [{"properties": {"show": literal("true")}}],
         "legend": [{"properties": {"show": literal("false" if single else "true"), "position": literal("'Top'")}}],
         "categoryAxis": [{"properties": {"titleText": literal("'" + x_col.replace("'", "''") + "'")}}],
         "valueAxis": [{"properties": {"titleText": literal("'" + y_col.replace("'", "''") + "'")}}],
     }
-    if bar and single:
+    if kind == "pie":
+        del chart_objects["categoryAxis"], chart_objects["valueAxis"]
+    if kind in ("bar", "histogram", "pie") and single:
         chart_objects["dataPoint"] = [
             {"properties": {}},
             {"properties": {"fill": {"solid": {"color": {"expr": {"Measure": {"Expression": {"SourceRef": {"Entity": table}}, "Property": "Bar colour"}}}}}},
              "selector": {"data": [{"dataViewWildcard": {"matchingOption": 1}}]}},
         ]
-    if not bar:
+    if kind == "line":
         chart_objects["markers"] = [{"properties": {"show": literal("true")}}]
     chart = {
         "$schema": PBI_VISUAL, "name": pbi_id(run_id, spec["source_id"], "chart"),
         "position": {"x": 32, "y": 112, "z": 1000, "height": 576, "width": 800, "tabOrder": 1000},
         "visual": {
-            "visualType": "clusteredColumnChart" if bar else "lineChart",
+            "visualType": {"line": "lineChart", "stacked_bar": "stackedColumnChart", "pie": "pieChart", "scatter": "scatterChart", "bubble": "scatterChart"}.get(kind, "clusteredColumnChart"),
             "query": query,
             "objects": chart_objects,
             "visualContainerObjects": {"title": [{"properties": {"show": literal("true"), "text": literal("'" + f"{y_col} by {x_col}".replace("'", "''") + "'")}}]},
             "drillFilterOtherVisuals": True,
         },
     }
-    table_projections = [{"field": column_field(table, c), "queryRef": f"{table}.{c}", "nativeQueryRef": c} for c in [x_col, series_col, y_col, n_col] if c]
+    table_projections = [{"field": column_field(table, c), "queryRef": f"{table}.{c}", "nativeQueryRef": c} for c in [x_col, series_col, y_col, size_col, n_col] if c]
     data_table = {
         "$schema": PBI_VISUAL, "name": pbi_id(run_id, spec["source_id"], "table"),
         "position": {"x": 856, "y": 488, "z": 2000, "height": 200, "width": 392, "tabOrder": 2000},
@@ -959,7 +997,7 @@ def build_powerbi_project(run_id, spec, artifact, info, team):
     }
 
     ink, muted = "#1E2630", "#526174"
-    sections, footer = chart_story(spec, artifact, info, x_col, y_col, series_col, bar)
+    sections, footer = chart_story(spec, artifact, info, x_col, y_col, series_col, kind != "line")
     description = []
     for heading, lines, bullets in sections:
         description.append({"textRuns": runs((heading, 11, ink, True))})
@@ -1043,13 +1081,15 @@ def chart_powerbi(run_id: str, source_id: str):
 # TWB schema for 2026.1 (github.com/tableau/tableau-document-schemas), so Tableau 2026.1 or newer
 # is needed. Only the chart's own columns go into the data file, never survey comment text.
 
-def tableau_twb(title, subtitle, sections, x_col, y_col, series_col, n_col, rows, bar, palette, csv_name="chart.csv"):
+def tableau_twb(title, subtitle, sections, x_col, y_col, series_col, n_col, rows, kind, palette, csv_name="chart.csv", size_col=None):
     """Tableau workbook XML (schema 26.1) for one chart; rows are dicts keyed by the CSV column names.
     The description travels as the worksheet title and caption."""
     import xml.etree.ElementTree as ET
     E, S = ET.Element, ET.SubElement
     ds = "federated.echo"
-    cols = [(x_col, "string")] + ([(series_col, "string")] if series_col else []) + [(y_col, "real")] + ([(n_col, "real")] if n_col else [])
+    xy = kind in XY_KINDS  # a scatter plots every row as a point, with a numeric x
+    cols = ([(x_col, "real" if xy else "string")] + ([(series_col, "string")] if series_col else []) + [(y_col, "real")]
+            + ([(size_col, "real")] if size_col else []) + ([(n_col, "real")] if n_col else []))
     wb = E("workbook", {"original-version": "26.1", "source-build": "0.0.0 (0000.0.0.0)", "source-platform": "win", "version": "26.1",
                         "xmlns:user": "http://www.tableausoftware.com/xml/user"})
     S(S(wb, "document-format-change-manifest"), "ManifestByVersion")
@@ -1096,14 +1136,17 @@ def tableau_twb(title, subtitle, sections, x_col, y_col, series_col, n_col, rows
     dep = S(view, "datasource-dependencies", {"datasource": ds})
     for n, t in cols:
         S(dep, "column", {"datatype": t, "name": f"[{n}]", "role": "measure" if t == "real" else "dimension", "type": "quantitative" if t == "real" else "nominal"})
-    xi, yi = f"[none:{x_col}:nk]", f"[sum:{y_col}:qk]"
+    xi, yi = (f"[none:{x_col}:qk]", f"[none:{y_col}:qk]") if xy else (f"[none:{x_col}:nk]", f"[sum:{y_col}:qk]")
     si = f"[none:{series_col}:nk]" if series_col else None
-    S(dep, "column-instance", {"column": f"[{x_col}]", "derivation": "None", "name": xi, "pivot": "key", "type": "nominal"})
+    zi = f"[none:{size_col}:qk]" if size_col else None  # only a bubble has a size, and it is not aggregated
+    S(dep, "column-instance", {"column": f"[{x_col}]", "derivation": "None", "name": xi, "pivot": "key", "type": "quantitative" if xy else "nominal"})
     if si:
         S(dep, "column-instance", {"column": f"[{series_col}]", "derivation": "None", "name": si, "pivot": "key", "type": "nominal"})
-    S(dep, "column-instance", {"column": f"[{y_col}]", "derivation": "Sum", "name": yi, "pivot": "key", "type": "quantitative"})
-    S(view, "aggregation", {"value": "true"})
-    colour_by = si or (xi if bar else None)
+    S(dep, "column-instance", {"column": f"[{y_col}]", "derivation": "None" if xy else "Sum", "name": yi, "pivot": "key", "type": "quantitative"})
+    if zi:
+        S(dep, "column-instance", {"column": f"[{size_col}]", "derivation": "None", "name": zi, "pivot": "key", "type": "quantitative"})
+    S(view, "aggregation", {"value": "false" if xy else "true"})
+    colour_by = si or (xi if kind in ("bar", "histogram", "pie") else None)
     style = S(table, "style")
     if colour_by:
         key = series_col or x_col
@@ -1117,11 +1160,16 @@ def tableau_twb(title, subtitle, sections, x_col, y_col, series_col, n_col, rows
             S(S(enc, "map", {"to": palette[i % len(palette)].lower()}), "bucket").text = f'"{v}"'
     pane = S(S(table, "panes"), "pane", {"selection-relaxation-option": "selection-relaxation-allow"})
     S(S(pane, "view"), "breakdown", {"value": "auto"})
-    S(pane, "mark", {"class": "Bar" if bar else "Line"})
+    S(pane, "mark", {"class": {"line": "Line", "scatter": "Circle", "bubble": "Circle", "pie": "Pie"}.get(kind, "Bar")})
+    encodings = S(pane, "encodings")
     if colour_by:
-        S(S(pane, "encodings"), "color", {"column": f"[{ds}].{colour_by}"})
-    S(table, "rows").text = f"[{ds}].{yi}"
-    S(table, "cols").text = f"[{ds}].{xi}"
+        S(encodings, "color", {"column": f"[{ds}].{colour_by}"})
+    if kind == "pie":
+        S(encodings, "wedge-size", {"column": f"[{ds}].{yi}"})
+    elif kind == "bubble" and zi:
+        S(encodings, "size", {"column": f"[{ds}].{zi}"})
+    S(table, "rows").text = "" if kind == "pie" else f"[{ds}].{yi}"
+    S(table, "cols").text = "" if kind == "pie" else f"[{ds}].{xi}"
     S(ws, "simple-id", {"uuid": "{" + str(uuid.uuid5(uuid.NAMESPACE_URL, "echo/tableau/" + title)).upper() + "}"})
     win = S(S(wb, "windows"), "window", {"class": "worksheet", "maximized": "true", "name": sheet})
     cards = S(win, "cards")
@@ -1141,17 +1189,21 @@ def export_columns(spec, rows):
     used = set()
     x_col = pbi_label(spec.get("x_label") or spec["x"], used)
     y_col = pbi_label(spec.get("y_label") or spec["y"], used)
-    series_col = pbi_label(spec["series"], used) if spec.get("series") and any(spec["series"] in r for r in rows) else None
+    kind = spec.get("kind")
+    series_col = pbi_label(spec["series"], used) if kind != "pie" and spec.get("series") and any(spec["series"] in r for r in rows) else None
+    size_col = pbi_label(spec["size"], used) if kind == "bubble" and spec.get("size") and any(spec["size"] in r for r in rows) else None
     n_col = pbi_label(spec["denominator"], used) if spec.get("denominator") and any(spec["denominator"] in r for r in rows) else None
     keyed = []
     for r in rows:
-        item = {x_col: str(r.get(spec["x"])), y_col: r.get(spec["y"])}
+        item = {x_col: r.get(spec["x"]) if kind in XY_KINDS else str(r.get(spec["x"])), y_col: r.get(spec["y"])}
         if series_col:
             item[series_col] = str(r.get(spec["series"], ""))
+        if size_col:
+            item[size_col] = r.get(spec["size"])
         if n_col:
             item[n_col] = r.get(spec["denominator"])
         keyed.append(item)
-    return x_col, y_col, series_col, n_col, keyed
+    return x_col, y_col, series_col, n_col, keyed, size_col
 
 
 @app.get("/api/runs/{run_id}/charts/{source_id}/tableau.twbx")
@@ -1159,17 +1211,17 @@ def chart_tableau(run_id: str, source_id: str):
     """A Tableau packaged workbook that opens on this chart, with its description in the caption."""
     import zipfile
     spec, artifact, info, team, rows = export_context(run_id, source_id)
-    x_col, y_col, series_col, n_col, keyed = export_columns(spec, rows)
-    bar = spec.get("kind") == "bar"
+    x_col, y_col, series_col, n_col, keyed, size_col = export_columns(spec, rows)
+    kind = spec["kind"]
     title = spec.get("title") or "Echo chart"
-    sections, footer = chart_story(spec, artifact, info, x_col, y_col, series_col, bar)
+    sections, footer = chart_story(spec, artifact, info, x_col, y_col, series_col, kind != "line")
     subtitle = f"{team} · manager {info.get('manager_id')} · {info.get('start_date')} to {info.get('end_date')} · exported from Echo on {date.today().isoformat()}"
-    columns = [x_col] + ([series_col] if series_col else []) + [y_col] + ([n_col] if n_col else [])
+    columns = [x_col] + ([series_col] if series_col else []) + [y_col] + ([size_col] if size_col else []) + ([n_col] if n_col else [])
     data = io.StringIO()
     writer = csv.writer(data, lineterminator="\n")
     writer.writerow(columns)
     writer.writerows([[r.get(c) for c in columns] for r in keyed])
-    workbook = tableau_twb(title, subtitle, sections + [("Note", [footer], False)], x_col, y_col, series_col, n_col, keyed, bar, PBI_PALETTE)
+    workbook = tableau_twb(title, subtitle, sections + [("Note", [footer], False)], x_col, y_col, series_col, n_col, keyed, kind, PBI_PALETTE, size_col=size_col)
     name = export_name(title)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -1188,7 +1240,7 @@ def chart_excel(run_id: str, source_id: str):
     """An Excel workbook with this chart as a real Excel chart, its description and the numbers behind it."""
     try:
         from openpyxl import Workbook
-        from openpyxl.chart import BarChart, LineChart, Reference
+        from openpyxl.chart import BarChart, BubbleChart, LineChart, PieChart, Reference, ScatterChart, Series
         from openpyxl.chart.marker import Marker
         from openpyxl.chart.series import DataPoint
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -1196,10 +1248,12 @@ def chart_excel(run_id: str, source_id: str):
         raise HTTPException(503, "Excel export needs the openpyxl package. In Echo_UI\\backend run: "
                                  "..\\..\\Agent_Echo\\.venv\\Scripts\\python.exe -m pip install openpyxl, then restart the backend.")
     spec, artifact, info, team, rows = export_context(run_id, source_id)
-    x_col, y_col, series_col, n_col, keyed = export_columns(spec, rows)
-    bar = spec.get("kind") == "bar"
+    x_col, y_col, series_col, n_col, keyed, size_col = export_columns(spec, rows)
+    kind = spec["kind"]
+    xy = kind in XY_KINDS
+    bar = kind in ("bar", "histogram", "stacked_bar")
     title = spec.get("title") or "Echo chart"
-    sections, footer = chart_story(spec, artifact, info, x_col, y_col, series_col, bar)
+    sections, footer = chart_story(spec, artifact, info, x_col, y_col, series_col, kind != "line")
     ink, muted, sage, line = "1E2630", "526174", "E9EDDF", "C9D2DE"
 
     wb = Workbook()
@@ -1213,7 +1267,12 @@ def chart_excel(run_id: str, source_id: str):
 
     # The numbers: one row per category; with a series, one column per series (the shape Excel charts need).
     categories = list(dict.fromkeys(r[x_col] for r in keyed))
-    if series_col:
+    if xy:  # one row per point, grouped by series so each series is one block of rows
+        names = list(dict.fromkeys(r[series_col] for r in keyed)) if series_col else [y_col]
+        ordered = sorted(keyed, key=lambda r: names.index(r[series_col]) if series_col else 0)
+        header = [x_col, y_col] + ([size_col] if size_col else []) + ([series_col] if series_col else []) + ([n_col] if n_col else [])
+        table = [[r[h] for h in header] for r in ordered]
+    elif series_col:
         names = list(dict.fromkeys(r[series_col] for r in keyed))
         header = [x_col] + names
         values = {(r[x_col], r[series_col]): r[y_col] for r in keyed}
@@ -1243,24 +1302,49 @@ def chart_excel(run_id: str, source_id: str):
     data.freeze_panes = "A2"
 
     # The chart, in the same pastels as Echo.
-    chart = BarChart() if bar else LineChart()
+    chart = {"line": LineChart, "pie": PieChart, "scatter": ScatterChart, "bubble": BubbleChart}.get(kind, BarChart)()
     if bar:
-        chart.type, chart.gapWidth = "col", 60
+        chart.type, chart.gapWidth = "col", 0 if kind == "histogram" else 60
+    if kind == "stacked_bar":
+        chart.grouping, chart.overlap = "stacked", 100
     chart.title = f"{y_col} by {x_col}"
-    chart.y_axis.title, chart.x_axis.title = y_col, x_col
-    chart.y_axis.majorGridlines = None
-    chart.x_axis.delete = False
-    chart.y_axis.delete = False
-    chart.x_axis.tickLblPos = "low"  # labels stay at the bottom even when bars go below zero
-    count = len(header) - 1 if series_col else 1
-    chart.add_data(Reference(data, min_col=2, max_col=1 + count, min_row=1, max_row=1 + len(table)), titles_from_data=True)
-    chart.set_categories(Reference(data, min_col=1, min_row=2, max_row=1 + len(table)))
-    for k, s in enumerate(chart.series):
+    if kind != "pie":
+        chart.y_axis.title, chart.x_axis.title = y_col, x_col
+        chart.y_axis.majorGridlines = None
+        chart.x_axis.delete = False
+        chart.y_axis.delete = False
+        chart.x_axis.tickLblPos = "low"  # labels stay at the bottom even when bars go below zero
+    if xy:
+        start = 2  # each series is a block of rows: x in column 1, y in column 2 (and size in column 3 for a bubble)
+        for k, name in enumerate(names):
+            count = sum(1 for r in ordered if not series_col or r[series_col] == name)
+            rows_of = dict(min_row=start, max_row=start + count - 1)
+            xs, ys = Reference(data, min_col=1, **rows_of), Reference(data, min_col=2, **rows_of)
+            point = Series(ys, xs, title=str(name)) if kind == "scatter" else Series(ys, xs, zvalues=Reference(data, min_col=3, **rows_of), title=str(name))
+            colour = PBI_PALETTE[k % len(PBI_PALETTE)].lstrip("#")
+            point.graphicalProperties.solidFill = colour
+            point.graphicalProperties.line.solidFill = colour
+            if kind == "scatter":
+                point.marker = Marker(symbol="circle", size=8)
+                point.marker.graphicalProperties.solidFill = colour
+                point.graphicalProperties.line.noFill = True  # points only, no connecting line
+            chart.series.append(point)
+            start += count
+    else:
+        count = len(header) - 1 if series_col else 1
+        chart.add_data(Reference(data, min_col=2, max_col=1 + count, min_row=1, max_row=1 + len(table)), titles_from_data=True)
+        chart.set_categories(Reference(data, min_col=1, min_row=2, max_row=1 + len(table)))
+    for k, s in enumerate(chart.series if not xy else []):
         colour = PBI_PALETTE[k % len(PBI_PALETTE)].lstrip("#")
-        if bar:
+        if kind == "pie":
+            for p in range(len(table)):
+                point = DataPoint(idx=p)
+                point.graphicalProperties.solidFill = PBI_PALETTE[p % len(PBI_PALETTE)].lstrip("#")
+                s.dPt.append(point)
+        elif bar:
             s.graphicalProperties.solidFill = colour
             s.graphicalProperties.line.solidFill = colour
-            if not series_col:  # a single series gets one pastel per bar, as on screen
+            if kind == "bar" and not series_col:  # a single series gets one pastel per bar, as on screen
                 for p in range(len(table)):
                     point = DataPoint(idx=p)
                     point.graphicalProperties.solidFill = PBI_PALETTE[p % len(PBI_PALETTE)].lstrip("#")
@@ -1273,7 +1357,7 @@ def chart_excel(run_id: str, source_id: str):
             s.marker.graphicalProperties.solidFill = colour
             s.marker.graphicalProperties.line.solidFill = "FFFFFF"
             s.smooth = False
-    if not series_col:
+    if not series_col and kind != "pie" and (not xy or len(names) == 1):
         chart.legend = None
     chart.width, chart.height = 22, 10
     ws.add_chart(chart, "A4")
@@ -1333,7 +1417,7 @@ def _mix(colour, weight, base="FFFFFF"):
 def build_presentation(manager, results, summary=None):
     """results: [(question, meta, artifact or None)]; summary: the optional executive slide. Returns .pptx bytes."""
     from pptx import Presentation
-    from pptx.chart.data import CategoryChartData
+    from pptx.chart.data import BubbleChartData, CategoryChartData, XyChartData
     from pptx.dml.color import RGBColor
     from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_LABEL_POSITION
     from pptx.enum.shapes import MSO_SHAPE
@@ -1556,7 +1640,8 @@ def build_presentation(manager, results, summary=None):
             evidence = list(a.get("evidence") or []) + [e for d in a.get("delegations") or [] for e in d.get("evidence") or []]
             source = next((e for e in evidence if spec and e.get("citation_id") == spec.get("source_id") and isinstance(e.get("sql"), str)), None)
             rows = [r for r in (source or {}).get("rows") or [] if spec and r.get(spec["y"]) is not None]
-            has_chart = bool(spec and rows)
+            # A kind PowerPoint cannot draw (heatmap) keeps the text slide; one chart must not fail the whole deck.
+            has_chart = bool(spec and rows) and spec.get("kind") in EXPORT_KINDS
             left_w = 4.95 if has_chart else 12.0
             card = box(slide, 0.67, 1.85, left_w, 2.05 if has_chart else 1.6, fill=_mix(colour, 0.16), radius=0.08)
             text(slide, 0.95, 2.05, left_w - 0.55, 0.3, "THE HEADLINE", size=10, colour=_mix(colour, 0.7, PPT_INK), bold=True)
@@ -1571,45 +1656,71 @@ def build_presentation(manager, results, summary=None):
             if has_chart:
                 box(slide, 5.95, 1.85, 6.72, 4.85, fill="FFFFFF", line=PPT_LINE, radius=0.05)
                 text(slide, 6.2, 2.0, 6.2, 0.35, spec.get("title") or "", size=13, bold=True)
-                x_col, y_col, series_col, _, keyed = export_columns(spec, rows)
-                categories = list(dict.fromkeys(r[x_col] for r in keyed))
-                data = CategoryChartData()
-                data.categories = categories
+                x_col, y_col, series_col, _, keyed, size_col = export_columns(spec, rows)
+                ckind = spec["kind"]
+                xy = ckind in XY_KINDS
                 names = list(dict.fromkeys(r[series_col] for r in keyed)) if series_col else [y_col]
-                for name in names:
-                    values = {r[x_col]: r[y_col] for r in keyed if not series_col or r[series_col] == name}
-                    data.add_series(str(name), [float(values[c]) if values.get(c) is not None else None for c in categories])
-                bar = spec.get("kind") == "bar"
-                frame = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED if bar else XL_CHART_TYPE.LINE_MARKERS,
-                                               Inches(6.1), Inches(2.4), Inches(6.45), Inches(4.15), data)
+                categories = list(dict.fromkeys(r[x_col] for r in keyed))
+                if xy:
+                    data = BubbleChartData() if ckind == "bubble" else XyChartData()
+                    for name in names:
+                        points = data.add_series(str(name))
+                        for r in keyed:
+                            if not series_col or r[series_col] == name:
+                                points.add_data_point(float(r[x_col]), float(r[y_col]), *([float(r[size_col])] if ckind == "bubble" else []))
+                else:
+                    data = CategoryChartData()
+                    data.categories = categories
+                    for name in names:
+                        values = {r[x_col]: r[y_col] for r in keyed if not series_col or r[series_col] == name}
+                        data.add_series(str(name), [float(values[c]) if values.get(c) is not None else None for c in categories])
+                bar = ckind in ("bar", "histogram", "stacked_bar")
+                chart_type = {"bar": XL_CHART_TYPE.COLUMN_CLUSTERED, "histogram": XL_CHART_TYPE.COLUMN_CLUSTERED, "stacked_bar": XL_CHART_TYPE.COLUMN_STACKED,
+                              "line": XL_CHART_TYPE.LINE_MARKERS, "pie": XL_CHART_TYPE.PIE, "scatter": XL_CHART_TYPE.XY_SCATTER,
+                              "bubble": XL_CHART_TYPE.BUBBLE}[ckind]
+                frame = slide.shapes.add_chart(chart_type, Inches(6.1), Inches(2.4), Inches(6.45), Inches(4.15), data)
                 chart = frame.chart
                 chart.has_title = False  # the card above the chart already carries its title
                 chart.font.size, chart.font.name = Pt(10), sans
                 chart.font.color.rgb = rgb(PPT_MUTED)
-                chart.has_legend = len(names) > 1
+                chart.has_legend = len(names) > 1 or ckind == "pie"
                 if chart.has_legend:
-                    chart.legend.position, chart.legend.include_in_layout = XL_LEGEND_POSITION.TOP, False
-                va, ca = chart.value_axis, chart.category_axis
-                va.has_major_gridlines = True
-                va.major_gridlines.format.line.color.rgb = rgb("E8ECF0")
-                va.format.line.fill.background()
-                ca.format.line.color.rgb = rgb("D5DCE4")
-                ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
-                ca.has_title = va.has_title = True
-                ca.axis_title.text_frame.text, va.axis_title.text_frame.text = x_col, y_col
-                for t in (ca.axis_title, va.axis_title):
-                    for r in t.text_frame.paragraphs[0].runs:
-                        r.font.size, r.font.bold = Pt(10), False
-                        r.font.color.rgb = rgb(PPT_MUTED)
+                    chart.legend.position, chart.legend.include_in_layout = (XL_LEGEND_POSITION.RIGHT if ckind == "pie" else XL_LEGEND_POSITION.TOP), False
+                if ckind != "pie":
+                    va, ca = chart.value_axis, chart.category_axis
+                    va.has_major_gridlines = True
+                    va.major_gridlines.format.line.color.rgb = rgb("E8ECF0")
+                    va.format.line.fill.background()
+                    ca.format.line.color.rgb = rgb("D5DCE4")
+                    ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+                    ca.has_title = va.has_title = True
+                    ca.axis_title.text_frame.text, va.axis_title.text_frame.text = x_col, y_col
+                    for t in (ca.axis_title, va.axis_title):
+                        for r in t.text_frame.paragraphs[0].runs:
+                            r.font.size, r.font.bold = Pt(10), False
+                            r.font.color.rgb = rgb(PPT_MUTED)
                 plot = chart.plots[0]
                 if bar:
-                    plot.gap_width = 60
+                    plot.gap_width = 0 if ckind == "histogram" else 60
                 for k, series in enumerate(plot.series):
                     c = palette[k % len(palette)]
-                    if bar:
+                    if ckind == "pie":
+                        for p in range(len(categories)):
+                            point = series.points[p]
+                            point.format.fill.solid()
+                            point.format.fill.fore_color.rgb = rgb(palette[p % len(palette)])
+                    elif ckind == "scatter":
+                        series.format.line.fill.background()  # points only, no connecting line
+                        series.marker.style, series.marker.size = XL_MARKER_STYLE.CIRCLE, 9
+                        series.marker.format.fill.solid()
+                        series.marker.format.fill.fore_color.rgb = rgb(c)
+                    elif ckind == "bubble":
                         series.format.fill.solid()
                         series.format.fill.fore_color.rgb = rgb(c)
-                        if len(names) == 1:  # one pastel per bar, as on screen
+                    elif bar:
+                        series.format.fill.solid()
+                        series.format.fill.fore_color.rgb = rgb(c)
+                        if ckind == "bar" and len(names) == 1:  # one pastel per bar, as on screen
                             for p in range(len(categories)):
                                 point = series.points[p]
                                 point.format.fill.solid()

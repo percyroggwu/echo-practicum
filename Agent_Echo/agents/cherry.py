@@ -9,8 +9,12 @@ from .chart_export import KINDS, MAX_ROWS, MAX_SERIES
 CHART_DATA_RULES = f"""CHART-READY DATA. Applies when the context has chart_requested=true or the user asks for a
 chart, graph, plot or trend. Lime can only chart the rows of ONE result exactly as returned.
 - One execute_sql query per chart. Long format: one row per x value and series, a text label
-  column naming the group (e.g. Group), and one numeric column per measure. Never pivot
-  groups into columns (e.g. A_Hours / B_Hours).
+  column naming the group (e.g. Group_Label), and one numeric column per measure. Never pivot
+  groups into columns (e.g. A_Hours / B_Hours). To compare groups on a measure, put all groups'
+  values in ONE value column with a label column naming the group. NULL is allowed only in a
+  denominator column.
+- Never alias a column as an SQL keyword (Group, Order); use names like Group_Label. To ORDER BY
+  over a UNION, wrap it: SELECT * FROM (...) ORDER BY ...
 - Totals, subtotals and other-grain rows go in a separate query. x and the group label are never NULL.
 - Time x is a first-of-month date YYYY-MM-01 (date(col,'start of month')) or a quarter YYYY-Qn.
   Use one grain per result. Category x is a text label.
@@ -18,9 +22,13 @@ chart, graph, plot or trend. Lime can only chart the rows of ONE result exactly 
   denominator column (e.g. people, responses).
 - At most {MAX_ROWS} rows and {MAX_SERIES} series, and at most {KINDS['line']} points per line or
   {KINDS['bar']} bars. Aggregate if larger.
-- Distribution/histogram: bin in SQL with CASE, one row per bin (sortable Bin label, Count) in
-  bin order. Stacked or grouped bars: use a series label column. Scatter/bubble are not
-  supported by Lime, so say so.
+- Distribution/histogram: bin the raw values with execute_sql using CASE over the per-record
+  column, one row per bin (sortable Bin label, Count) in bin order. Never answer a histogram from
+  a prepared aggregate metric; a single summary row cannot be a histogram.
+- Shapes: scatter is one row per entity with two numeric columns (plus an optional label);
+  bubble is the same plus a numeric size column; pie is one row per category with a non-negative
+  value, at most 8 categories; stacked or grouped bar is x, a series label and a value; heatmap
+  is two category columns and a value, one row per pair.
 """
 
 
