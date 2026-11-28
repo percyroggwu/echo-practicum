@@ -141,12 +141,15 @@ export type Review = {
   clarification_question: string | null
 }
 
+export type ChartKind = 'bar' | 'line' | 'histogram' | 'stacked_bar' | 'scatter' | 'bubble' | 'pie' | 'heatmap'
+
 export type ChartSpec = {
   source_id: string
-  kind: string
+  kind: ChartKind
   x: string
   y: string
   series?: string
+  size?: string | null
   title: string
   x_label: string
   y_label: string
@@ -169,7 +172,7 @@ export type Artifact = {
     release_gate?: Review['release_gate']
   }
   delegations: { agent: string; question: string; answer: string; evidence: Evidence[] }[]
-  visualization: { charts?: ChartSpec[]; reason?: string; files?: { source_id: string; svg: string; csv: string; metadata: string }[] }
+  visualization: { charts?: ChartSpec[]; reason?: string; requested?: boolean; files?: { source_id: string; svg: string; csv: string; metadata: string }[] }
   rag: Record<string, unknown>
   execution: { generation_api_calls?: number; successful_generation_api_calls?: number; profiles_used?: Record<string, { model: string; api_calls: number }> }
   capture?: { run_id?: string; exchanges?: string; resume_checkpoint?: string | null; parent_run_id?: string; source_checkpoint?: string; phase_only?: boolean }

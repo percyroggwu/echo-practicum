@@ -18,6 +18,16 @@ function friendlyFailure(meta: RunMeta) {
     : "Echo couldn't finish this answer. This is usually a temporary model limit or outage — try again later, or try demo mode."
 }
 
+/** Shown where the chart would be when the question asked for one and none could be built. */
+export function ChartFailedNote({ reason }: { reason: string }) {
+  return (
+    <div role="note" className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+      <div className="font-semibold">Requested chart could not be built</div>
+      <p className="mt-1 text-xs">{reason}</p>
+    </div>
+  )
+}
+
 /** Answer text with numbered source markers; data sources expand inline, comments stay redacted. */
 export function SourcedText({ text, sources, onOpen, onOpenPulse }: { text: string; sources: Map<string, SqlEvidence | null>; onOpen: (id: string) => void; onOpenPulse: () => void }) {
   const parts: (string | string)[] = []
@@ -129,8 +139,7 @@ export default function AnswerBubble({ meta, artifact, onOpenPulse }: { meta: Ru
   const allEvidence = [...(artifact.evidence ?? []), ...(artifact.delegations ?? []).flatMap((d) => d.evidence ?? [])]
   const sources = new Map<string, SqlEvidence | null>()
   for (const item of allEvidence) if (!sources.has(item.citation_id)) sources.set(item.citation_id, isSql(item) ? item : null)
-  const chart = artifact.visualization?.charts?.[0]
-  const chartSource = chart ? sources.get(chart.source_id) : null
+  const charts = artifact.visualization?.charts ?? []
   const verified = artifact.verification?.decision === 'accept' && artifact.verification?.status !== 'failed' && artifact.status === 'complete'
   const commentCount = allEvidence.filter((e) => !isSql(e) && (e as { source?: string }).source === 'HR_survey_comments').length
   const opened = openSource ? sources.get(openSource) : null
@@ -172,16 +181,23 @@ export default function AnswerBubble({ meta, artifact, onOpenPulse }: { meta: Ru
         </div>
       )}
 
-      {chart && chartSource && (
-        <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-          <div className="mb-1 text-sm font-medium">{chart.title}</div>
-          <div className="mb-2 text-xs text-slate-500">
-            {chart.y_label}
-            {chart.unit ? ` (${chart.unit})` : ''} by {chart.x_label}
-          </div>
-          <EvidenceChart spec={chart} evidence={chartSource} height={240} runId={meta.id} />
-        </div>
-      )}
+      {charts.length === 0 && artifact.visualization?.requested && artifact.visualization.reason && <ChartFailedNote reason={artifact.visualization.reason} />}
+
+      {charts.map((chart, i) => {
+        const chartSource = sources.get(chart.source_id)
+        return (
+          chartSource && (
+            <div key={i} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="mb-1 text-sm font-medium">{chart.title}</div>
+              <div className="mb-2 text-xs text-slate-500">
+                {chart.y_label}
+                {chart.unit ? ` (${chart.unit})` : ''} by {chart.x_label}
+              </div>
+              <EvidenceChart spec={chart} evidence={chartSource} height={240} runId={meta.id} />
+            </div>
+          )
+        )
+      })}
 
       {artifact.status !== 'needs_clarification' && <div className="flex flex-wrap items-center gap-2 text-xs">
         <span

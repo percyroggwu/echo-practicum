@@ -1,6 +1,6 @@
 import { BarChart3, Check, ChevronDown, Download, ExternalLink, FileImage, Loader2, X } from 'lucide-react'
 import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts'
 import { api, isSql, type Artifact, type ChartSpec, type SqlEvidence } from '../../lib/api'
 import { SERIES_COLORS } from '../../lib/agents'
 import { Card, CardHeader, Empty } from '../ui'
@@ -87,7 +87,7 @@ function ExportDialog({ spec, runId, rows, onClose }: { spec: ChartSpec; runId: 
   const [state, setState] = useState<'ask' | 'working' | 'done'>('ask')
   const [error, setError] = useState('')
   const choice = EXPORTS[tool]
-  const columns = [spec.x, spec.series, spec.y, spec.denominator].filter(Boolean).join(', ')
+  const columns = [spec.x, spec.series, spec.y, spec.size, spec.denominator].filter(Boolean).join(', ')
 
   function pick(next: ExportTool) {
     setTool(next)
@@ -208,12 +208,139 @@ function ExportDialog({ spec, runId, rows, onClose }: { spec: ChartSpec; runId: 
   )
 }
 
+/** Rows grouped by the series column (one group when there is none), with the numeric columns coerced, for scatter and bubble charts. */
+function groups(spec: ChartSpec, rows: Record<string, unknown>[]) {
+  const byName = new Map<string, Record<string, unknown>[]>()
+  for (const row of rows) {
+    const name = spec.series ? String(row[spec.series]) : spec.y_label || spec.y
+    const point = { ...row, [spec.x]: Number(row[spec.x]), [spec.y]: Number(row[spec.y]), ...(spec.size ? { [spec.size]: Number(row[spec.size]) } : {}) }
+    byName.set(name, [...(byName.get(name) ?? []), point])
+  }
+  return [...byName.entries()]
+}
+
+/** Heatmap: x across, series down, the value in each cell, shaded from light to dark indigo. */
+function Heatmap({ spec, rows, height }: { spec: ChartSpec; rows: Record<string, unknown>[]; height: number }) {
+  const rowName = (r: Record<string, unknown>) => String(spec.series ? r[spec.series] : spec.y_label || spec.y)
+  const cols = [...new Set(rows.map((r) => String(r[spec.x])))]
+  const lines = [...new Set(rows.map(rowName))]
+  const cell = new Map(rows.map((r) => [`${rowName(r)}|${r[spec.x]}`, Number(r[spec.y])]))
+  const values = [...cell.values()].filter(Number.isFinite)
+  const lo = Math.min(...values)
+  const hi = Math.max(...values)
+  return (
+    <div className="overflow-auto text-xs" style={{ maxHeight: height }}>
+      <div className="grid gap-1" style={{ gridTemplateColumns: `max-content repeat(${cols.length}, minmax(48px, 1fr))` }}>
+        <div />
+        {cols.map((c) => (
+          <div key={c} className="truncate px-1 text-center font-medium text-slate-500" title={c}>
+            {c}
+          </div>
+        ))}
+        {lines.map((line) => (
+          <div key={line} className="contents">
+            <div className="truncate pr-2 text-right font-medium text-slate-500" title={line}>
+              {line}
+            </div>
+            {cols.map((c) => {
+              const v = cell.get(`${line}|${c}`)
+              const t = v === undefined || !Number.isFinite(v) ? 0 : hi === lo ? 1 : (v - lo) / (hi - lo)
+              return (
+                <div
+                  key={c}
+                  className="grid h-9 place-items-center rounded-md font-medium tabular-nums"
+                  style={{ background: v === undefined ? 'transparent' : `color-mix(in srgb, #4f46e5 ${Math.round(10 + t * 80)}%, white)`, color: t > 0.5 ? 'white' : '#1e293b' }}
+                  title={`${line} / ${c}: ${v ?? 'no data'}${spec.unit ? ` ${spec.unit}` : ''}`}
+                >
+                  {v === undefined ? '' : v}
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: ChartSpec; evidence: SqlEvidence; height?: number; runId?: string }) {
-  const { data, series } = pivot(spec, evidence.rows)
+  const { kind } = spec
+  const pivoted = pivot(spec, evidence.rows)
+  const { series } = pivoted
+  // ISO dates, YYYY-MM and YYYY-Qn sort correctly as strings.
+  const data = kind === 'line' ? [...pivoted.data].sort((a, b) => String(a[spec.x]).localeCompare(String(b[spec.x]))) : pivoted.data
   const single = series.length === 1
   const [asking, setAsking] = useState(false)
   const axis = { stroke: 'currentColor', fontSize: 11, tickLine: false, axisLine: false }
-  const Chart = spec.kind === 'bar' ? BarChart : LineChart
+  const tooltipStyle = { borderRadius: 12, border: '1px solid var(--color-slate-200)', fontSize: 12 }
+  const margin = { top: 8, right: 16, left: 0, bottom: 4 }
+  const unit = spec.unit ? ` ${spec.unit}` : ''
+  let body: React.ReactElement
+  if (kind === 'bar' || kind === 'line' || kind === 'histogram' || kind === 'stacked_bar') {
+    const Chart = kind === 'line' ? LineChart : BarChart
+    body = (
+      <Chart data={data} margin={margin} {...(kind === 'histogram' ? { barCategoryGap: 0 } : {})}>
+        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} vertical={false} />
+        <XAxis dataKey={spec.x} {...axis} />
+        {/* Bars start at zero so their heights compare honestly; lines may zoom to their range. */}
+        <YAxis {...axis} width={44} domain={kind === 'line' ? ['auto', 'auto'] : [(min: number) => Math.min(0, min), 'auto']} />
+        <Tooltip
+          contentStyle={tooltipStyle}
+          cursor={{ fill: 'var(--color-slate-100)', opacity: 0.6 }}
+          formatter={(value, name, item) => {
+            const n = (item?.payload as Record<string, unknown>)?.[`${name}__n`]
+            return [`${value}${unit}${n !== undefined ? ` (n=${n})` : ''}`, name]
+          }}
+        />
+        {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+        {series.map((name, i) =>
+          kind === 'line' ? (
+            <Line
+              key={name}
+              dataKey={name}
+              type="monotone"
+              stroke={color(i)}
+              strokeWidth={3}
+              dot={single ? (props) => <PastelDot key={props.index} {...props} /> : { r: 3.5, fill: color(i), stroke: 'white', strokeWidth: 1.5 }}
+              activeDot={{ r: 6, stroke: 'white', strokeWidth: 2 }}
+            />
+          ) : (
+            <Bar key={name} dataKey={name} fill={color(i)} stackId={kind === 'stacked_bar' ? 'stack' : undefined} radius={kind === 'bar' ? [8, 8, 0, 0] : 0} maxBarSize={kind === 'histogram' ? undefined : 56}>
+              {/* One series: every bar gets its own pastel. Several series: one pastel per series. */}
+              {kind === 'bar' && single && data.map((_, j) => <Cell key={j} fill={color(j)} />)}
+            </Bar>
+          ),
+        )}
+      </Chart>
+    )
+  } else if (kind === 'scatter' || kind === 'bubble') {
+    const grouped = groups(spec, evidence.rows)
+    body = (
+      <ScatterChart margin={margin}>
+        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} />
+        <XAxis type="number" dataKey={spec.x} name={spec.x_label || spec.x} {...axis} domain={['auto', 'auto']} />
+        <YAxis type="number" dataKey={spec.y} name={spec.y_label || spec.y} {...axis} width={44} domain={['auto', 'auto']} />
+        {kind === 'bubble' && spec.size && <ZAxis type="number" dataKey={spec.size} range={[60, 400]} name={spec.size} />}
+        <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} />
+        {grouped.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
+        {grouped.map(([name, rows], i) => (
+          <Scatter key={name} name={name} data={rows} fill={color(i)} fillOpacity={kind === 'bubble' ? 0.7 : 1} />
+        ))}
+      </ScatterChart>
+    )
+  } else if (kind === 'pie') {
+    const slices = evidence.rows.map((r) => ({ name: String(r[spec.x]), value: Number(r[spec.y]) }))
+    body = (
+      <PieChart>
+        <Pie data={slices} dataKey="value" nameKey="name" outerRadius="75%" label={(e: { name?: string; percent?: number }) => `${e.name} ${Math.round((e.percent ?? 0) * 100)}%`} fontSize={11}>
+          {slices.map((_, j) => <Cell key={j} fill={color(j)} />)}
+        </Pie>
+        <Tooltip contentStyle={tooltipStyle} formatter={(value) => `${value}${unit}`} />
+      </PieChart>
+    )
+  } else if (kind === 'heatmap') {
+    body = <Heatmap spec={spec} rows={evidence.rows} height={height} />
+  } else return <p className="text-sm text-slate-500">Chart type not supported: {String(kind)}</p>
   // With a run to export from, clicking the chart offers to open it in Power BI, Tableau or Excel.
   const clickable = runId
     ? {
@@ -233,43 +360,9 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
         </span>
       )}
       {asking && runId && <ExportDialog spec={spec} runId={runId} rows={evidence.rows.length} onClose={() => setAsking(false)} />}
-    <div className="text-slate-400" style={{ height }}>
-      <ResponsiveContainer>
-        <Chart data={data} margin={{ top: 8, right: 16, left: 0, bottom: 4 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} vertical={false} />
-          <XAxis dataKey={spec.x} {...axis} />
-          {/* Bars start at zero so their heights compare honestly; lines may zoom to their range. */}
-          <YAxis {...axis} width={44} domain={spec.kind === 'bar' ? [(min: number) => Math.min(0, min), 'auto'] : ['auto', 'auto']} />
-          <Tooltip
-            contentStyle={{ borderRadius: 12, border: '1px solid var(--color-slate-200)', fontSize: 12 }}
-            cursor={{ fill: 'var(--color-slate-100)', opacity: 0.6 }}
-            formatter={(value, name, item) => {
-              const n = (item?.payload as Record<string, unknown>)?.[`${name}__n`]
-              return [`${value}${spec.unit ? ` ${spec.unit}` : ''}${n !== undefined ? ` (n=${n})` : ''}`, name]
-            }}
-          />
-          {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
-          {series.map((name, i) =>
-            spec.kind === 'bar' ? (
-              <Bar key={name} dataKey={name} fill={color(i)} radius={[8, 8, 0, 0]} maxBarSize={56}>
-                {/* One series: every bar gets its own pastel. Several series: one pastel per series. */}
-                {single && data.map((_, j) => <Cell key={j} fill={color(j)} />)}
-              </Bar>
-            ) : (
-              <Line
-                key={name}
-                dataKey={name}
-                type="monotone"
-                stroke={color(i)}
-                strokeWidth={3}
-                dot={single ? (props) => <PastelDot key={props.index} {...props} /> : { r: 3.5, fill: color(i), stroke: 'white', strokeWidth: 1.5 }}
-                activeDot={{ r: 6, stroke: 'white', strokeWidth: 2 }}
-              />
-            ),
-          )}
-        </Chart>
-      </ResponsiveContainer>
-    </div>
+      <div className="text-slate-400" style={kind === 'heatmap' ? undefined : { height }}>
+        {kind === 'heatmap' ? body : <ResponsiveContainer>{body}</ResponsiveContainer>}
+      </div>
     </div>
   )
 }

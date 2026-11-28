@@ -4,6 +4,33 @@ from .data_access import ScopedData
 from .runtime import Specialist, function_tool
 from .tools import SQLReader
 from .metrics import MetricCatalog, METRICS
+from .chart_export import KINDS, MAX_ROWS, MAX_SERIES
+
+CHART_DATA_RULES = f"""CHART-READY DATA. Applies when the context has chart_requested=true or the user asks for a
+chart, graph, plot or trend. Lime can only chart the rows of ONE result exactly as returned.
+- One execute_sql query per chart. Long format: one row per x value and series, a text label
+  column naming the group (e.g. Group_Label), and one numeric column per measure. Never pivot
+  groups into columns (e.g. A_Hours / B_Hours). To compare groups on a measure, put all groups'
+  values in ONE value column with a label column naming the group. NULL is allowed only in a
+  denominator column.
+- Never alias a column as an SQL keyword (Group, Order); use names like Group_Label. To ORDER BY
+  over a UNION, wrap it: SELECT * FROM (...) ORDER BY ...
+- Totals, subtotals and other-grain rows go in a separate query. x and the group label are never NULL.
+- Time x is a first-of-month date YYYY-MM-01 (date(col,'start of month')) or a quarter YYYY-Qn.
+  Use one grain per result. Category x is a text label.
+- Put measures that share a unit in one result. An average or rate comes with its numeric
+  denominator column (e.g. people, responses).
+- At most {MAX_ROWS} rows and {MAX_SERIES} series, and at most {KINDS['line']} points per line or
+  {KINDS['bar']} bars. Aggregate if larger.
+- Distribution/histogram: bin the raw values with execute_sql using CASE over the per-record
+  column, one row per bin (sortable Bin label, Count) in bin order. Never answer a histogram from
+  a prepared aggregate metric; a single summary row cannot be a histogram.
+- Shapes: scatter is one row per entity with two numeric columns (plus an optional label);
+  bubble is the same plus a numeric size column; pie is one row per category with a non-negative
+  value, at most 8 categories; stacked or grouped bar is x, a series label and a value; heatmap
+  is two category columns and a value, one row per pair.
+"""
+
 
 
 INSTRUCTIONS = """You are Cherry, Echo's structured-data specialist.
@@ -30,9 +57,6 @@ Worked patterns (use describe_schema to confirm exact columns first):
   Count distinct Contribution_ID and use NOT EXISTS against recognition_feedback for
   the appropriate interaction type. Return total eligible contributions and missing-note
   count together; never join multiple feedback rows then count the expanded result.
-- "Plot Recognition by quarter": select Team, Survey_Date, Responses, Mean_Score and
-  Favorable_Percent from survey_summary for Dimension='Recognition'; order by date/team.
-  Return numeric rows with units/denominators so Lime can chart them independently.
 - "Which weeks exceed capacity?": pre-aggregate work_requests by assigned employee and
   Week_Start, then join capacity at that same grain. Separate routine and project hours.
 - "Which benefit is least used?": use program_summary; explain eligible employee versus
@@ -53,8 +77,8 @@ Prepared evidence may cover only part of the request. Compare its metric argumen
 ALL requested dimensions; use the available tools for missing metrics or custom calculations.
 Use numeric_coverage as a task-status record, not proof that unqueried data does not exist.
 Identical metric requests within this workflow reuse their original rows and citation ID.
-Do not render charts or choose presentation layouts; those belong to Lime.
-"""
+Cherry does not draw charts, but shapes data for them as in CHART-READY DATA.
+""" + CHART_DATA_RULES
 
 
 class CherryAgent(Specialist):

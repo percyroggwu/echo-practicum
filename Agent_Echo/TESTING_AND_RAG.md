@@ -24,6 +24,31 @@ frozen; `--reverted` re-runs C1-C3 after step 5) in `tests/test_gold_m4.py`. Fif
 scripted in the retired v7 protocol are archived, not run, in `old_protocol_tests/`. Sections
 below that name review-v7 files or `measure_repair_delivery.py` are historical.
 
+## Chart pipeline checks
+
+From `Agent_Echo` (pytest is not installed; the files run with `unittest`), only the files the
+2026-11-25 chart change touched:
+
+```powershell
+$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_cherry_chart_rules tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners
+```
+
+Verified 2026-11-25 on `a422a2a`: 120 tests, OK. They cover the shared chart contract
+(`YYYY-MM` lines, unknown kinds, histograms as bars over bins), specific validator messages with
+an owner, the identical-resubmission stop, the per-evidence memo, Cherry-owned corrections, the
+`chart_unfixable` and `budget_reserve` stops, the "Requested chart could not be built" reason and
+Cherry's chart rules.
+
+Second chart fix, 2026-11-28 (new kinds, multi-chart, ZeroSugar chart rule), 215 tests, OK, 4 skipped:
+
+```powershell
+$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_cherry_chart_rules tests.test_zero_sugar_charts tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners tests.test_ui_chart_exports tests.test_audit31_update tests.test_synthesis_presentation tests.test_workflow_repairs tests.test_delivery_actionables tests.test_grounded_claims tests.test_gold_m4 tests.test_ui_live_story
+```
+
+Scripted models only: whether live Cherry follows the rules needs the
+[Live round](PROJECT_CONTEXT.md#live-round-before-the-push-user-run). The frontend note was checked
+by `npm run build` only.
+
 ## UI question startup checks
 
 From `Echo_UI/frontend`, using the existing Node dependencies:

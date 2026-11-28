@@ -1,5 +1,118 @@
 # Echo: current project context
 
+## Chart pipeline (Cherry and Lime), 2026-11-25
+
+Branch `chart-pipeline`, cut from `main` at `24920c4` (PR #12 merge; `main` already holds PRs #9-#12). Not pushed:
+the user runs one Live round first, then pushes and opens the PR. Commits: `774cfef` charts export on the
+result's (narrowed) scope; `4c5298c` a per-case Cherry pattern (one row per group), superseded and deleted by
+`a422a2a`, the general fix below. Run outputs stay local.
+
+**Why.** UI Live run 2026-11-18 23:19 UTC (`Echo_UI/runs/20261118_181917_7bdbf4`, log
+`reports/logs/20261118_231918_65f866924653.jsonl`) asked for a monthly line graph. Cherry mixed monthly rows with
+NULL-month totals in one result (and used `YYYY-MM`, which Lime then rejected); Lime put a sentence in `denominator`
+and resubmitted the same spec 8 times against a generic `visual_columns` error; each repair draft re-ran Lime on
+unchanged evidence and routed the fix to Original only; the run hit the 32-call limit mid-review (partial).
+Earlier runs (17:40, 17:45 local) failed on one wide row (`Jonah_*`, `Team_*`). The UI showed the presenter's
+WorkJourney bars, which read as the requested chart. Five read-only researcher reports led to the plan below.
+
+**What changed (`a422a2a`), for any chart kind.**
+- **One contract.** [chart_export.py](agents/chart_export.py) holds `KINDS` (`bar` 18, `line` 24 x values),
+  `LINE_X`, `MAX_ROWS` 48, `MAX_SERIES` 6 and `time_key`. Lime validates with them; Cherry's prompt is built from
+  them. Line x accepts `YYYY-MM-DD`, `YYYY-MM` and `YYYY-Qn`, sorted by date; an unknown kind raises.
+- **Cherry** ([cherry.py](agents/cherry.py) `CHART_DATA_RULES`): one long-format query per chart, totals in a
+  separate query, no NULL x or group, first-of-month dates, denominators beside averages, histograms binned in
+  SQL, scatter/bubble declared unsupported. Original adds `chart_requested` to Cherry's context when Lime is planned.
+- **Lime** ([lime.py](agents/lime.py)): the validator collects every row problem into one `ChartError` naming
+  fields, columns, counts and row indices (never row or submitted values) with an owner: `Cherry` for data shape,
+  `Lime` for the spec. An identical failed resubmission ends the plan with `ChartPlanError`. Histograms are bars
+  over Cherry's bins; other kinds are declined with the nearest bar or line offered.
+- **Original** ([original.py](agents/original.py)): chart failures are memoised per evidence fingerprint (Lime is
+  not re-run on the same rows), the chart correction goes to the error's owner, and the repair loop stops on
+  `chart_unfixable` or `budget_reserve` (fewer than `REVIEW_RESERVE_CALLS` = 8 model calls left). The reason reads
+  "Requested chart could not be built: ..."; `visualization.requested` records whether the question asked for one.
+  The log event `chart_planning_failed` keeps only the error category and owner.
+- **Run and UI.** `run_agent.py` keeps the artifact when chart export fails. `Echo_UI/backend/app.py` passes
+  `requested`; Brief and AnswerBubble show an amber "Requested chart could not be built" note in the chart slot
+  (WorkJourney stays beside it); the run chart sorts line x and names unsupported kinds. Restart the server.
+- **Deferred.** A Lime row filter (only if Cherry still mixes row types) and ZeroSugar's repeated
+  `finding_missing` (one call per draft). Stacked bars, scatter/bubble and the multi-chart UI came in the second fix below.
+- **Tests.** 120 tests in the 7 touched files pass (about 18 new; one budget test now expects the review reserve
+  to stop the loop instead of `workflow_call_limit`); frontend build passes. No full suite (user decision), no
+  browser check. Commands: [TESTING_AND_RAG.md](TESTING_AND_RAG.md#chart-pipeline-checks).
+- **Expected cost.** About +130 tokens per Cherry call and +170 per Lime call (prompt text); far fewer calls when
+  a chart fails (the incident spent 12 Lime calls and about 20 of 32 calls on repeats). An estimate, not measured.
+
+### UI Live round, 2026-11-28 (7 runs on `a422a2a` + PR #14 merge `d9530c3`)
+
+Logs `reports/logs/20261128_21*.jsonl`; UI runs `Echo_UI/runs/20261128_16*`. Reviewed by three read-only agents.
+
+| Run (local) | Type | Status | Chart | Wall s | Calls used/32 | Tokens | Lime calls | Drafts |
+|---|---|---|---|---|---|---|---|---|
+| 16:09 | line | partial | 2 valid charts discarded | 86 | 18 | 105k | 2 | 4 |
+| 16:11 | line | partial | none | 111 | 25 | 160k | 7 | 4 |
+| 16:25 | line | complete | 1 line | 99 | 16 | 101k | 2 | 2 |
+| 16:14 | bar | complete | 1 bar | 57 | 11 | 62k | 2 | 1 |
+| 16:21 | bar | complete | 2 bars | 37 | 11 | 69k | 2 | 1 |
+| 16:24 | histogram | complete | none (dropped as optional) | 37 | 12 | 87k | 2 | 2 |
+| 16:41 | bubble | partial | none (Lime declined) | 112 | 18 | 162k | 1 | 4 |
+| ref 11-18 23:19 | line, pre-fix | partial | none | 232 | 32 | 239k | 12 | 4 |
+
+No run reached the call limit; reasoning tokens 0; Discovery refunds match its calls. Bar numbers check out
+(Jonah 8 / 117 h; team 4.97 / 57.9 per person over 35 people). Causes found:
+- Lime rejected NULL denominators (a rule kept from before `a422a2a`), with a contradicting rate rule: every
+  first Lime attempt failed on it, and 16:11 could not pass at all.
+- `charts=[]` on a requested chart counted as success (16:11, histogram), so memo, routing and stops never ran.
+- A decline carried no reason ("no detail") and read as "An execution error interrupted the analysis".
+- `incomplete()` replaced the reviewed visualization, dropping valid charts and `requested` (no amber note).
+- ZeroSugar's completeness phase hard-codes owner Original for every omission, so "chart missing" went to Original
+  each draft and it demanded one merged chart (16:09); stops required targets of only Lime/Cherry.
+- `CHART_REQUEST` missed "histogram"; Cherry used wide or per-group columns and a prepared metric instead of bins;
+  `Group` as an alias and ORDER BY over UNION cost SQL calls; the UI showed only the first chart.
+
+### Second chart fix, 2026-11-28 (uncommitted at time of writing)
+
+User decisions: Lime supports more chart kinds; several distinct charts are shown; ZeroSugar never asks to merge,
+split, change or add charts, only flags a chart whose metric is absent from the evidence, mislabeled or repeated.
+- **Kinds.** `KINDS`: bar, line, histogram, stacked_bar, scatter, bubble (new nullable `size` field; old specs
+  without it still validate), pie, heatmap; per-kind validation and SVG drawing in
+  [chart_export.py](agents/chart_export.py) and [lime.py](agents/lime.py). `CHART_REQUEST` moved to chart_export
+  and matches the new kinds.
+- **Lime.** NULL denominator allowed (non-null must be finite, >= 0, not 0 with y); a requested chart cannot
+  return `charts=[]` (chart or decline: `out_of_role` unsupported, `insufficient_evidence` data); duplicate or
+  axis-swapped charts rejected; up to 3 distinct charts; same-unit series in one chart.
+- **Original.** A decline carries its reason and owner (Cherry for `insufficient_evidence`/`missing_input`);
+  `explain_failure` has `task_declined`; partial runs keep the reviewed visualization; a repeated chart failure
+  stops (`requested_specialist_declined` / `chart_unfixable`) when no other correction is pending, and is never
+  sent back to its owner on a repeat.
+- **ZeroSugar** ([zero_sugar.py](agents/zero_sugar.py)): `CHART_RULE` in both phases; code drops chart omissions
+  (`chart_omission_dropped`, matched on the issue text) and Lime layout issues (`chart_layout_issue_dropped`);
+  the support payload always carries `visualization`. A text promise of a chart not shown is a contradiction.
+- **Cherry.** One value column plus a group label for comparisons (NULL only in a denominator); no SQL keywords as
+  aliases; ORDER BY over UNION wrapped; histograms binned with `execute_sql`; shapes for the new kinds.
+- **UI.** Brief, AnswerBubble and Present show every chart; the run chart draws all 8 kinds (heatmap as a grid);
+  Excel, PowerPoint, Power BI and Tableau export 7 kinds natively and refuse heatmap with HTTP 422 (a deck keeps a
+  text slide instead).
+- **Tests.** 215 tests in the 16 touched modules pass (4 skipped); frontend build passes. No full suite, no
+  browser check (sign-in needs the user), Power BI/Tableau files not opened in the apps.
+
+### Next Live round (user-run in the UI, before the push)
+
+Restart the server first. One new chat per question, Live mode. Outputs: `Echo_UI/runs/<id>/` and
+`Agent_Echo/reports/logs/<id>.jsonl`.
+
+| Question | What we expect to see |
+|---|---|
+| "For Q2 2026, show a line chart of Jonah's contributions to other teams per month compared with my team's average per person." (x2) | One value column plus a group label; Lime accepts on the first attempt (no denominator rejection); complete with a line chart |
+| "For Q2 2026, compare Jonah's contributions and hours for other teams with my team's average per person in a bar chart." | One or two bar charts, both shown; no merge/split request from ZeroSugar |
+| "For Q2 2026, show a histogram of hours per cross-team contribution for my team." | Cherry bins with `execute_sql` and CASE; Lime kind `histogram`; `requested` true |
+| "For Q2 2026, show a bubble chart of my team's contributions, hours and people by partner team." | Lime kind `bubble` with `size`; chart shown |
+| "For Q2 2026, show a pie chart of my team's cross-team hours by partner team." | Kind `pie`, at most 8 slices (Cherry groups the rest) |
+| "For Q2 2026, show a heatmap of my team's cross-team contributions by partner team and month." | Kind `heatmap` in the UI; Excel/PowerPoint export says it is not supported |
+| "For Q2 2026, how many contributions did Jonah make to other teams and how many hours?" | Control: no Lime call; 8 contributions, 117 h |
+
+In every chart run: no `chart_omission_dropped` loop, no "no detail" or "execution error" text, no
+`workflow_call_limit`; a failed requested chart shows the amber note with Lime's reason. Then push and open the PR.
+
 ## Discovery implementation status, 2026-11-18
 
 Branch `discovery-phases-0-5` is merged into `main` (PR #9, `ae1aff5`, 2026-11-18), after `main`'s UI redesign

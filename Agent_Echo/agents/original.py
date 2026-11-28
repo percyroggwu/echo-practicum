@@ -12,6 +12,7 @@ from .cherry import CherryAgent
 from .vanilla import VanillaAgent
 from .zero_sugar import ReviewRepairNeeded, candidate_id, ZeroSugarAgent
 from .lime import LimeAgent
+from .chart_export import CHART_REQUEST
 from .runtime import RunBudget, Specialist, function_tool, AgentResult, AgentRunError, reject_calls
 from .execution_log import record, error_summary, explain_failure
 from .findings import safe_follow_up, clarification_question, unresolved_follow_up
@@ -109,7 +110,7 @@ PLANNING_INSTRUCTIONS = """Plan Echo's scoped analysis. Return exactly one submi
   topic such as "workload", or a partner team named only as the beneficiary of the manager's
   team's help, or null.
 - """ + DISCOVERY_PLANNING_RULE
-CHART_REQUEST = re.compile(r"\b(chart|graph|plot|visuali[sz])", re.I)
+REVIEW_RESERVE_CALLS = 8  # model calls kept for the final review, so a repair draft never starves it
 REPAIR_NOTE = ("REPAIR ROUND. The independent review requested changes; open_corrections in the workspace lists them. "
     "For each one: change the answer, delegate it if its owner is Cherry or Vanilla, or dispute it with a reason in "
     "correction_responses. Keep everything else. The complete answer is reviewed again.")
@@ -425,6 +426,7 @@ class OriginalAgent(Specialist):
                 prepared = list(retained.values())
             people = getattr(self, "resolved_people", [])
             context = ([{"role": "user", "content": json.dumps({"original_request": self.original_request,
+                        **({"chart_requested": True} if name == "Cherry" and "Lime" in self.planned_roles else {}),
                         "note": "Use the original request as context for this bounded task and preserve your role and fixed scope. Return supported analysis and evidence in the existing format; Original owns final integration.",
                         **({"resolved_people": people, "people_note": "The names in the request were resolved by code to these "
                             "employees. Filter by Employee_ID; a name as written may be partial."} if people else {})})}]
@@ -486,6 +488,7 @@ class OriginalAgent(Specialist):
         self.reviewed_candidate = None
         self.review_history = []
         self.planned_metrics, self.prepared_metrics, self.repair_round = [], {}, 0
+        self.chart_outcomes = {}  # numeric_fingerprint -> {"failure", "visualization"}: same evidence, same failure
         self.coordinator_diagnostics = {}
         self.planning_diagnostics = []
         self.declined_requests = {}
@@ -722,7 +725,9 @@ class OriginalAgent(Specialist):
         candidate.diagnostics['unresolved_views']['manager_facing_limitations'] = {
             'count': len(candidate.limitations), 'items': deepcopy(candidate.limitations)}
         candidate.answer += "\n\nNext step: " + candidate.next_steps[0]
-        candidate.visualization = {"charts": [], "reason": "Charts withheld while the package requires review.", "mode": self.mode, "tool_trace": []}
+        # The reviewed charts were validated by code and seen by the reviewer: keep them with their reason and requested flag.
+        candidate.visualization = deepcopy(reviewed["visualization"]) if reviewed and reviewed.get("visualization") else {
+            "charts": [], "reason": "Charts withheld while the package requires review.", "mode": self.mode, "tool_trace": []}
         return candidate
 
 
@@ -1246,12 +1251,18 @@ class OriginalAgent(Specialist):
                 continue
             bind_corrections(verdict.corrections, verdict.findings, self.draft_blocks, verdict.candidate_id)
             self.retire_numeric(verdict, coverage, cherry, candidate)
+            chart_only = True  # no other correction is pending, so the chart is all that is left to repair
             if chart_failure:
                 verdict.decision = "revise"
-                verdict.repair_targets = sorted(set(verdict.repair_targets) | {"Lime"})
-                verdict.issues.append("The planned chart could not be completed.")
+                owner = chart_failure.get("owner") or "Lime"
+                chart_only = not verdict.corrections
+                if chart_only or not chart_failure.get("repeat"):  # a repeat never sends the chart back to its owner
+                    verdict.repair_targets = sorted(set(verdict.repair_targets) | {owner})
+                verdict.issues.append("The requested chart could not be built: " + chart_failure.get("message", "no detail") + (
+                    " Re-query the data in the shape your CHART-READY DATA rules give for this chart (one query per chart, "
+                    "no totals or NULL x rows mixed in, bins for a histogram)." if owner == "Cherry" else ""))
                 verdict.corrections.append({"correction_id": f"C_{candidate_id(candidate.answer)}_chart",
-                    "issue_index": len(verdict.issues) - 1, "issue": verdict.issues[-1], "kind": "coverage", "owner": "Lime",
+                    "issue_index": len(verdict.issues) - 1, "issue": verdict.issues[-1], "kind": "coverage", "owner": owner,
                     "requested_change": verdict.issues[-1], "citation_ids": [], "request_excerpt": None})
                 candidate.failure = chart_failure
             verifier.diagnostics["duplication"] = duplication(candidate.answer)
@@ -1271,9 +1282,11 @@ class OriginalAgent(Specialist):
             evidence, targets, pending = candidate.evidence, set(verdict.repair_targets), verdict.corrections
             stop = ("reviewer_explanation_incomplete" if not targets else
                     "clarification_required" if "clarify" in targets and verdict.clarification_question else
-                    "requested_specialist_declined" if targets == {"Lime"} and
-                    (candidate.visualization.get("task_outcome") or {}).get("status") == "declined" else
-                    "draft_limit_reached" if attempt + 1 >= MAX_DRAFTS else None)
+                    "requested_specialist_declined" if (candidate.visualization.get("task_outcome") or {}).get("status") == "declined" and
+                    (targets == {"Lime"} or chart_failure and chart_failure.get("repeat") and chart_only) else
+                    "chart_unfixable" if chart_failure and chart_failure.get("repeat") and (chart_only or targets <= {"Lime", "Cherry"}) else
+                    "draft_limit_reached" if attempt + 1 >= MAX_DRAFTS else
+                    "budget_reserve" if self.budget.remaining()["model_calls"] < REVIEW_RESERVE_CALLS else None)
             if stop:
                 record("repair_stopped", agent="Original", reason=stop, draft_number=attempt + 1,
                        draft_limit=MAX_DRAFTS, pending_corrections=len(pending), next_draft_started=False)
@@ -1346,20 +1359,33 @@ class OriginalAgent(Specialist):
             candidate.visualization = prior_visuals
             record("repair_reuse", agent="Lime", reason="unchanged_numeric_evidence")
             return None
+        fingerprint, requested = self.numeric_fingerprint(candidate), bool(CHART_REQUEST.search(question))
+        if fingerprint in self.chart_outcomes:
+            stored = self.chart_outcomes[fingerprint]
+            candidate.visualization = stored["visualization"]
+            record("repair_reuse", agent="Lime", reason="same_evidence_same_failure")
+            return {**stored["failure"], "repeat": True}
         lime = LimeAgent(self.scope, self.model_factory("Lime"), self.mode, self.budget)
         try:
             self.active_stage = "chart_planning"
             candidate.visualization = asdict(lime.plan(question, candidate.answer, candidate.evidence,
                                                        feedback=reviews[-1] if reviews else None))
         except (RuntimeError, ValueError) as error:
-            failure = {**error_summary(error), "stage": "chart_planning"}
+            failure = {**error_summary(error), "stage": "chart_planning", "owner": getattr(error, "owner", "Lime"), "message": str(error)}
             candidate.diagnostics["Lime"] = lime.diagnostics
-            record("chart_planning_failed", agent="Lime", **failure)
-            candidate.visualization = {"charts": [], "reason": "The planned chart could not be completed.", "mode": self.mode, "tool_trace": []}
-            return self.chart_blocks(question, candidate, failure)
-        if (candidate.visualization.get("task_outcome") or {}).get("status") == "declined":
-            return self.chart_blocks(question, candidate, {"error_category": "task_declined"})
-        return None
+            record("chart_planning_failed", agent="Lime", **{k: v for k, v in failure.items() if k != "message"})  # logs keep no exception text
+            candidate.visualization = {"charts": [], "mode": self.mode, "tool_trace": [], "reason":
+                "Requested chart could not be built: " + str(error) if requested else "The planned chart could not be completed."}
+        else:
+            outcome = candidate.visualization.get("task_outcome") or {}
+            failure = {"error_category": "task_declined", "message": outcome.get("reason") or "the chart task was declined",
+                       "owner": "Cherry" if outcome.get("reason_code") in {"insufficient_evidence", "missing_input"} else "Lime"
+                       } if outcome.get("status") == "declined" else None
+        candidate.visualization["requested"] = requested
+        failure = failure and self.chart_blocks(question, candidate, failure)
+        if failure:
+            self.chart_outcomes[fingerprint] = {"failure": failure, "visualization": candidate.visualization}
+        return failure
 
     def chart_blocks(self, question, candidate, failure):
         """Only a chart the user asked for blocks completion (runs 62/64: an optional chart failed)."""
@@ -1367,7 +1393,7 @@ class OriginalAgent(Specialist):
             return failure
         record("optional_chart_dropped", agent="Lime", error_category=failure.get("error_category"))
         candidate.visualization = {"charts": [], "reason": "No chart was requested; the optional chart was not completed.",
-                                   "mode": self.mode, "tool_trace": candidate.visualization.get("tool_trace", [])}
+                                   "mode": self.mode, "tool_trace": candidate.visualization.get("tool_trace", []), "requested": False}
         return None
 
     def retire_numeric(self, verdict, coverage, cherry, candidate):

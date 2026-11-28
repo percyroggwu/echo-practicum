@@ -24,7 +24,7 @@ const tint = (colour: string, percent: number) => `color-mix(in srgb, ${colour} 
 const shade = (colour: string, percent: number) => `color-mix(in srgb, ${colour} ${percent}%, ${INK})`
 
 type Result = { question: string; meta: RunMeta | null; artifact: Artifact | null }
-type Slide = { kind: 'cover' | 'executive' | 'agenda' | 'actions' | 'close' } | { kind: 'result' | 'sowhat'; index: number }
+type Slide = { kind: 'cover' | 'executive' | 'agenda' | 'actions' | 'close' } | { kind: 'result' | 'sowhat'; index: number } | { kind: 'chart'; index: number; chart: number }
 
 const complete = (r: Result) => r.artifact?.status === 'complete'
 const verified = (r: Result) => complete(r) && r.artifact!.verification?.decision === 'accept' && r.artifact!.verification?.status !== 'failed'
@@ -35,6 +35,8 @@ function plan(results: Result[], hasSummary: boolean): Slide[] {
   if (results.length > 1) slides.push({ kind: 'agenda' })
   results.forEach((r, index) => {
     slides.push({ kind: 'result', index })
+    // The result slide shows the first chart; each further chart gets a slide of its own.
+    for (let chart = 1; chart < chartsOf(r.artifact).length; chart++) slides.push({ kind: 'chart', index, chart })
     if (complete(r) && (r.artifact!.impact?.length || r.artifact!.next_steps?.length || r.artifact!.watch?.length)) slides.push({ kind: 'sowhat', index })
   })
   if (actions(results).length > 1) slides.push({ kind: 'actions' })
@@ -49,12 +51,12 @@ function actions(results: Result[]) {
   })
 }
 
-function chartOf(artifact: Artifact) {
-  const spec = artifact.visualization?.charts?.[0]
-  if (!spec) return null
-  const evidence = [...(artifact.evidence ?? []), ...(artifact.delegations ?? []).flatMap((d) => d.evidence ?? [])]
-  const source = evidence.find((e) => e.citation_id === spec.source_id && isSql(e)) as SqlEvidence | undefined
-  return source?.rows.some((row) => row[spec.y] != null) ? { spec, source } : null
+function chartsOf(artifact: Artifact | null) {
+  const evidence = [...(artifact?.evidence ?? []), ...(artifact?.delegations ?? []).flatMap((d) => d.evidence ?? [])]
+  return (artifact?.visualization?.charts ?? []).flatMap((spec) => {
+    const source = evidence.find((e) => e.citation_id === spec.source_id && isSql(e)) as SqlEvidence | undefined
+    return source?.rows.some((row) => row[spec.y] != null) ? [{ spec, source }] : []
+  })
 }
 
 /* ---------------- slide pieces ---------------- */
@@ -225,7 +227,7 @@ function ResultSlide({ result, index, count, team, page, total }: { result: Resu
     )
   const findings = (a.findings ?? []).filter((f) => (f.status ?? 'supported') === 'supported').map((f) => strip(f.text))
   const lead = findings[0] ?? strip(a.answer).split(/(?<=\.)\s/)[0]
-  const chart = chartOf(a)
+  const chart = chartsOf(a)[0]
   // Beside a chart the column is narrow, so two supporting points fit; without one, three.
   const rest = findings.slice(1, chart ? 3 : 4)
   const leftW = chart ? 475 : W - 128
@@ -259,6 +261,17 @@ function ResultSlide({ result, index, count, team, page, total }: { result: Resu
           </div>
         </div>
       )}
+    </Frame>
+  )
+}
+
+function ChartSlide({ result, index, chart: n, count, team, page, total }: { result: Result; index: number; chart: number; count: number; team: string; page: number; total: number }) {
+  const chart = chartsOf(result.artifact)[n]
+  return (
+    <Frame eyebrow={`${count > 1 ? `Question ${index + 1} of ${count}` : 'The question'} · chart ${n + 1}`} title={chart.spec.title} titleSize={37} team={team} page={page} total={total}>
+      <div className="absolute inset-x-16 top-[178px] rounded-2xl border bg-white px-6 pb-3 pt-5" style={{ bottom: 70, borderColor: '#E3E8EE', color: MUTED }}>
+        <EvidenceChart spec={chart.spec} evidence={chart.source} height={380} />
+      </div>
     </Frame>
   )
 }
@@ -521,6 +534,8 @@ export default function Present() {
         return <Close results={results} team={team} period={period} />
       case 'result':
         return <ResultSlide result={results[slide.index]} index={slide.index} count={results.length} {...common} />
+      case 'chart':
+        return <ChartSlide result={results[slide.index]} index={slide.index} chart={slide.chart} count={results.length} {...common} />
       case 'sowhat':
         return <SoWhat result={results[slide.index]} index={slide.index} count={results.length} {...common} />
     }
