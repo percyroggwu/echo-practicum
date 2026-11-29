@@ -91,9 +91,9 @@ def send_request(model, adapter, create, options):
             # Provider errors can contain request data. Do not print their raw payload.
             if getattr(error, "status_code", None) != 429 or not pacer:
                 raise request_failure(error) from None
-            # With a provider header wait max(header, 5 s); without one keep the 20 s exponential fallback.
+            # With a provider header wait header + 0.5 s, longer on each later attempt; without one keep the 20 s exponential fallback.
             header = retry_after_seconds(error)
-            delay = max(header, 5) if header is not None else max(20, pacer.interval) * 2 ** attempt
+            delay = (header + 0.5) * (attempt + 1) if header is not None else max(20, pacer.interval) * 2 ** attempt
             # Preserve the cooldown even when this call has no retries left.
             pacer.defer(delay)
             if attempt == model.rate_limit_retries:
@@ -301,7 +301,7 @@ class ScriptedDemoModel:
             properties = answer_tool["parameters"]["properties"]
             group = {"label_group": None} if "label_group" in properties["interpretations"]["items"]["properties"] else {}
             sources = [s["citation_id"] for s in workspace["sources"]][:2]
-            answer = {"fact_ids": [f["fact_id"] for f in workspace["facts"]][:4],
+            answer = {"fact_ids": [f["fact_id"] for f in workspace["facts"] if "fact_id" in f][:4],
                       "interpretations": [{"text": "Offline scripted workflow: Cherry and Vanilla retrieved scoped evidence; "
                                            "no LLM analysis or quality evaluation was performed.", "citation_ids": sources, **group}] if sources else [],
                       "examples": [], "reuse_ids": [], "removals": [],

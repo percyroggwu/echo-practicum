@@ -62,8 +62,9 @@ never declined as unsupported; if the bins are missing, use insufficient_evidenc
 must bin the values. If the source mixes row types (e.g. monthly rows plus NULL-month total rows), say
 so in the reason and decline with insufficient_evidence; do not guess. A NULL denominator means not
 applicable; only a non-null denominator that is negative, non-numeric or 0 where y is present is invalid.
-Limits: at most {MAX_ROWS} rows (heatmap {HEATMAP_ROWS} cells; code puts its larger category on x), {MAX_SERIES}
-series (heatmap 12), and these maximum x categories per kind: {', '.join(f'{kind} {limit}' for kind, limit in KINDS.items())}.
+Limits: code checks every size limit and returns the exact problem, so never decline for size; submit the chart.
+At most {MAX_ROWS} rows and {MAX_SERIES} series, and these maximum x categories per kind: {', '.join(f'{kind} {limit}' for kind, limit in KINDS.items())}.
+A heatmap has at most {HEATMAP_ROWS} cells; code puts the larger category on x (up to {KINDS['heatmap']}) and the smaller as series (up to 12).
 """
 CHART_RULES_FOR_LIME = INSTRUCTIONS
 UNIT_WORDS = {"hours": r"\bhours?\b|\bhrs\b", "percent": r"%|\bpercent(age)?\b|\brates?\b|\bshares?\b",
@@ -146,8 +147,11 @@ def validate_visuals(plan, evidence, scope):
                 len({str(r.get(chart["x"])) for r in rows}) < len({str(r.get(chart["series"])) for r in rows}):
             # Orientation is presentation, not data: the larger category goes on x (live run 2026-11-28 declined 31 teams as series).
             chart["x"], chart["series"] = chart["series"], chart["x"]
-        fields = [key for key in ("x", "y", "series", "denominator", "size") if chart[key] is not None]
         xy = kind in ("scatter", "bubble")
+        if xy and len(rows) > MAX_SERIES and chart["series"] in rows[0] and len({str(r.get(chart["series"])) for r in rows}) == len(rows):
+            # A series with one row each is a point label, not a grouping (live run 2026-11-29: 31 partner teams as series).
+            chart["series"] = None
+        fields = [key for key in ("x", "y", "series", "denominator", "size") if chart[key] is not None]
         for key in fields:
             if not any(chart[key] in row for row in rows):
                 # The submitted value is model text (it was a sentence naming an employee once): never echo it.
@@ -238,11 +242,14 @@ def validate_visuals(plan, evidence, scope):
             problems.append(f"{kind} needs at least 2 points with every plotted column present, found {plotted}")
         limit = 12 if kind == "heatmap" else MAX_SERIES
         if len(groups) > limit:
-            problems.append(f"{len(groups)} series exceed the maximum of {limit}")
+            problems.append(f"{len(groups)} series exceed the maximum of {limit}" +
+                            ("; to name each point, set series null (code shows the label column)" if xy else ""))
         if len(categories) > KINDS[kind]:
             problems.append(f"{len(categories)} x categories exceed the {kind} maximum of {KINDS[kind]}")
         if problems:
-            raise ChartError(f"charts[{index}] on {chart['source_id']}: " + "; ".join(problems) + ".", "Cherry")
+            # The rows are fine when only a scatter/bubble series count is wrong: the spec is.
+            owner = "Lime" if xy and len(problems) == 1 and "series exceed" in problems[0] else "Cherry"
+            raise ChartError(f"charts[{index}] on {chart['source_id']}: " + "; ".join(problems) + ".", owner)
     for j, later in enumerate(plan["charts"]):
         for i, earlier in enumerate(plan["charts"][:j]):
             if earlier["source_id"] == later["source_id"] and earlier["series"] == later["series"]:
@@ -284,7 +291,7 @@ class LimeAgent:
                               "review_feedback": feedback, "scope": self.scope.__dict__}, ensure_ascii=False)
         if len(payload) > 150_000:
             raise ValueError("Visualization evidence is too large; narrow the query.")
-        history, trace, failed, last = [{"role": "user", "content": payload}], [], set(), None
+        history, trace, failed, last, declined_once = [{"role": "user", "content": payload}], [], set(), None, False
         for attempt in range(3):
             self.budget.consume("model")
             turn = self.budget.respond(self.model, with_policies(INSTRUCTIONS), history, self.tools, True)
@@ -296,6 +303,15 @@ class LimeAgent:
                 except (ValueError, TypeError) as error:
                     record("structured_response_repair", agent="Lime", **error_summary(error))
                     reject_calls(history, turn, "Provide a valid decline_task reason or submit_visuals.")
+                    continue
+                # Live 2026-11-29: Lime declined charts code would accept (heatmap 93 cells, bar with two units).
+                if (not declined_once and last is None and outcome["reason_code"] != "out_of_role"
+                        and CHART_REQUEST.search(question or "") and any(item.get("rows") for item in evidence)):
+                    record("structured_response_repair", agent="Lime", reason="decline_before_code_check")
+                    declined_once = True
+                    reject_calls(history, turn, "Do not decline yet: submit your best submit_visuals spec from the supplied rows; "
+                                 "code checks every size, shape and unit limit and returns the exact problem. "
+                                 "If the rows truly cannot be charted, decline again with insufficient_evidence; use out_of_role for an unsupported chart type.")
                     continue
                 record("task_declined", agent="Lime", reason_code=outcome["reason_code"])
                 return VisualizationResult([], "Task declined: " + outcome["reason"], self.mode, trace,

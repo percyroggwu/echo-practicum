@@ -237,6 +237,34 @@ class FactCatalog:
     def public(self):
         return [{k: fact[k] for k in ("fact_id", "kind", "text", "query_semantics")} for fact in self.facts.values()]
 
+    def model_view(self, text_limit=1200):
+        """Compact catalog for model prompts: per-cell facts grouped by source row, ids and text unchanged.
+        It shows every row of each tabular source, so model history may omit them (runtime.without_rows)."""
+        view, groups = [], {}
+        grouped = {f["citation_ids"][0] for f in self.facts.values() if f["kind"] == "observed"}
+        for fact in self.facts.values():
+            if fact["kind"] != "observed":
+                # A table without per-cell facts (text-only rows) is the model's only copy of its rows: never cut it.
+                whole = fact["kind"] == "table" and not set(fact["citation_ids"]) & grouped
+                text = fact["text"] if whole or len(fact["text"]) <= text_limit else fact["text"][:text_limit] + " ... (rendered in full)"
+                view.append({"fact_id": fact["fact_id"], "kind": fact["kind"], "text": text, "query_semantics": fact["query_semantics"]})
+                continue
+            key, op = fact["citation_ids"][0], fact["operation"]
+            if key not in groups:
+                columns = list(self.sources[key]["rows"][0])
+                numeric = [c for c in columns if any(number(r[c]) for r in self.sources[key]["rows"])]
+                groups[key] = {"cells": {}, "entry": {"kind": "observed", "citation_id": key, "query_semantics": fact["query_semantics"],
+                    "label_columns": [c for c in columns if c not in numeric], "fact_columns": numeric, "rows": []}}
+                view.append(groups[key]["entry"])
+            groups[key]["cells"][op["row"], op["column"]] = [fact["fact_id"], op["value"]]
+        for key, group in groups.items():
+            entry = group["entry"]
+            for index, row in enumerate(self.sources[key]["rows"]):
+                # A cell with no fact (NULL or text in a numeric column) keeps its raw value.
+                entry["rows"].append({"row": index + 1, "labels": [row.get(c) for c in entry["label_columns"]],
+                                      "facts": [group["cells"].get((index, c), row.get(c)) for c in entry["fact_columns"]]})
+        return view
+
 
 def answer_schema(role):
     narrative = {"type": "array", "maxItems": NARRATIVE_LIMIT, "items": {"type": "object", "properties": {
