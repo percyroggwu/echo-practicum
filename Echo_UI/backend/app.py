@@ -52,7 +52,8 @@ PANEL_START, PANEL_END = (FIXED_START, FIXED_END) if DISCOVERY else (SCOPE_MIN, 
 
 sys.path.insert(0, str(ECHO))
 from agents.data_access import AccessScope, DiscoveryData, DiscoveryScope, ScopedData  # noqa: E402
-from agents.connections import load_connection_config  # noqa: E402
+from agents.chart_export import label_column  # noqa: E402
+from agents.connections import AGENTS, ModelRegistry, load_connection_config  # noqa: E402
 from pulse import pulse as build_pulse  # noqa: E402
 import offline  # noqa: E402
 import presenter  # noqa: E402
@@ -133,6 +134,35 @@ def connection_configs():
 def profile_model(profile, settings):
     variable = profile.get("model_env", "")
     return os.getenv(variable) or settings.get(variable) or profile.get("model", "")
+
+
+def live_preflight(profile=None, config=None):
+    """Echo's own client check (no network call) for every agent; returns an error text without secret values, or None."""
+    try:
+        registry = ModelRegistry(config or ECHO / "connections.json", profile or None)
+        for agent in AGENTS:
+            registry._client(registry.profile_for(agent))
+    except Exception as error:  # noqa: BLE001  any failure here means a live run would fail the same way
+        return f"{type(error).__name__}: {error}"
+    return None
+
+
+def health():
+    error = live_preflight()
+    return {"database": DATABASE_NAME, "range": {"start": PANEL_START, "end": PANEL_END}, "live_config_ok": error is None,
+            "live_config_error": error}
+
+
+@app.get("/api/health")
+def health_endpoint():
+    return health()
+
+
+@app.on_event("startup")
+def log_preflight():
+    status = health()
+    print(f"ECHO PREFLIGHT: database={status['database']} range={status['range']['start']}..{status['range']['end']} "
+          f"live_config={'ok' if status['live_config_ok'] else 'MISSING - ' + status['live_config_error']}", flush=True)
 
 
 # ---------- metadata ----------
@@ -527,6 +557,11 @@ def start_run(request: RunRequest):
         raise HTTPException(400, "Live runs need a question.")
     if request.mode == "live" and request.use_local_split and not LOCAL_CONNECTIONS.is_file():
         raise HTTPException(400, "No connections.local.json exists for a per-agent model split.")
+    if request.mode == "live" and not offline.guarded(request.question):
+        # Refuse before creating a run folder, so a missing key does not leave a failed run behind.
+        error = live_preflight(request.profile, LOCAL_CONNECTIONS if request.use_local_split else None)
+        if error:
+            raise HTTPException(503, f"Live configuration missing: {error}")
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
     path = RUNS / run_id
     path.mkdir(parents=True)
@@ -614,6 +649,7 @@ def discovery_view(discovery):
                       "visibility_state", "recognition_state", "contribution_id", "contribution_date", "evidence_ids")
     action_fields = ("action_id", "action_type", "subject_id", "beneficiary_team", "recipient", "draft_text")
     return {"status": discovery["status"], "period": discovery.get("period"), "coverage": discovery.get("coverage"),
+            "record_facts": discovery.get("record_facts") or [],
             "findings": [{**{k: f.get(k) for k in finding_fields},
                           "actions": [{k: a.get(k) for k in action_fields} for a in f.get("actions") or []]}
                          for f in discovery.get("findings") or []]}
@@ -702,6 +738,8 @@ def chart_table(run_id, source_id):
         raise HTTPException(404, "The chart's source rows are not available.")
     columns = [c for c in (spec.get("x"), spec.get("series"), spec.get("y"), spec.get("size"), spec.get("denominator")) if c]
     columns = list(dict.fromkeys(c for c in columns if any(c in row for row in source.get("rows") or [])))
+    label = label_column(spec, source.get("rows") or [])  # scatter/bubble point names (e.g. Label) stay in the CSV
+    columns += [label] if label else []
     return spec, columns, [[row.get(c) for c in columns] for row in source.get("rows") or []]
 
 

@@ -45,6 +45,9 @@ class SQLReader:
                 if column.endswith("_ID") or column in {"Week_Start", "Survey_Date"}:
                     self.connection.execute(f'CREATE INDEX "idx_{table}_{column}" ON "{table}" ("{column}")')
         self.connection.commit()
+        columns, rows = tables.get("contributions", ([], []))
+        self.team_names = {str(row[columns.index(c)]).lower() for c in ("Home_Team", "Beneficiary_Team")
+                           if c in columns for row in rows if row[columns.index(c)]}
         self.connection.execute("PRAGMA query_only = ON")
         self.connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 100_000)
         self.connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 12_000)
@@ -53,8 +56,9 @@ class SQLReader:
     def _authorize(self, action, arg1, arg2, database, source):
         if action in {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE}:
             return sqlite3.SQLITE_OK
-        # SQLite reports database=None for the empty-column read used by COUNT(*).
-        if action == sqlite3.SQLITE_READ and database in {"main", None} and arg1 in self.tables:
+        # SQLite reports database=None for the empty-column read used by COUNT(*), and for COUNT(*) over a
+        # CTE it names the CTE (live run 2026-11-28 rejected a valid long-format chart query). Real tables are "main".
+        if action == sqlite3.SQLITE_READ and (database is None or (database == "main" and arg1 in self.tables)):
             return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").lower() in self.FUNCTIONS:
             return sqlite3.SQLITE_OK
@@ -91,6 +95,15 @@ class SQLReader:
                 and re.search(r"\bcount\s*\(\s*\*\s*\)", sql, re.I):
             raise ValueError("A contribution/feedback join with COUNT(*) can duplicate contributions. "
                              "Use run_metric or count distinct Contribution_ID; count feedback records at their own grain.")
+        # Live run jonah2_3 sorted work into teams with 16 Project_Name LIKE '%Sales%'/'%People Ops%' keywords (none a real
+        # team name). One or two title filters can be a real project lookup; a literal that is a team name never is.
+        # shortcut: inline literals only, not bound parameters or IN lists; upgrade if Cherry starts binding them.
+        titles = re.findall(r"\b(project_name|work_title)\s*(?:like|=)\s*'([^']*)'", sql, re.I)
+        team = next((t.strip("% ").lower() for _, t in titles if t.strip("% ").lower() in self.team_names), None)
+        if team or len(titles) >= 3:
+            reason = f"'{team}' is a team name" if team else f"{len(titles)} title keyword filters classify work by title"
+            raise ValueError(f"Project or work titles do not identify the benefited team ({reason}). "
+                             "Filter or group on contributions.Beneficiary_Team (or Home_Team) instead.")
         deadline = time.monotonic() + 3
         self.connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
         try:

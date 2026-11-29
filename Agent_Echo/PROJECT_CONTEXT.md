@@ -95,9 +95,77 @@ split, change or add charts, only flags a chart whose metric is absent from the 
 - **Tests.** 215 tests in the 16 touched modules pass (4 skipped); frontend build passes. No full suite, no
   browser check (sign-in needs the user), Power BI/Tableau files not opened in the apps.
 
-### Next Live round (user-run in the UI, before the push)
+Committed as `1cd2b8d` and pushed (`chart-pipeline`, no PR yet).
 
-Restart the server first. One new chat per question, Live mode. Outputs: `Echo_UI/runs/<id>/` and
+### UI Live round 2, 2026-11-28 18:44-18:53 local (6 runs on `1cd2b8d`)
+
+Logs `reports/logs/20261128_2344*`..`2353*`. Reviewed by four read-only agents; causes confirmed by replaying the
+logged SQL and rows.
+
+| Run | Type | Status | Chart | Wall s | 429 wait s | Calls used/32 | Tokens | Lime calls | Drafts | Stop |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 18:44 | line | complete | line | 36 | 0 | 10 | 67k | 1 | 1 | - |
+| 18:49 | line | complete | line | 30 | 0 | 9 | 57k | 1 | 1 | - |
+| 18:47 | bar | partial | none | 46 | 0 | 14 | 78k | 1 (decline) | 2 | requested_specialist_declined |
+| 18:49 | bar | partial | none | 70 | 20 | 14 | 89k | 1 (decline) | 2 | requested_specialist_declined |
+| 18:51 | histogram | partial | none | 43 | 0 | 12 | 88k | 1 (decline) | 2 | requested_specialist_declined |
+| 18:53 | heatmap | partial | none | 321 | 220 | 26 | 377k | 4 | 3 | budget_reserve |
+
+Line is fixed (first Lime attempt passes; 33 s and 62k tokens on average, against 99 s and 101k before). Causes of
+the other four:
+- **SQL authorizer bug.** Bar run 18:47: Cherry wrote a correct long-format query, rejected as "not authorized"
+  because `COUNT(*)` over a CTE reports a read of the CTE name ([tools.py](agents/tools.py) `_authorize`); Cherry
+  then declined. Replayed: the same SQL now returns Jonah 8 / team 4.97 contributions and 117 / 57.9 hours, 35 people.
+- **Coordinator wording beats Cherry's rules.** Bar run 18:49 returned one wide row; histogram answered from the
+  prepared aggregate metric and never binned; heatmap asked Cherry for a pivot and a top-16 subset. The repair asks
+  offered an exit ("or confirm a chart cannot be produced"), so Cherry ran no new SQL and the memo stopped the run.
+- **Heatmap caps.** 84 rows (31 teams x 3 months) exceeded the 48-row cap and 31 teams exceeded 12 series; with
+  x = team it would fit. 220 s of the 321 s were 429 waits (11 retries).
+
+### Third chart fix, 2026-11-28 (uncommitted at time of writing)
+
+- [tools.py](agents/tools.py): reads with `database=None` (CTEs, COUNT(*)) are allowed; real tables must still be
+  in `main` and authorized, `sqlite_master` stays denied.
+- [original.py](agents/original.py) `chart_data_task`: when Lime is planned, code appends a required CHART DATA
+  task to every Cherry delegation, with the row shape for the requested kind (bar, line, histogram, heatmap, pie,
+  scatter, bubble) and, after a Cherry-owned chart failure, Lime's reason plus "run execute_sql again now".
+- [lime.py](agents/lime.py) / [chart_export.py](agents/chart_export.py): heatmap up to `HEATMAP_ROWS` 100 cells and
+  36 x categories; code puts the larger category on x. Replayed: the real 84-row heatmap SQL2 now validates.
+- Not changed: 429 pacing (the heatmap's main time cost), the unpivot of wide rows (the code task should prevent
+  them), and Original still writes its own repair question around the code task.
+
+### Pre-Live audit fixes, 2026-11-28 (uncommitted at time of writing)
+
+From the auditor's list. Each fix was checked against the logged live run that showed the problem.
+- **Live preflight** ([Echo_UI/backend/app.py](../Echo_UI/backend/app.py)). Runs `20261129_001029` and
+  `20261129_003207` failed with `missing_configuration` on the legacy range. Startup now prints
+  `ECHO PREFLIGHT: database=... range=... live_config=ok|MISSING`. `GET /api/health` returns the database, its
+  range and `live_config_ok`, never secret values. A Live start with missing config gets 503 before a run
+  folder is made. The steps are in [Echo_UI/README.md](../Echo_UI/README.md) ("Before a Live round").
+- **No team metric on person questions** ([original.py](agents/original.py), [cherry.py](agents/cherry.py)).
+  In `jonah2_2` the plan asked for `cross_team_contributions`, and the team totals were attributed to Jonah.
+  When people are resolved, the metric is dropped from the plan (`team_metric_dropped`). Cherry's
+  `run_metric` refuses it and tells Cherry to filter by `Employee_ID`.
+- **Titles do not identify teams** ([tools.py](agents/tools.py)). In `jonah2_3`, Cherry sorted work into teams
+  with 16 or 32 `Project_Name LIKE '%Sales%'`-style keywords, none of them a real team name. A query is
+  rejected when it has 3 or more title filters, or a title literal that is a team name. Replayed, every
+  `jonah2_3` query is rejected.
+- **Legacy database.** The subject check (people, period) still runs only on `discovery_v1`. Legacy runs now log
+  `subject_check_skipped` (`reason=legacy_database`), and behaviour there is unchanged (gold benchmarks).
+- **`declined_key`** includes the chart data task, so a cached decline no longer blocks the chart retry.
+- **Word boundaries.** `CHART_SHAPES` ("deadline" is not a line chart, "scattered" is not a scatter) and
+  `CHART_REQUEST` in [chart_export.py](agents/chart_export.py) ("pieces", "charter" and "scattered" are not chart
+  requests).
+- **Mixed units on one axis** ([lime.py](agents/lime.py)). A chart whose x or series labels name measures of
+  different units (hours vs counts, scores, percents) is rejected, or whose x or series column is a
+  `Metric`/`Measure` column with 2 or more values. The owner is Cherry: one query per unit. This is a keyword
+  heuristic (`shortcut:` comment).
+- **Tests.** 121 tests in 8 touched modules: OK.
+
+### Next Live round (user-run in the UI, before the PR)
+
+Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check
+`/api/health` shows `live_config_ok: true` before the first question. One new chat per question, Live mode. Outputs: `Echo_UI/runs/<id>/` and
 `Agent_Echo/reports/logs/<id>.jsonl`.
 
 | Question | What we expect to see |
@@ -107,7 +175,7 @@ Restart the server first. One new chat per question, Live mode. Outputs: `Echo_U
 | "For Q2 2026, show a histogram of hours per cross-team contribution for my team." | Cherry bins with `execute_sql` and CASE; Lime kind `histogram`; `requested` true |
 | "For Q2 2026, show a bubble chart of my team's contributions, hours and people by partner team." | Lime kind `bubble` with `size`; chart shown |
 | "For Q2 2026, show a pie chart of my team's cross-team hours by partner team." | Kind `pie`, at most 8 slices (Cherry groups the rest) |
-| "For Q2 2026, show a heatmap of my team's cross-team contributions by partner team and month." | Kind `heatmap` in the UI; Excel/PowerPoint export says it is not supported |
+| "For Q2 2026, show a heatmap of my team's cross-team contributions by partner team and month." | Kind `heatmap` with partner teams on x and months as series (up to 100 cells); Excel/PowerPoint export says it is not supported |
 | "For Q2 2026, how many contributions did Jonah make to other teams and how many hours?" | Control: no Lime call; 8 contributions, 117 h |
 
 In every chart run: no `chart_omission_dropped` loop, no "no detail" or "execution error" text, no

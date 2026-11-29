@@ -76,6 +76,54 @@ class VisualizationTests(unittest.TestCase):
             self.assertIn('Mean_Score=3.7; Responses=12', bar_svg)
             self.assertIn("N/A", bar_svg)
 
+    def test_one_y_axis_must_not_mix_units(self):
+        def chart(rows, x, series, kind="bar"):
+            source = {**evidence()[0], "rows": rows}
+            proposed = {"charts": [{"source_id": "SQL1", "kind": kind, "x": x, "y": "Value", "series": series, "title": "t",
+                "x_label": "x", "y_label": "y", "unit": "u", "denominator": None}], "reason": "r"}
+            return validate_visuals(proposed, [source], SCOPE)
+        long = [{"Group_Label": g, "Metric": m, "Value": v} for g, m, v in (
+            ("Jonah", "Contributions", 8), ("Team average", "Contributions", 4.97),
+            ("Jonah", "Effort hours", 117), ("Team average", "Effort hours", 57.9))]
+        for kind in ("bar", "stacked_bar"):
+            with self.assertRaises(ChartError) as caught:
+                chart(long, "Group_Label", "Metric", kind)
+            self.assertEqual(caught.exception.owner, "Cherry")
+            self.assertNotIn("117", str(caught.exception))
+        same_unit = [{"Group_Label": g, "Metric": "Contributions", "Value": v} for g, v in (("Jonah", 8), ("Team average", 4.97))]
+        chart(same_unit, "Metric", "Group_Label")
+        chart(same_unit, "Group_Label", None)
+        teams = [{"Team": t, "Month": m, "Value": 1} for t in ("Alpha", "Beta") for m in ("Jan", "Feb")]
+        chart(teams, "Team", "Month")
+        # One unit per label, and a category column that merely contains "unit" is not a measure column.
+        hours = [{"Business_Unit": u, "Measure_Group": g, "Value": 1} for u in ("Community", "Sales")
+                 for g in ("Contribution hours", "Team contribution hours")]
+        chart(hours, "Business_Unit", "Measure_Group")
+        # Team names that merely contain a unit-like word (Accounts, HR) are categories, not measures.
+        names = ("Accounting Operations Brand Content;Budget Controls;Business Systems;Campaign Operations;Commercial Finance;Customer Care;"
+                 "Customer Insights;Customer Renewals;Data Platforms;Demand Programs;Employee Experience;Enterprise Accounts;Escalation Services;"
+                 "Financial Planning;HR Business Partners;Infrastructure;Order Fulfillment;People Operations;Process Improvement;Product Research;"
+                 "Prototype Testing;Regional Accounts;Release Engineering;Research Operations;Resource Planning;Sales Operations;Service Delivery;"
+                 "Support Quality;Talent Development;Technical Support").replace("Operations Brand", "Operations;Brand").split(";")
+        self.assertEqual(len(names), 31)
+        grid = [{"Partner_Team": t, "Month": m, "Value": 1.5} for t in names for m in ("2026-08", "2026-09", "2026-10")]
+        chart(grid, "Partner_Team", "Month", "heatmap")
+        chart(grid, "Month", "Partner_Team", "heatmap")
+        # The replay case still fails: every label names a unit and two kinds appear (also under a Category column).
+        for column in ("Metric", "Category"):
+            mixed = [{"Group_Label": g, column: m, "Value": 1} for g in ("Jonah", "Team") for m in ("Other-team contributions", "Other-team hours")]
+            with self.assertRaises(ChartError):
+                chart(mixed, "Group_Label", column)
+
+    def test_chart_export_names_points_and_skips_repeated_unit(self):
+        from agents.chart_export import axis_caption, label_column
+        spec = {"kind": "bubble", "x": "X", "y": "Y", "series": None, "size": "S", "denominator": None}
+        rows = [{"X": 1, "Y": 2, "S": 3, "Team": "t", "Label": "Alpha"}, {"X": 2, "Y": 3, "S": 4, "Team": "u", "Label": "Beta"}]
+        self.assertEqual(label_column(spec, rows), "Label")
+        self.assertIsNone(label_column({**spec, "kind": "bar"}, rows))
+        self.assertEqual(axis_caption({"y_label": "Hours", "unit": "hours"}), "Hours")
+        self.assertEqual(axis_caption({"y_label": "Mean score", "unit": "Score (1-5)"}), "Mean score · Score (1-5)")
+
     def test_rejects_unknown_sources_columns_truncation_and_foreign_scope(self):
         for mutation in ("source", "column", "truncated", "scope", "producer"):
             proposed, sources = plan(), evidence()
@@ -306,11 +354,22 @@ class VisualizationTests(unittest.TestCase):
         svg, _ = self.check_kind(proposed, sources, "heatmap chart", ">Q1<", ">Alpha<", ">4.5<", ">N/A<", "linearGradient")
         proposed, sources = self.case("heatmap", rows, "Quarter", "Score")
         self.assertRejected(proposed, sources, "Lime", "series is required for heatmap")
-        wide = [{"Team": f"T{i}", "Quarter": "Q1", "Score": i} for i in range(13)]
+        wide = [{"Team": f"T{i}", "Quarter": "Q1", "Score": i} for i in range(37)]
         proposed, sources = self.case("heatmap", wide, "Quarter", "Score", series="Team")
-        self.assertRejected(proposed, sources, "Cherry", "13 series exceed the maximum of 12")
+        self.assertRejected(proposed, sources, "Cherry", "37 x categories exceed the heatmap maximum of 36")
         proposed, sources = self.case("heatmap", wide[:7], "Quarter", "Score", series="Team")  # more than MAX_SERIES is fine here
         validate_visuals(proposed, sources, SCOPE)
+
+    def test_heatmap_puts_larger_category_on_x_and_allows_one_row_per_cell(self):
+        # Live run 2026-11-28: 31 partner teams x 3 months (93 rows) was declined with the teams as series.
+        rows = [{"Month": m, "Partner_Team": f"Team {t:02d}", "Contribution_Count": t % 5 + 1}
+                for m in ("2026-04-01", "2026-05-01", "2026-06-01") for t in range(31)]
+        proposed, sources = self.case("heatmap", rows, "Month", "Contribution_Count", series="Partner_Team")
+        chart = validate_visuals(proposed, sources, SCOPE)["charts"][0]
+        self.assertEqual((chart["x"], chart["series"]), ("Partner_Team", "Month"))
+        self.check_kind(proposed, sources, "Team 30", "2026-06-01")
+        proposed, sources = self.case("bar", rows, "Partner_Team", "Contribution_Count", series="Month")
+        self.assertRejected(proposed, sources, "Cherry", "must have 1-48 complete rows")
 
     def test_visual_errors_name_field_columns_and_counts(self):
         proposed = plan(); proposed["charts"][0]["denominator"] = "the number of responses"

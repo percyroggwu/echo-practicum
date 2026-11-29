@@ -191,7 +191,7 @@ export default function AnswerBubble({ meta, artifact, onOpenPulse }: { meta: Ru
               <div className="mb-1 text-sm font-medium">{chart.title}</div>
               <div className="mb-2 text-xs text-slate-500">
                 {chart.y_label}
-                {chart.unit ? ` (${chart.unit})` : ''} by {chart.x_label}
+                {chart.unit && !chart.y_label.toLowerCase().includes(chart.unit.toLowerCase()) ? ` (${chart.unit})` : ''} by {chart.x_label}
               </div>
               <EvidenceChart spec={chart} evidence={chartSource} height={240} runId={meta.id} />
             </div>

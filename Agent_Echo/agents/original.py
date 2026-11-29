@@ -111,6 +111,28 @@ PLANNING_INSTRUCTIONS = """Plan Echo's scoped analysis. Return exactly one submi
   team's help, or null.
 - """ + DISCOVERY_PLANNING_RULE
 REVIEW_RESERVE_CALLS = 8  # model calls kept for the final review, so a repair draft never starves it
+CHART_SHAPES = (  # first match wins; the shape Lime needs for each kind
+    (r"\bbubbles?\b", "bubble", "one row per entity: Label, X_Value, Y_Value, Size_Value (numbers)"),
+    (r"\bscatter(plot)?s?\b", "scatter", "one row per entity: Label, X_Value, Y_Value (numbers)"),
+    (r"heat ?map", "heatmap", "long rows Category_A, Category_B, Value: one row per pair (at most 100), never one column per category"),
+    (r"histogram|\bdistributions?\b", "histogram", "the per-record values binned with CASE into at most 24 equal-width bins with closed edges covering all the data (no open-ended last bin like \"20+\"): Bin, Count, one row per bin, ordered labels; "
+                                             "a prepared or aggregate summary row is never histogram data"),
+    (r"\bpie\b", "pie", "Category, Value: one row per slice, at most 8"),
+    (r"\bbars?\b|stacked|column chart", "bar",
+     "long rows Category, Group_Label, Value: one row per category and group, one query per unit (counts apart from hours)"),
+    (r"\blines?\b|\btrends?\b|over time|per month|monthly|weekly|quarterly", "line",
+     "long rows Period (YYYY-MM-01 or YYYY-Qn), Group_Label, Value: one row per period and group"),
+    (r"", "bar", "long rows Category, Group_Label, Value: one row per category and group, one query per unit (counts apart from hours)"))
+
+
+def chart_data_task(request, failure=None):
+    """Code-written data task for Cherry: live runs showed the coordinator's wording overriding Cherry's chart rules."""
+    kind, shape = next((k, s) for pattern, k, s in CHART_SHAPES if re.search(pattern, request, re.I))
+    retry = (f" Lime could not chart the earlier rows: {failure} Run execute_sql again now; existing evidence is not enough."
+             if failure else "")
+    return (f"\n\nCHART DATA (added by code, required): the manager asked for a {kind} chart. Besides your answer, run execute_sql "
+            f"returning {shape}. Never one wide row with a column per group or measure; totals go in a separate query; "
+            "if a per-person average or rate is shown, add its numeric denominator column." + retry)
 REPAIR_NOTE = ("REPAIR ROUND. The independent review requested changes; open_corrections in the workspace lists them. "
     "For each one: change the answer, delegate it if its owner is Cherry or Vanilla, or dispute it with a reason in "
     "correction_responses. Keep everything else. The complete answer is reviewed again.")
@@ -398,6 +420,9 @@ class OriginalAgent(Specialist):
             raise ValueError("This repair/plan does not require that specialist. Use the supplied evidence.")
         if self.mode == "live" and task_type not in ({"numeric"} if name == "Cherry" else {"text", "sentiment"}):
             raise ValueError("Delegation task_type must match the specialist: Cherry=numeric, Vanilla=text/sentiment.")
+        if name == "Cherry" and "Lime" in self.planned_roles:
+            question += chart_data_task(getattr(self, "original_request", None) or "", getattr(self, "last_chart_failure", None))
+        # Keyed on the final text: the chart retry adds Lime's failure, so a cached decline must not match it.
         declined_key = (name, question.strip(), task_type)
         if declined_key in getattr(self, "declined_requests", {}):
             return self.declined_requests[declined_key]
@@ -406,6 +431,7 @@ class OriginalAgent(Specialist):
             prepared = []
             if name == "Cherry":
                 child.required_metrics = self.planned_metrics
+                child.team_metric_blocked = bool(self.resolved_people)  # person questions must not get team totals
                 if self.repair_round == 0:
                     for request in self.planned_metrics:
                         key = (request["metric"], request["dimension"])
@@ -489,6 +515,7 @@ class OriginalAgent(Specialist):
         self.review_history = []
         self.planned_metrics, self.prepared_metrics, self.repair_round = [], {}, 0
         self.chart_outcomes = {}  # numeric_fingerprint -> {"failure", "visualization"}: same evidence, same failure
+        self.last_chart_failure = None  # Lime's reason, handed to Cherry's next chart data task
         self.coordinator_diagnostics = {}
         self.planning_diagnostics = []
         self.declined_requests = {}
@@ -1165,6 +1192,11 @@ class OriginalAgent(Specialist):
                     names = {p["Employee_ID"]: p["Employee_Name"] for p in data.roster()}
                     self.resolved_people = [{"employee_id": e, "employee_name": names.get(e)}
                                             for e in resolution["subject"]["employee_ids"]]
+                    if any(r["metric"] == "cross_team_contributions" for r in self.planned_metrics):
+                        # Team-level totals were attributed to the person in live run jonah2_2.
+                        self.planned_metrics = plan["metrics"] = [r for r in self.planned_metrics
+                                                                  if r["metric"] != "cross_team_contributions"]
+                        record("team_metric_dropped", agent="Original", metric_id="cross_team_contributions")
                 period = resolution["period"]
                 if (period["start"], period["end"]) != (self.scope.start_date, self.scope.end_date):
                     # The question's period, read by code, binds every specialist, the review and the answer.
@@ -1178,6 +1210,8 @@ class OriginalAgent(Specialist):
             except BaseException:
                 data.close()
                 raise
+        else:
+            record("subject_check_skipped", agent="Original", reason="legacy_database")  # people and periods stay unresolved here
         self.set_delegations([name for name, needed in (("Cherry", plan["needs_numbers"]), ("Vanilla", plan["needs_text"])) if needed])
         self.planned_roles = {name for name, needed in (("Cherry", plan["needs_numbers"]), ("Vanilla", plan["needs_text"]),
                                                         ("Lime", plan["include_chart"])) if needed}
@@ -1255,13 +1289,16 @@ class OriginalAgent(Specialist):
             if chart_failure:
                 verdict.decision = "revise"
                 owner = chart_failure.get("owner") or "Lime"
+                chart_id = f"C_{candidate_id(candidate.answer)}_chart"
+                # the code chart correction supersedes a reviewer one with the same id (duplicate ids make submit_answer's schema invalid)
+                verdict.corrections[:] = [c for c in verdict.corrections if c.get("correction_id") != chart_id]
                 chart_only = not verdict.corrections
                 if chart_only or not chart_failure.get("repeat"):  # a repeat never sends the chart back to its owner
                     verdict.repair_targets = sorted(set(verdict.repair_targets) | {owner})
                 verdict.issues.append("The requested chart could not be built: " + chart_failure.get("message", "no detail") + (
                     " Re-query the data in the shape your CHART-READY DATA rules give for this chart (one query per chart, "
                     "no totals or NULL x rows mixed in, bins for a histogram)." if owner == "Cherry" else ""))
-                verdict.corrections.append({"correction_id": f"C_{candidate_id(candidate.answer)}_chart",
+                verdict.corrections.append({"correction_id": chart_id,
                     "issue_index": len(verdict.issues) - 1, "issue": verdict.issues[-1], "kind": "coverage", "owner": owner,
                     "requested_change": verdict.issues[-1], "citation_ids": [], "request_excerpt": None})
                 candidate.failure = chart_failure
@@ -1385,6 +1422,7 @@ class OriginalAgent(Specialist):
         failure = failure and self.chart_blocks(question, candidate, failure)
         if failure:
             self.chart_outcomes[fingerprint] = {"failure": failure, "visualization": candidate.visualization}
+        self.last_chart_failure = failure.get("message") if failure and failure.get("owner") == "Cherry" else None
         return failure
 
     def chart_blocks(self, question, candidate, failure):

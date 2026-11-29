@@ -292,7 +292,7 @@ def judgment_for(employee):
         'work_summary': 'Closed the export issue for Pat Partner.', 'why_it_matters': 'The partner team could continue.',
         'visibility_state': 'no_feedback', 'recognition_state': 'unknown', 'evidence_ids': [record],
         'quotes': [{'source_id': record, 'text': 'close the export issue'}], 'action_types': ['A1', 'A2', 'A6']}],
-        'rejected': [{'employee_id': 'E00', 'reason': 'no_hidden_work'}]}
+        'rejected': [{'employee_id': 'E00', 'reason': 'workload_only'}]}
 
 
 class DiscoveryAgentTests(unittest.TestCase):
@@ -376,7 +376,41 @@ class DiscoveryAgentTests(unittest.TestCase):
         self.assertEqual(disputed_rejections(output, pool(('M1', 'no_recognition_event_recorded')), 'M1'), [])
         self.assertEqual(disputed_rejections(output, pool(('M9', 'recorded'), ('M9', 'no_recognition_event_recorded')), 'M1'), ['E1'])
         other = {'findings': [], 'rejected': [{'employee_id': 'E1', 'reason': 'no_hidden_work'}]}
-        self.assertEqual(disputed_rejections(other, pool(('M9', 'no_recognition_event_recorded')), 'M1'), [])
+        self.assertEqual(disputed_rejections(other, pool(('M9', 'no_recognition_event_recorded')), 'M1'), ['E1'])
+        self.assertEqual(disputed_rejections(other, pool(('M9', 'recorded')), 'M1'), [])
+        unrelated = {'findings': [], 'rejected': [{'employee_id': 'E1', 'reason': 'workload_only'}]}
+        self.assertEqual(disputed_rejections(unrelated, pool(('M9', 'no_recognition_event_recorded')), 'M1'), [])
+
+    def test_contradicted_no_hidden_work_spends_the_retry(self):
+        rejected = {'findings': [], 'rejected': [{'employee_id': 'E07', 'reason': 'no_hidden_work'}]}
+        data = FakeData()
+        result, model, _ = self.run_agent(rejected, judgment_for('E07'), resolution=resolve_subject_like(data, 'person', ['E07']))
+        self.assertEqual([r['tool'] for r in model.requests], ['submit_findings', 'submit_findings'])
+        self.assertEqual(result['status'], 'findings')
+
+    def test_record_facts_count_distinct_contributions(self):
+        from agents.discovery_checks import record_facts
+        none, done = ({'recognition_state': s} for s in ('no_recognition_event_recorded', 'recorded'))
+        ref = lambda kind, key: [{'type': kind, 'id': key}]
+        items = [{'beneficiary_manager_id': 'M21', 'work_refs': ref('contribution', 'C1'), 'closing_context': none},  # record
+                 {'beneficiary_manager_id': 'M21', 'work_refs': ref('contribution', 'C1'), 'closing_context': none},  # its feedback
+                 {'beneficiary_manager_id': 'M06', 'work_refs': ref('contribution', 'C2'), 'closing_context': done},
+                 {'beneficiary_manager_id': 'M31', 'work_refs': ref('thread', 'T1'), 'closing_context': none},
+                 {'beneficiary_manager_id': 'M14', 'work_refs': ref('contribution', 'C3'), 'closing_context': none}]
+        facts = record_facts({'people': [{'employee_id': 'E1', 'name': 'A', 'items': items}]}, 'M14')
+        self.assertEqual((facts[0]['cross_team_items'], facts[0]['unrecognized_items'], facts[0]['help_threads'], facts[0]['partner_teams']), (2, 1, 1, 3))
+
+    def test_record_facts_on_no_findings_and_failed_provider(self):
+        data = FakeData()
+        empty = {'findings': [], 'rejected': []}
+        result, _, _ = self.run_agent(empty, resolution=resolve_subject_like(data, 'person', ['E07']))
+        self.assertEqual(result['status'], 'no_findings')
+        facts = result['record_facts']
+        self.assertEqual([f['employee_id'] for f in facts], ['E07'])
+        self.assertTrue(facts[0]['help_threads'] > 0 and facts[0]['partner_teams'] > 0)  # E07's help is in threads
+        failed, _, _ = self.run_agent({'findings': 'bad'}, {'findings': 'bad'}, resolution=resolve_subject_like(data, 'person', ['E07']))
+        self.assertEqual(failed['status'], 'failed_provider')
+        self.assertEqual(failed['record_facts'], facts)
 
     def test_no_budget_left_spends_no_call(self):
         budget = RunBudget(model_limit=1, seconds=300)

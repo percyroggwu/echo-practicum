@@ -106,6 +106,9 @@ class CherryAgent(Specialist):
              "run_metric": self.run_metric}, mode, budget)
 
     def run_metric(self, metric, dimension=None):
+        if metric == "cross_team_contributions" and getattr(self, "team_metric_blocked", False):
+            raise ValueError("cross_team_contributions is a team-level metric and cannot answer a question about named "
+                             "people. Query that person's rows with execute_sql, filtering by Employee_ID.")
         key = (metric, dimension.strip().casefold() if isinstance(dimension, str) else dimension)
         if key not in self.metric_cache:
             try:

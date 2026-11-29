@@ -91,12 +91,15 @@ def send_request(model, adapter, create, options):
             # Provider errors can contain request data. Do not print their raw payload.
             if getattr(error, "status_code", None) != 429 or not pacer:
                 raise request_failure(error) from None
-            delay = retry_after_seconds(error, max(20, pacer.interval) * 2 ** attempt)
+            # With a provider header wait max(header, 5 s); without one keep the 20 s exponential fallback.
+            header = retry_after_seconds(error)
+            delay = max(header, 5) if header is not None else max(20, pacer.interval) * 2 ** attempt
             # Preserve the cooldown even when this call has no retries left.
             pacer.defer(delay)
             if attempt == model.rate_limit_retries:
                 raise request_failure(error) from None
-            record("request_rate_limit_retry", retry=attempt + 1, seconds=round(delay, 3), http_status=429)
+            record("request_rate_limit_retry", retry=attempt + 1, seconds=round(delay, 3),
+                   retry_after_header_seconds=None if header is None else round(header, 3), http_status=429)
 
 
 @dataclass

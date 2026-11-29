@@ -8,7 +8,7 @@ import json
 import time
 
 from .discovery_checks import (SchemaFailure, check_selection, check_judgment_schema, check_finding, disputed_rejections,
-                               action_allowed, pool_index, redact, rank_key, ACTION_TYPES, REJECTION_REASONS,
+                               record_facts, action_allowed, pool_index, redact, rank_key, ACTION_TYPES, REJECTION_REASONS,
                                VISIBILITY, RECOGNITION)
 from .discovery_section import draft, render, provenance
 from .discovery_tools import team_summary, prefilter
@@ -33,8 +33,8 @@ class _ProviderFailure(Exception):
 
 
 SELECTION_FAILURES = (SchemaFailure, _ProviderFailure, _BudgetFailure)
-RETRY_HINTS = {"rejection_contradicts_records": "A person you rejected as already_recognized has cross-team work items whose "
-               "closing_context says no_recognition_event_recorded; judge those items again. "}
+RETRY_HINTS = {"rejection_contradicts_records": "A person you rejected as already_recognized or no_hidden_work has cross-team "
+               "work items whose closing_context says no_recognition_event_recorded; judge those items again. "}
 
 
 def _strict(properties):
@@ -264,6 +264,8 @@ class DiscoveryAgent:
                 "period": {k: pool["period"][k] for k in ("start", "end", "as_of")} | {"narrowed_from_hint": bool(pool["period"].get("narrowed_from_hint")),
                                                                                        "hint_not_applied": bool(pool["period"].get("hint_not_applied"))},
                 "coverage": {"team_size": len(roster), "people_reviewed": len(pool["people"]), "selection": selection, "caps_hit": caps},
+                # Shown by the UI only when there are no findings or Discovery failed.
+                "record_facts": record_facts(pool, self.data.scope.manager_id),
                 "findings": [], "more_findings": {"listed": [], "not_listed": 0},
                 "team_pattern_leads": [{"beneficiary_team": self._team_names({"people": [], "team_pattern_leads": [lead]})[lead["beneficiary_manager_id"]],
                                         "people": lead["people_count"], "hidden_items": lead["work_count"], "judged": "not_supported"}
