@@ -406,6 +406,12 @@ class VisualizationTests(unittest.TestCase):
         proposed, sources = self.case("heatmap", wide[:7], "Quarter", "Score", series="Team")  # more than MAX_SERIES is fine here
         validate_visuals(proposed, sources, SCOPE)
 
+    def test_heatmap_swap_relabels_x(self):
+        rows = [{"Month": m, "Partner_Team": f"T{i}", "Value": i} for m in ("Jan", "Feb") for i in range(4)]
+        proposed, sources = self.case("heatmap", rows, "Month", "Value", series="Partner_Team", x_label="Month")
+        chart = validate_visuals(proposed, sources, SCOPE)["charts"][0]
+        self.assertEqual((chart["x"], chart["series"], chart["x_label"]), ("Partner_Team", "Month", "Partner Team"))
+
     def test_heatmap_puts_larger_category_on_x_and_allows_one_row_per_cell(self):
         # Live run 2026-11-28: 31 partner teams x 3 months (93 rows) was declined with the teams as series.
         rows = [{"Month": m, "Partner_Team": f"Team {t:02d}", "Contribution_Count": t % 5 + 1}

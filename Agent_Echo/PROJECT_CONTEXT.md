@@ -194,6 +194,10 @@ Lime's model declined before code checked any spec. G1: on a requested chart wit
 a code rejection is refused once, and Lime must submit a spec for code to check (`lime.py` `_plan`). See §8 of the round 4
 report.
 
+**Round 6 fixes (H1, H3, H4, D1-D3).** Heatmap axis swap relabels x; Original must re-ask Cherry for a Cherry-owned chart
+failure; Cherry compares sides with the same filters; Discovery follows the shared 429 cooldown, gets one deadline-bounded
+429 retry and sees code record facts in its judgment. See §9 of the round 4 report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

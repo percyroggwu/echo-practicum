@@ -115,7 +115,7 @@ REVIEW_RESERVE_CALLS = 8  # model calls kept for the final review, so a repair d
 CHART_SHAPES = (  # first match wins; the shape Lime needs for each kind
     (r"\bbubbles?\b", "bubble", "one row per entity: Label, X_Value, Y_Value, Size_Value (numbers)"),
     (r"\bscatter(plot)?s?\b", "scatter", "one row per entity: Label, X_Value, Y_Value (numbers)"),
-    (r"heat ?map", "heatmap", "long rows Category_A, Category_B, Value: one row per pair (at most 100), never one column per category"),
+    (r"heat ?map", "heatmap", "long rows named for what the two categories hold (such as Partner_Team, Month) plus Value: one row per pair (at most 100), never one column per category"),
     (r"histogram|\bdistributions?\b", "histogram", "the per-record values binned with CASE into at most 24 equal-width bins with closed edges covering all the data (no open-ended last bin like \"20+\"): Bin, Count, one row per bin, ordered labels, empty bins included with Count 0; "
                                              "a prepared or aggregate summary row is never histogram data"),
     (r"\bpie\b", "pie", "Category, Value: one row per slice, at most 8"),
@@ -517,6 +517,7 @@ class OriginalAgent(Specialist):
         self.review_history = []
         self.planned_metrics, self.prepared_metrics, self.repair_round = [], {}, 0
         self.chart_outcomes = {}  # numeric_fingerprint -> {"failure", "visualization"}: same evidence, same failure
+        self.chart_needs_cherry = False  # set per repair round; submit_answer waits for ask_cherry
         self.last_chart_failure = None  # Lime's reason, handed to Cherry's next chart data task
         self.coordinator_diagnostics = {}
         self.planning_diagnostics = []
@@ -1007,6 +1008,9 @@ class OriginalAgent(Specialist):
                 elif delegated or len(answers) != 1:
                     _error(errors, "answer", "answer_call_count", "Send submit_answer alone, without other tool calls" +
                            (" (closing turn: no delegation is available)." if closing else "."))
+                elif getattr(self, "chart_needs_cherry", False) and not closing and not any(t["tool"] == "ask_cherry" for t in trace):
+                    _error(errors, "answer", "chart_data_required", "The requested chart failed on Cherry's data: " +
+                           (self.last_chart_failure or "no detail") + " Call ask_cherry now to re-query it before submit_answer.")
                 else:
                     self.budget.consume("tool")
                     try:
@@ -1276,7 +1280,7 @@ class OriginalAgent(Specialist):
                     raise
                 pending, evidence = deepcopy(error.corrections), candidate.evidence
                 candidate.diagnostics.update(pending_corrections=pending, verification=verifier.diagnostics)
-                targets = {"Original"}
+                targets, self.chart_needs_cherry = {"Original"}, False
                 self.set_delegations({"Cherry", "Vanilla"})
                 record("review_repair_requested", agent="Original", candidate_id=error.candidate_id,
                        support_review_completed=False, released_findings=0, draft_number=attempt + 1)
@@ -1321,7 +1325,8 @@ class OriginalAgent(Specialist):
                     "clarification_required" if "clarify" in targets and verdict.clarification_question else
                     "requested_specialist_declined" if (candidate.visualization.get("task_outcome") or {}).get("status") == "declined" and
                     (targets == {"Lime"} or chart_failure and chart_failure.get("repeat") and chart_only) else
-                    "chart_unfixable" if chart_failure and chart_failure.get("repeat") and (chart_only or targets <= {"Lime", "Cherry"}) else
+                    # A repeat means the numbers did not change, so no further draft can change the chart.
+                    "chart_unfixable" if chart_failure and chart_failure.get("repeat") else
                     "draft_limit_reached" if attempt + 1 >= MAX_DRAFTS else
                     "budget_reserve" if self.budget.remaining()["model_calls"] < REVIEW_RESERVE_CALLS else None)
             if stop:
@@ -1331,6 +1336,8 @@ class OriginalAgent(Specialist):
             record("repair_requested", agent="Original", targets=sorted(targets), draft_number=attempt + 1,
                    supported_findings=sum(f["status"] == "supported" for f in verdict.findings))
             self.set_delegations({"Cherry", "Vanilla"} if "Original" in targets else targets & {"Cherry", "Vanilla"})
+            # Code owns this routing: the model redrafted without asking Cherry in live run 20261129_100857.
+            self.chart_needs_cherry = bool(chart_failure and chart_failure.get("owner") == "Cherry" and "Cherry" in self.allowed_delegations)
             context = [{"role": "user", "content": REPAIR_NOTE}]
         candidate.verification = {"decision": "revise", "status": "completed", "reviews": reviews,
                                   "drafts_checked": len(candidates), "rejected_drafts": candidates}

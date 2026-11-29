@@ -109,6 +109,8 @@ def judgment_people(pool, team_names):
 
 WORKLOAD_NOTE = ("workload quarters are [quarter, weekly mean, weeks above the team range]; the team range is the "
                  "team's employee-quarter median plus 1.5 times the interquartile spread, in the analysis window.")
+FACTS_NOTE = ("record_facts are counts computed by code from the records, not judgments. A person with unrecognized_items "
+              "above 0 is not already_recognized or no_hidden_work unless the evidence shows otherwise.")
 
 
 def _arguments(turn, name):
@@ -224,7 +226,9 @@ class DiscoveryAgent:
         teams = self._team_names(pool)
         payload = {"question": question, "home_manager_id": self.data.scope.manager_id,
                    "period": pool["period"], "focus_hint": pool["focus_hint"], "beneficiary_teams": teams,
-                   "workload_note": WORKLOAD_NOTE, "people": judgment_people(pool, teams),
+                   "workload_note": WORKLOAD_NOTE, "record_facts_note": FACTS_NOTE,
+                   "record_facts": record_facts(pool, self.data.scope.manager_id, len(pool["people"])),
+                   "people": judgment_people(pool, teams),
                    "team_pattern_leads": pool["team_pattern_leads"]}
         try:
             output = self._ask("judgment", DISCOVERY_JUDGMENT, payload, judgment_tool(), lambda o: self._judgment(o, pool))

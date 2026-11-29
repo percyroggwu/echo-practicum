@@ -343,3 +343,42 @@ Tests: 5 new in `test_visuals_rag` (47 OK). These modules also pass:
 - `test_agents`, `test_cherry_chart_rules`, `test_ui_chart_exports` (76 OK).
 
 Not verified in Live.
+
+## 9. Live round 6 and fixes H1, H3, H4, D1, D2, D3 (2026-11-29)
+
+Round 6 ran 13 questions from 05:03 to 05:28 local, on commit `fd0ff30`. Three Sonnet agents analysed the runs.
+
+**Charts.** G1 worked:
+- **Heatmap:** all 3 runs show all 31 partner teams, with no top 12.
+- **Bubble:** both runs complete in about 51 s, with all 31 teams labelled.
+- **Jonah count:** all 3 runs return 8 contributions and 117 hours.
+
+**Discovery.** It failed in 3 of 12 Live runs, each on an HTTP 429 at about 20 s:
+- **Back-to-back questions.** The previous question's tokens were still inside the per-minute window.
+- **No shared cooldown.** Discovery had no pacer, so it ignored the cooldown that other agents' 429s set.
+- **Systematic retry.** Every first judgment contradicted the records and forced a full schema retry, and that
+  retry was the call that failed.
+
+**New chart problems.**
+- **Heatmap axis label.** The heatmap axis swap kept the model's x label ("Month" over partner teams).
+- **Mixed-unit tables.** Cherry kept merging units into one table, and Original redrafted without re-asking Cherry.
+- **Unequal filters.** One team average used all contributions against Jonah's other-team ones (5.74 instead of
+  4.97).
+
+**Applied (general, no extra Lime calls):**
+
+| # | Change | Files |
+|---|---|---|
+| H1 | When code swaps heatmap axes, `x_label` becomes the new x column made readable. The heatmap data shape asks for descriptive category column names | `lime.py`, `original.py` `CHART_SHAPES` |
+| H3 | While a chart failure owned by Cherry is pending in a repair round, `submit_answer` is rejected (`chart_data_required`) until `ask_cherry` runs with the code's failure text. A repeated chart failure on unchanged numbers ends repairs (`chart_unfixable`) | `original.py` |
+| H4 | Cherry's instructions: when comparing a person or group with others, apply the same filters to every side | `cherry.py` |
+| D1 | Every model shares its credential's pacer. An interval-0 profile (Discovery) follows the 429 cooldown (`CooldownFollower`) without spacing or delaying others | `connections.py`, `request_pacing.py` |
+| D2 | Discovery gets one 429 retry at Retry-After + 0.5 s, refused when the wait would pass its call deadline | `connections.py` `DISCOVERY_OVERRIDES`, `model.py` |
+| D3 | Discovery's judgment input carries `record_facts` for every person in the pool (about 1.7k chars for 10 people), with a note that unrecognized items rule out `already_recognized` and `no_hidden_work` unless the evidence says otherwise | `discovery.py` |
+
+**Not applied.** A shared token-per-minute budget across agents and runs, the root fix for 429s.
+
+**Advice for Live testing.** Leave 30-60 s between questions, so the per-minute window empties.
+
+**Tests.** 13 modules, 230 tests, OK. One validation test was updated, because interval 0 with retries is now
+valid. Not verified in Live.

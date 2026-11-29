@@ -97,6 +97,19 @@ class RequestPacingTests(unittest.TestCase):
         second.acquire()
         self.assertEqual(self.clock.now, 130)
 
+    def test_interval_zero_profile_waits_for_shared_deferral_without_spacing_others(self):
+        paced = shared_pacer("https://offline.invalid/v1", "offline-key", 20)
+        follower = shared_pacer("https://offline.invalid/v1", "offline-key", 0)
+        self.assertEqual(paced.interval, 20)  # interval 0 cannot weaken the paced profiles
+        follower.acquire()
+        follower.acquire()
+        self.assertEqual(self.clock.waits, [])  # no spacing of its own
+        paced.defer(40)  # another profile met HTTP 429
+        follower.acquire()
+        self.assertEqual(self.clock.now, 140)
+        paced.acquire()
+        self.assertEqual(self.clock.now, 140)  # the follower did not push the paced profile's slot
+
     def test_429_retry_after_delays_retry_and_counts_actual_requests(self):
         starts = []
         def create(**kwargs):
@@ -110,6 +123,31 @@ class RequestPacingTests(unittest.TestCase):
         self.assertEqual(starts, [100, 165.5])
         self.assertEqual(model.request_count, 2)
         self.assertEqual(model.successful_requests, 1)
+
+    def test_discovery_retries_one_429_inside_its_deadline_and_not_past_it(self):
+        from agents.connections import DISCOVERY_OVERRIDES
+        from agents.request_pacing import call_deadline
+        self.assertEqual(DISCOVERY_OVERRIDES["rate_limit_retries"], 1)
+        for retry_after, ok in (("5", True), ("500", False)):
+            calls = []
+            def create(**kwargs):
+                calls.append(self.clock.now)
+                if len(calls) == 1:
+                    raise RateError(retry_after=retry_after)
+                return response()
+            client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+            model = ChatModel(client, "offline-model", request_pacer=RequestPacer(0), rate_limit_retries=1)
+            tokens = (request_deadline.set(self.clock.now + 135), call_deadline.set(self.clock.now + 135))
+            try:
+                if ok:
+                    self.assertEqual(model.respond("Instructions", [], []).text, "ok")
+                    self.assertEqual(len(calls), 2)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        model.respond("Instructions", [], [])
+                    self.assertEqual(len(calls), 1)
+            finally:
+                call_deadline.reset(tokens[1]); request_deadline.reset(tokens[0])
 
     def test_responses_profile_is_paced_and_retries_429(self):
         starts, options = [], []
@@ -256,7 +294,7 @@ class RequestPacingTests(unittest.TestCase):
 
     def test_invalid_pacing_is_rejected_before_credentials_are_read(self):
         for values in ({"request_interval_seconds": -1}, {"request_interval_seconds": float("nan")},
-                       {"request_interval_seconds": True}, {"request_interval_seconds": 0},
+                       {"request_interval_seconds": True},
                        {"rate_limit_retries": 4}, {"rate_limit_retries": True}, {"max_retries": 1}):
             with self.subTest(values=values), patch.object(ModelRegistry, "_key", side_effect=AssertionError("No key read")):
                 registry = ModelRegistry(force_profile="apinex_test", env_file=None)

@@ -136,7 +136,7 @@ class ProfileTests(unittest.TestCase):
         name = registry.profile_for('Discovery')
         profile = registry.config['profiles'][name]
         self.assertEqual((profile['timeout_seconds'], profile['max_retries']), (135, 0))
-        self.assertEqual((profile['request_interval_seconds'], profile['rate_limit_retries']), (0, 0))
+        self.assertEqual((profile['request_interval_seconds'], profile['rate_limit_retries']), (0, 1))
         self.assertEqual((profile['model'], profile['endpoint'], profile['provider']), (base['model'], base['endpoint'], base['provider']))
         self.assertIn('Discovery', registry.describe())
 
@@ -461,6 +461,9 @@ class RealDataTests(unittest.TestCase):
             self.assertEqual(budget.remaining()['model_calls'], 32)
             selection, payload = (r['history'][0]['content'] for r in model.requests)
             self.assertNotIn('pulse', (selection + payload).casefold())
+            facts = json.loads(payload)['record_facts']  # code facts reach the first judgment, one per person
+            self.assertEqual({f['employee_id'] for f in facts}, {p['employee_id'] for p in pool['people']})
+            self.assertIn('unrecognized_items', facts[0])
             # Characters/4 estimate against plan section 4: selection about 3-4k, judgment about 12-13k tokens.
             self.assertLess(len(selection), 4 * 5000)
             self.assertLess(len(payload), 4 * 15000)

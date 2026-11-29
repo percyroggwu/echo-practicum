@@ -12,8 +12,8 @@ from .request_pacing import shared_pacer
 
 AGENTS = ("Original", "Cherry", "Vanilla", "Lime", "ZeroSugar", "Discovery")
 # Discovery's own entry: Original's model with a 135 s backstop, no SDK retries, no pacing interval and
-# no 429 retries (plan 3.6, 12): a 429 ends as failed_provider and is refunded instead of waiting.
-DISCOVERY_OVERRIDES = {"timeout_seconds": 135, "max_retries": 0, "request_interval_seconds": 0, "rate_limit_retries": 0}
+# one 429 retry (only with a pacer, and only if Retry-After fits the call deadline); otherwise failed_provider.
+DISCOVERY_OVERRIDES = {"timeout_seconds": 135, "max_retries": 0, "request_interval_seconds": 0, "rate_limit_retries": 1}
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "connections.json"
 DEFAULT_ENV = DEFAULT_CONFIG.with_name(".env")
 
@@ -124,8 +124,9 @@ class ModelRegistry:
             raise ConfigurationError("request_interval_seconds must be a number from 0 to 3600.")
         if type(rate_retries) is not int or not 0 <= rate_retries <= 3:
             raise ConfigurationError("rate_limit_retries must be an integer from 0 to 3.")
-        if (interval or rate_retries) and (profile["api"] not in {"chat", "responses"} or not interval or retries):
-            raise ConfigurationError("Request pacing requires Chat Completions or Responses, a positive interval and max_retries=0.")
+        # Every model shares its credential's pacer (interval 0 follows its 429 cooldown), so retries need no interval.
+        if (interval or rate_retries) and (profile["api"] not in {"chat", "responses"} or retries):
+            raise ConfigurationError("Request pacing requires Chat Completions or Responses and max_retries=0.")
         key = self._key(profile["key_env"])
         if not key:
             raise ConfigurationError("Missing profile configuration; set variable: " + profile["key_env"] +
@@ -152,7 +153,7 @@ class ModelRegistry:
             client = self._client(name)
             model_name = profile["model"]
             pacing = dict(request_pacer=shared_pacer(profile["endpoint"], self._key(profile["key_env"]),
-                              profile["request_interval_seconds"]) if profile.get("request_interval_seconds") else None,
+                              profile.get("request_interval_seconds", 0)),  # interval 0 still honours a shared 429 cooldown
                           rate_limit_retries=profile.get("rate_limit_retries", 0))
             if profile["api"] == "chat":
                 self.models[name] = ChatModel(client, model_name,

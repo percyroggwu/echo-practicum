@@ -63,6 +63,7 @@ Worked patterns (use describe_schema to confirm exact columns first):
   employee/offering record denominators. Do not expose individual participation history.
 - "What caused low engagement?": describe associations and missing evidence, not causation.
 Return the metric, period, population, exact numeric result, [SQLn] reference and limits.
+When comparing a person or group with others, apply the same filters (period, cross-team, status) to every side; only the grouping differs.
 For cross-team contribution counts, prefer run_metric(metric="cross_team_contributions",
 dimension=null). It returns distinct totals and separate manager-recognition, partner-feedback
 and no-feedback counts, plus unnoticed work (no manager recognition and no praise or praise not

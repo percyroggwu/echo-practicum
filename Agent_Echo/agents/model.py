@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass, field
 import json
+import time
 from contextvars import ContextVar
 from .execution_log import record
 from .capture import trace, exception_context
-from .request_pacing import check_request_deadline, retry_after_seconds, request_timeout
+from .request_pacing import call_deadline, check_request_deadline, request_deadline, retry_after_seconds, request_timeout
 from .validation import OutputTokenLimit
 
 
@@ -97,6 +98,9 @@ def send_request(model, adapter, create, options):
             # Preserve the cooldown even when this call has no retries left.
             pacer.defer(delay)
             if attempt == model.rate_limit_retries:
+                raise request_failure(error) from None
+            # A call with its own deadline (Discovery) must not sleep past it: fail now as without retries.
+            if call_deadline.get() is not None and time.monotonic() + delay >= request_deadline.get():
                 raise request_failure(error) from None
             record("request_rate_limit_retry", retry=attempt + 1, seconds=round(delay, 3),
                    retry_after_header_seconds=None if header is None else round(header, 3), http_status=429)

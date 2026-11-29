@@ -147,6 +147,7 @@ def validate_visuals(plan, evidence, scope):
                 len({str(r.get(chart["x"])) for r in rows}) < len({str(r.get(chart["series"])) for r in rows}):
             # Orientation is presentation, not data: the larger category goes on x (live run 2026-11-28 declined 31 teams as series).
             chart["x"], chart["series"] = chart["series"], chart["x"]
+            chart["x_label"] = chart["x"].replace("_", " ")  # the model's x_label described the old x
         xy = kind in ("scatter", "bubble")
         if xy and len(rows) > MAX_SERIES and chart["series"] in rows[0] and len({str(r.get(chart["series"])) for r in rows}) == len(rows):
             # A series with one row each is a point label, not a grouping (live run 2026-11-29: 31 partner teams as series).

@@ -143,6 +143,32 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertTrue(any("Re-query the data in the shape your CHART-READY DATA rules" in c["requested_change"] for r in result.verification["reviews"] for c in r["corrections"]))
         self.assertIn({"Cherry"}, delegations)
 
+    def test_cherry_owned_chart_failure_reasks_cherry_with_the_failure_in_the_repair_round(self):
+        from agents.model import ModelTurn, ToolCall
+        import agents.original as original_module
+        asked, real, scripted = [], original_module.chart_data_task, ScenarioModel.respond
+        def spy(request, failure=None):  # the text Cherry's task is built from
+            asked.append(failure)
+            return real(request, failure)
+        def respond(self, instructions, history, tools, require_tool=False):
+            # The scripted Original never delegates in a repair round; a real model does once submit_answer is rejected.
+            repair = any("REPAIR ROUND" in str(m.get("content", "")) for m in history if isinstance(m, dict))
+            if self.agent_name == "Original" and repair and any(t["name"] == "ask_cherry" for t in tools) and not any(
+                    isinstance(m, dict) and m.get("type") == "function_call_output" for m in history):
+                call = ToolCall("redo-1", "ask_cherry", json.dumps({"question": "Re-query the chart data."}))
+                return ModelTurn(calls=[call], output_items=[{"type": "function_call", "call_id": "redo-1",
+                                                              "name": "ask_cherry", "arguments": call.arguments}])
+            return scripted(self, instructions, history, tools, require_tool)
+        with patch("agents.original.chart_data_task", spy), patch.object(ScenarioModel, "respond", respond):
+            result, *_ = self.chart_failure_run("Cherry", forced=False)
+        self.assertEqual(asked[0], None)  # the first Cherry task has no failure yet
+        self.assertIn("x column has NULL values", asked[-1])  # the repair-round task carries the code's failure message
+
+    def test_submit_answer_is_rejected_until_cherry_is_asked_for_a_cherry_owned_chart_failure(self):
+        result, *_ = self.chart_failure_run("Cherry", forced=False)
+        codes = [c for a in result.diagnostics["rejected_attempts"] for c in a["codes"]]
+        self.assertIn("chart_data_required", codes)
+
     def test_chart_unfixable_stops_repair_loop(self):
         result, plans, _ = self.chart_failure_run()
         self.assertEqual(plans, 1)
