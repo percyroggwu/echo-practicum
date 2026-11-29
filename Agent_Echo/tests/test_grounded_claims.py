@@ -10,7 +10,7 @@ from agents import AccessScope, OriginalAgent
 from agents.cherry import CherryAgent
 from agents.grounding import FactCatalog, render_answer, audit_claims
 from agents.model import ModelTurn
-from agents.runtime import AgentRunError
+from agents.runtime import AgentRunError, without_rows
 from agents.validation import ValidationError
 from agents.zero_sugar import ZeroSugarAgent
 from test_agents import SequenceModel, tool_turn
@@ -31,6 +31,29 @@ class GroundedClaimTests(unittest.TestCase):
 
     def payload(self, ids=(), interpretations=(), proposals=()):
         return {"fact_ids": list(ids), "interpretations": list(interpretations), "proposals": list(proposals)}
+
+    def test_model_view_lists_every_fact_id_once_with_row_labels(self):
+        view = self.catalog.model_view()
+        ids = [f["fact_id"] for f in view if "fact_id" in f] + [cell[0] for g in view if g["kind"] == "observed"
+                                                                 for r in g["rows"] for cell in r["facts"] if isinstance(cell, list)]
+        self.assertEqual(sorted(ids), sorted(self.catalog.facts))
+        group = next(g for g in view if g["kind"] == "observed")
+        row = self.catalog.sources[group["citation_id"]]["rows"][group["rows"][0]["row"] - 1]
+        self.assertEqual(group["rows"][0]["labels"], [row[c] for c in group["label_columns"]])
+        self.assertIn("Team", group["label_columns"])
+
+    def test_model_view_keeps_rows_that_history_omits(self):
+        # without_rows drops these rows from history, so the view must show every one (validator replay, 2026-11-29).
+        text = {"citation_id": "SQL1", "producer": "Cherry", "sql": "select", "scope": SCOPE.__dict__,
+                "rows": [{"Name": f"Person {i} " + "x" * 300, "Team": "Finance"} for i in range(8)]}
+        mixed = {"citation_id": "SQL2", "producer": "Cherry", "sql": "select", "scope": SCOPE.__dict__,
+                 "rows": [{"Team": "A", "N": 1}, {"Team": "B", "N": None}, {"Team": "C", "N": "n/a"}]}
+        view = FactCatalog([text, mixed], SCOPE.__dict__).model_view()
+        table = next(f for f in view if f["kind"] == "table" and "Person 7" in f["text"])
+        self.assertNotIn("rendered in full", table["text"])
+        group = next(g for g in view if g["kind"] == "observed")
+        self.assertEqual([(r["labels"], r["facts"][0] if not isinstance(r["facts"][0], list) else r["facts"][0][1])
+                          for r in group["rows"]], [(["A"], 1), (["B"], None), (["C"], "n/a")])
 
     def test_support_decline_is_computed_not_generated_by_model(self):
         matches = [f for f in self.catalog.facts.values() if f["kind"] == "calculated"
@@ -173,6 +196,16 @@ class GroundedClaimTests(unittest.TestCase):
             agent.delegate("Cherry", "Classify comments", "sentiment")
         self.assertEqual(agent.specialists, {})
 
+
+class WithoutRowsTests(unittest.TestCase):
+    def test_tabular_rows_become_a_stub_and_text_is_untouched(self):
+        sql = {"citation_id": "SQL1", "producer": "Cherry", "sql": "select 1", "rows": [{"Team": "A", "N": 1}], "scope": {"x": 1}}
+        text = {"citation_id": "T1", "kind": "survey_response", "rows": [{"a": 1}], "text": "hello"}
+        out = without_rows({"agent": "Cherry", "evidence": [sql, text]})
+        self.assertEqual(out["evidence"][0], {"citation_id": "SQL1", "producer": "Cherry", "sql": "select 1", "scope": {"x": 1},
+            "rows_omitted": 1, "columns": ["Team", "N"], "note": "rows are listed once in the fact catalog (WORKSPACE facts for Original)"})
+        self.assertEqual(out["evidence"][1], text)
+        self.assertIn("rows", sql)
 
 
 if __name__ == "__main__":

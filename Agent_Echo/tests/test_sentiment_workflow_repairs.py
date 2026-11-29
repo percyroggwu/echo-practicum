@@ -255,7 +255,7 @@ class RoutingAndSources(unittest.TestCase):
         model = ActionModel([decline()])
         agent = OriginalAgent(DATABASE, SCOPE, lambda role:model, "live")
         self.addCleanup(agent.close)
-        agent.budget = RunBudget(); agent.planned_metrics = []; agent.prepared_metrics = {}; agent.repair_round = 0
+        agent.budget = RunBudget(); agent.planned_metrics = []; agent.prepared_metrics = {}; agent.repair_round = 0; agent.planned_roles = set()
         first = agent.delegate("Cherry", "Return anonymous comments.", "numeric")
         second = agent.delegate("Cherry", "Return anonymous comments.", "numeric")
         self.assertEqual(first, second)

@@ -107,7 +107,7 @@ class RequestPacingTests(unittest.TestCase):
         client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
         model = ChatModel(client, "offline-model", request_pacer=RequestPacer(20), rate_limit_retries=2)
         self.assertEqual(model.respond("Instructions", [], []).text, "ok")
-        self.assertEqual(starts, [100, 165])
+        self.assertEqual(starts, [100, 165.5])
         self.assertEqual(model.request_count, 2)
         self.assertEqual(model.successful_requests, 1)
 
@@ -135,7 +135,7 @@ class RequestPacingTests(unittest.TestCase):
             self.assertEqual(model.respond("Instructions", [], []).text, "ok")
             self.assertEqual(model.respond("Instructions", [], []).text, "ok")
             # 429 at 100, retry after 30 s, then the next call waits the 6 s spacing.
-            self.assertEqual(starts, [100, 130, 136])
+            self.assertEqual(starts, [100, 130.5, 136.5])
             self.assertEqual(options[0]["max_retries"], 0)
             registry.close()
 
@@ -237,8 +237,8 @@ class RequestPacingTests(unittest.TestCase):
         ms = RateError(); ms.response.headers = {"retry-after-ms": "2500", "retry-after": "9"}
         self.assertEqual(retry_after_seconds(ms), 2.5)
 
-    def test_retry_wait_uses_header_with_5s_floor_and_logs_it(self):
-        for header, waited in (("2", 5), ("12", 12), (None, 20)):
+    def test_retry_wait_uses_header_plus_half_second_and_logs_it(self):
+        for header, waited in (("2", 2.5), ("12", 12.5), (None, 20)):
             starts = []
             def create(**kwargs):
                 starts.append(self.clock.now)

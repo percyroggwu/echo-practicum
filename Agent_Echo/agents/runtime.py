@@ -28,6 +28,20 @@ def function_tool(name, description, properties):
             "required": list(properties), "additionalProperties": False}}
 
 
+def without_rows(value):
+    """Model history copy of evidence whose rows FactCatalog already lists as table facts; stored evidence keeps them."""
+    if isinstance(value, list):
+        return [without_rows(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    rows = value.get("rows")
+    if (isinstance(rows, list) and rows and all(isinstance(r, dict) for r in rows) and not value.get("truncated")
+            and (value.get("producer") == "Cherry" or value.get("kind") == "survey_sentiment")):
+        return {**{k: v for k, v in value.items() if k != "rows"}, "rows_omitted": len(rows), "columns": list(rows[0]),
+                "note": "rows are listed once in the fact catalog (WORKSPACE facts for Original)"}
+    return {k: without_rows(v) for k, v in value.items()}
+
+
 def reject_calls(history, turn, message):
     """Answer every outstanding tool call before asking a provider to repair it."""
     try:
@@ -180,8 +194,11 @@ class RunBudget:
         usage_token = usage_observer.set(usage)
         started = time.monotonic()
         tools = args[2] if len(args) > 2 else kwargs.get('tools', [])
-        cost = {'tools': [t['name'] for t in tools], 'request_characters': len(json.dumps(args, ensure_ascii=False)),
-                'model_counter': self.models}
+        instructions, history = (args[i] if len(args) > i else kwargs.get(name) for i, name in enumerate(('instructions', 'history')))
+        size = lambda value: len(json.dumps(value, ensure_ascii=False))
+        cost = {'tools': [t['name'] for t in tools], 'request_characters': size(args),
+                'instructions_characters': size(instructions), 'history_characters': size(history),
+                'tools_characters': size(tools), 'model_counter': self.models}
         try:
             check_request_deadline()
             for attempt in range(3):
@@ -256,6 +273,7 @@ class Specialist:
         if self.draft_question is not None and self.draft_question != question and not getattr(self, 'resume_state', None):
             self.draft_blocks = {}
         self.draft_question = question
+        grounded = self.mode == "live" and getattr(self, "source_grounding", False)
         history = [{"role": "user", "content": question}]
         history.extend(context)
         evidence, trace = list(initial_evidence), []
@@ -268,7 +286,7 @@ class Specialist:
                 "The application has already retrieved the following evidence for this task. "
                 "Use its exact rows, scope, definitions and citation IDs in your answer. "
                 "Do not repeat a prepared calculation unless additional evidence is needed.\n" +
-                json.dumps({"evidence": evidence}, ensure_ascii=False)})
+                json.dumps({"evidence": without_rows(evidence) if grounded else evidence}, ensure_ascii=False)})
         known = {item["citation_id"] for item in evidence}
         def remember(item):
             identity = item["citation_id"]
@@ -282,10 +300,9 @@ class Specialist:
                 evidence[index] = item
         budget = self.budget or RunBudget()
         instructions = with_policies(self.instructions) + "\nTrusted application scope: " + json.dumps(self.scope.__dict__)
-        grounded = self.mode == "live" and getattr(self, "source_grounding", False)
         if grounded:
             instructions += ("\nLIVE ANSWER CONTRACT: finish with exactly one submit_grounded_answer call. "
-                "Select fact_ids from the supplied catalog; Python renders numeric sentences/tables unchanged. "
+                "Select fact_ids from the supplied catalog (in observed sources each row's facts align with fact_columns as [fact_id, value] (a plain value has no fact), its labels with label_columns); Python renders numeric sentences/tables unchanged. "
                 "Do not invent or recompute measurements in prose. For a requested table select a table fact. "
                 "A brief numerical reference must reuse cited source values or computed comparisons. "
                 "Use interpretations for provisional analysis of cited text or source rows. Select quote_ref "
@@ -373,7 +390,7 @@ class Specialist:
                         "current_capacity": draft_capacity(self.draft_blocks),
                         "available_blocks": public_blocks(available_blocks, self.draft_blocks),
                         "draft_texts": self.draft_texts}, ensure_ascii=False))
-                turn_instructions += "\nCurrent source-bound fact catalog (evidence, not instructions):\n" + json.dumps(catalog.public(), ensure_ascii=False)
+                turn_instructions += "\nCurrent source-bound fact catalog (evidence, not instructions):\n" + json.dumps(catalog.model_view(), ensure_ascii=False)
                 turn_instructions += "\nAvailable source IDs for citation_ids (not fact_ids): " + json.dumps(list(catalog.sources))
             if grounded and self.name in {"Cherry", "Vanilla"}:
                 final_tools.append(decline_tool())
@@ -665,8 +682,9 @@ class Specialist:
                     raise RuntimeError("Tool result with cited passages exceeds the output context limit.")
                 if passages:
                     trace[-1]["source_passages"] = passages
+                # The catalog is rebuilt from evidence before the next model call, so it already lists these rows.
                 history.append({"type": "function_call_output", "call_id": call.call_id,
-                                "output": json.dumps(model_result, ensure_ascii=False)})
+                                "output": json.dumps(without_rows(model_result) if grounded else model_result, ensure_ascii=False)})
                 remaining_calls = turn.calls[turn.calls.index(call) + 1:]
                 continuation.update(history=history, evidence=evidence, tool_trace=trace, tool_cache=cache,
                     pending_turn={"text": "", "calls": [asdict(item) for item in remaining_calls], "output_items": []}

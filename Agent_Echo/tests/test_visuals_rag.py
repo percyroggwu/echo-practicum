@@ -124,6 +124,21 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual(axis_caption({"y_label": "Hours", "unit": "hours"}), "Hours")
         self.assertEqual(axis_caption({"y_label": "Mean score", "unit": "Score (1-5)"}), "Mean score · Score (1-5)")
 
+    def test_bubble_series_with_one_row_each_becomes_point_labels(self):
+        from agents.chart_export import label_column
+        rows = [{"Label": f"Team {i}", "X": i, "Y": i + 1, "S": 2} for i in range(31)]
+        spec = {"source_id": "SQL1", "kind": "bubble", "x": "X", "y": "Y", "series": "Label", "title": "t", "x_label": "x",
+                "y_label": "y", "unit": "Hours", "denominator": None, "size": "S"}
+        source = [{**evidence()[0], "rows": rows}]
+        checked = validate_visuals({"charts": [dict(spec)], "reason": "r"}, source, SCOPE)["charts"][0]
+        self.assertIsNone(checked["series"])
+        self.assertEqual(label_column(checked, rows), "Label")
+        # A real grouping of 31 points into 31 > 6 series is still a spec error owned by Lime.
+        grouped = [{**row, "Label": f"P{i}", "G": f"g{i % 8}"} for i, row in enumerate(rows)]
+        with self.assertRaises(ChartError) as caught:
+            validate_visuals({"charts": [{**spec, "series": "G"}], "reason": "r"}, [{**source[0], "rows": grouped}], SCOPE)
+        self.assertEqual(caught.exception.owner, "Lime")
+
     def test_rejects_unknown_sources_columns_truncation_and_foreign_scope(self):
         for mutation in ("source", "column", "truncated", "scope", "producer"):
             proposed, sources = plan(), evidence()
@@ -254,6 +269,37 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual(len(result.charts), 1)
         result = LimeAgent(SCOPE, SequenceModel([empty("No chart helps.")])).plan("Explain the themes.", "", evidence())
         self.assertEqual(result.charts, [])
+
+    def test_requested_chart_overrides_first_decline_when_rows_exist(self):
+        decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
+        model = SequenceModel([decline, tool_turn("submit_visuals", plan())])
+        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((len(result.charts), len(model.histories), result.task_outcome), (1, 2, None))
+        self.assertIn("Do not decline yet", model.histories[1][-1]["output"])
+
+    def test_requested_chart_accepts_second_decline(self):
+        decline = lambda: tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
+        model = SequenceModel([decline(), decline(), decline()])
+        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((result.charts, result.task_outcome["status"], len(model.histories)), ([], "declined", 2))
+
+    def test_out_of_role_decline_is_accepted_immediately(self):
+        model = SequenceModel([tool_turn("decline_task", {"reason_code": "out_of_role", "reason": "Pie charts are unsupported."})])
+        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((result.task_outcome["status"], len(model.histories)), ("declined", 1))
+
+    def test_decline_without_chart_request_is_accepted_immediately(self):
+        decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
+        model = SequenceModel([decline])
+        result = LimeAgent(SCOPE, model).plan("Explain the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((result.task_outcome["status"], len(model.histories)), ("declined", 1))
+
+    def test_decline_after_code_rejection_is_accepted_without_override(self):
+        invalid = plan(); invalid["charts"][0]["source_id"] = "SQL999"
+        decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
+        model = SequenceModel([tool_turn("submit_visuals", invalid), decline])
+        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((result.task_outcome["status"], len(model.histories)), ("declined", 2))
 
     def test_duplicate_and_axis_swapped_charts_rejected(self):
         proposed = plan(); proposed["charts"].append({**proposed["charts"][0], "title": "Same again"})

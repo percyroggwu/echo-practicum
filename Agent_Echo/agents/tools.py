@@ -11,7 +11,7 @@ class SQLReader:
     FUNCTIONS = {"count", "sum", "avg", "min", "max", "round", "coalesce", "nullif",
                  "abs", "lower", "upper", "length", "substr", "replace", "trim",
                  "date", "datetime", "strftime", "julianday", "ifnull", "like",
-                 "row_number", "rank", "dense_rank", "lag", "lead", "total"}
+                 "row_number", "rank", "dense_rank", "lag", "lead", "total", "printf", "instr"}
 
     @staticmethod
     def survey_topics(tables):

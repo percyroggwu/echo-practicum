@@ -1,0 +1,345 @@
+# Live round 4: results, analysis and conclusions, 2026-11-29
+
+This report follows `AUDIT_FIX_LIST_2026-11-28.md`. It checks the fixes in commit `f985459` (branch
+`chart-pipeline`, PR approved) against the first Live round run on that code.
+
+The round ran 9 questions on 2026-11-28, 21:54-22:54 local, all Live, all as manager M14 for Q2 2026. Two planned
+questions were not run: the pie chart and the control question (Jonah's totals with no chart).
+
+The extra execution logs from 20:48-21:15 local are not user runs. They are scripted offline runs, each followed by
+a Live start that stops at once with `missing_configuration`, for example `20261129_020153_518a4be17490`. That is the
+expected behaviour of the startup check.
+
+Paths are relative to `Final_Project/`:
+- UI runs are in `Echo_UI/runs/<ui_id>/`.
+- Execution logs are in `Agent_Echo/reports/logs/<log_id>.jsonl`, with details in `.../details/<log_id>/exchanges.jsonl`.
+
+Three read-only reviewer agents analysed the runs. I checked their main claims against the logs and the code before
+writing this report.
+
+## 1. Results
+
+| UI run | Log | Question | Status | Wall s | Calls | Input / output tokens | 429 waits |
+|---|---|---|---|---|---|---|---|
+| `215448_163935` | `025448_9b40583ffdc3` | Line: Jonah vs team average per month | complete | 33 | 10 | 37k / 1.9k | 0 |
+| `220453_0c8470` | `030454_ef5a00eef6f5` | Bar: Jonah contributions and hours vs team average | complete | 45 | 12 | 52k / 2.5k | 0 |
+| `224801_fcf5ff` | `034802_508d361d30df` | Same bar question, repeated | complete | 138 | 30 | 174k / 7.1k | 6 / 32 s |
+| `221619_eb0523` | `031620_e75d57b13d2d` | Histogram: hours per cross-team contribution | complete | 52 | 13 | 90k / 3.4k | 0 |
+| `223101_1f0fc7` | `033101_59a956bef9ad` | Same histogram, repeated | complete | 113 | 23 | 153k / 7.0k | 4 / 24 s |
+| `221724_de03a1` | `031724_ca9ce45a01ab` | Bubble: contributions, hours, people by partner team | **partial** | 208 | 26 | 235k / 9.9k | 9 / 71 s |
+| `225039_12ea40` | `035039_2e6e04418f7e` | Same bubble, repeated | **partial** | 199 | 24 | 230k / 6.6k | 11 / 88 s |
+| `222432_1ad97e` | `032433_ab9475a3ad90` | Heatmap: contributions by partner team and month | complete | 205 | 25 | 268k / 7.2k | 12 / 107 s |
+| `223941_83ae1e` | `033941_7d0ff6b0cd40` | Who on my team helped other teams without that work being visible to me? | complete | 44 | 14 | 73k / 4.3k | 0 |
+
+UI ids are local time (prefix `20261128_`); log ids are UTC (prefix `20261129_`). "Calls" counts successful model
+calls.
+
+How this round compares with round 3:
+- **Heatmap:** 327 s, 355k tokens and a mixed-units false positive in round 3. Now 205 s, 268k tokens, and complete.
+- **Bubble:** 52 s and complete in round 3. Now about 200 s and partial in both runs (section 3, F1).
+
+**Accuracy.** Jonah's numbers are right in every run: 8 contributions to other teams, 117 hours, team average 4.97
+contributions and 57.89 hours over 35 people. Both histogram runs cover the same 174 contributions. The line chart's
+team average has a denominator error (F6).
+
+## 2. The 429 error
+
+HTTP 429 means "too many requests". The Azure deployment (gpt-5.4, eastus2) allows a fixed number of tokens per
+minute. The provider message is "exceeded token rate limit". Original, Cherry, Lime, ZeroSugar and Discovery share
+that one quota.
+
+When a run sends many large requests in a short time, mostly in repair rounds, Azure refuses a request and says how
+many seconds to wait. A refused request uses no tokens. The cost is the wait.
+
+- Azure does send the wait time: every 429 in this round carries `retry_after_header_seconds`, from 0.08 s to 20.4 s.
+- The headers grow with request size, which fits a tokens-per-minute limit.
+- Echo now waits max(header, 5 s). The 5 s floor adds 11-15 s per long run (F4).
+- Discovery does not retry a 429, by plan v10 design. That made it fail in both bubble runs (F5).
+
+## 3. Fix verification
+
+| Fix | Exercised in | Verdict | Evidence |
+|---|---|---|---|
+| A5 no team metric on a person question | 3 Jonah runs | Held | `team_metric_dropped` at 7.6-8.3 s in each run |
+| A6 titles do not identify teams | all SQL runs | Held | No `Project_Name`/`Work_Title` filter, no guard rejection |
+| A10 mixed units rejected, owner Cherry | Bar repeat `034802` | Held, but late | `structured_response_repair` ChartError at 56.7 s; Cherry split the units in the next round. The rule acts at chart time, so one Cherry round is lost |
+| P1 no unit false positive on team names | Heatmap, bubbles | Held | Heatmap `visual_plan_validated` at 138.7 s with team labels such as "HR Business Partners" |
+| P2 no duplicate correction id (HTTP 400) | 3 Jonah runs | Held | No HTTP 400 |
+| P3 equal-width closed bins | 2 histograms | Held | Both have 24 bins of 0.9167 h from 3.0 to 25.0 and no open bin. `031620` drops 2 empty bins (F7) |
+| P5 dispute `already_recognized`/`no_hidden_work` | 7 runs | Held as designed | Jonah runs: rejected on the first call, a finding on the retry. Team runs: `discovery_rejection_disputed` with 4-7 people; the model kept most rejections |
+| P6 code facts when Discovery has nothing | Bubbles (Discovery failed) | Held | The section shows `record_facts` for 5 people, the failure text and team leads. It is never empty |
+| R1 Retry-After header | 5 runs with 429s | Held | All 42 retries log the header; wait = max(header, 5 s) |
+| C1 bubble labels in tooltip, SVG and CSV | Bubbles | **Not reached** | No bubble chart was rendered (F1) |
+| C2 no "Hours · Hours" caption | Histograms | Held | Captions "Hours per cross-team contribution (bin)" and "Number of cross-team contributions" |
+| A3 heatmap up to 100 cells | Heatmap | **Not effective** | Code would accept 84 cells; the Lime model declined first (F2) |
+
+Discovery overall:
+- It returned findings in 7 of 9 runs: 1 for Jonah, 3-5 on team questions.
+- It failed on a 429 in the 2 bubble runs and showed code facts there.
+
+## 4. Failures and their causes
+
+Each cause was checked against the logs and, where named, the code.
+
+### F1. Bubble charts end partial (2 of 2 runs, about 200 s each)
+
+1. Cherry returned the right 31-row table (Label, X_Value, Y_Value, Size_Value) in about 17 s.
+2. Lime set `series: "Label"`. Each team became its own series, so code raised "31 series exceed the maximum of 6"
+   (`agents/lime.py:241`, ChartError owner Cherry) at 25.5 s and 28.4 s.
+3. In round 3 the same question got `series: null` and worked (log `20261129_0108...`). The model choice varies
+   between runs.
+4. The owner is Cherry, so Original asked Cherry for fewer rows. Run `031724` released a "top 6 of 31" chart that
+   ZeroSugar flagged as incomplete. Run `035039` re-ran the same 31 rows and Lime declined again
+   (`repair_reuse same_evidence_same_failure`).
+5. Both runs hit `repair_stopped draft_limit_reached`.
+
+**Cost.** About 150 s and 140k tokens per run, against round 3's single pass.
+
+**Proposed fix.** For scatter and bubble, when every row has its own series value, code drops the series. That
+column then becomes the point label, which C1 already shows in the tooltip, SVG and CSV. This is the same kind of
+code correction as the heatmap axis swap. A series-limit error on these kinds should name Lime, not Cherry.
+
+### F2. Heatmap still shows a "Top 12"
+
+- Cherry's first query (SQL2) returned all partner teams × 3 months, 84 rows. That is within the code limits: 100
+  cells, 36 x categories, and 12 series once the larger category goes on x.
+- Lime's model declined it with `insufficient_evidence` at 23.9 s, reading "81 cells (27 teams × 3)" as over "36
+  x-categories / 100 cells". Both its numbers are within the limits, and Cherry had returned 28 teams.
+- Original passed that reason on to Cherry, and Cherry built a top-12 query (SQL11, 36 cells). The "12" most likely
+  comes from the prompt line "series (heatmap 12)" (`agents/lime.py:65-66`).
+
+**Cost.** Two repair rounds and 12 429 waits (107 s of the 205 s).
+
+**Proposed fix.** In Lime's prompt:
+- Do not decline for size, because code checks the limits and reports any problem.
+- Restate the heatmap limit in one form: at most 100 cells; the larger category goes on x (up to 36), the smaller
+  one is the series (up to 12).
+
+### F3. Cherry's SQL rejected for `printf` and `instr`
+
+In `033101` four queries were rejected: `printf` at 17.5 s and 62.7 s, `instr` at 30.9 s, and an ambiguous column at
+22.1 s. Cherry then declined, Lime had no rows, and a repair round followed. `031620` lost one query to `printf`.
+
+The allow-list in `agents/tools.py:11` lacks these two read-only text functions, and Cherry's prompt does not list
+the allowed functions.
+
+**Cost.** About 60 s in `033101`.
+
+**Proposed fix.** Add `printf` and `instr` to the allow-list. Both are read-only scalar functions.
+
+### F4. The 5 s floor on 429 waits
+
+Waits are max(header, 5 s) (`agents/model.py:96`). Of the 42 retries, about half had headers under 5 s, for example
+0.08, 0.5 and 1.2 s. The extra waiting is about 15 s in the heatmap, 11-15 s in each bubble run and 11 s in
+`033101`.
+
+**Proposed fix.** Wait header + 0.5 s. Keep the 20 s exponential fallback when there is no header.
+
+### F5. Discovery fails on a 429
+
+- **Bubble runs:** both Discovery calls got a 429 at 18-20 s, while Cherry and Original were calling at the same time,
+  and Discovery stopped (`failed_provider`). The profile has `rate_limit_retries 0` (plan v10, `DISCOVERY_OVERRIDES`).
+  P6 kept the section from being empty, but no findings were shown.
+- **Failure text:** it reads "the model call did not return a valid result", which hides that the cause was a rate
+  limit.
+
+**Option.** Allow one Discovery retry when the provider header asks for 15 s or less, and say "rate limit" in the
+failure text. This reverses the round 3 decision not to apply P4. The new evidence is 2 Discovery failures in 9
+runs, both in the busiest runs. The owner considers Discovery the core of the product.
+
+### F6. The line chart's team average counts only active people
+
+Run `025448` SQL averages `contribution_count` over the `monthly` CTE, which holds only people with a contribution
+that month: 29, 30 and 27 people instead of the 35 on the team. The team average is overstated, at 1.86, 2.17 and
+2.04 per month. The bar runs averaged over the full roster of 35 and are correct.
+
+**Proposed fix.** In the CHART DATA task (`agents/original.py` `CHART_SHAPES`), say that a team average per person
+divides by everyone on the team in scope, counting people with zero.
+
+### F7. One histogram drops empty bins
+
+`031620` uses an inner join, so the bins 13.08-14.0 and 20.42-21.33, which have 0 contributions, are missing. The x
+axis therefore has gaps. `033101` used a LEFT JOIN and kept them.
+
+**Proposed fix.** In the histogram data task, say that empty bins appear with a count of 0.
+
+### Other observations, no fix proposed
+
+- **Late mixed-units rejection.** In the repeated bar run, Lime first declined because the first two queries did not
+  give one table per measure. Then Cherry's second query mixed contributions and hours in one column, and A10
+  rejected it. The first bar run had no such problem, because Cherry wrote one query per unit unprompted. Round 4
+  confirms that A10 holds. Moving the one-table-per-unit rule into Cherry's data task would save that round.
+- **Repair after an "accept".** In `034802`, `verification_finished accept` at 35.9 s was followed by
+  `repair_requested` at 36.0 s. This is Original's code chart correction, because Lime had declined and the chart was
+  missing. It is working as designed.
+- **Discovery varies between identical runs.**
+  - The two histogram runs found different people, and rejection reasons change between runs.
+  - People with 4 of 4 unrecognized cross-team items (Amira Nguyen, Maya Watson) were rejected even after the
+    disputed retry.
+  - By design, the model's second answer stands, and code facts show these people in the section.
+- **Answer wording.** Several answers open with a raw "Source rows (exploratory SQL ...)" table and do not state the
+  key numbers in plain sentences.
+
+## 5. Conclusions
+
+1. **The fixes from the audit hold in Live:** A5, A6, A10, P1, P2, P3, P5, P6, R1 and C2. No HTTP 400, no team-name
+   unit false positive, no title-based team query, no open histogram bin, and no empty Discovery section.
+2. **Two model choices in Lime, not code limits, cause almost all of the lost time.** They are the bubble series
+   (F1) and the heatmap size decline (F2). Each costs 2-3 repair rounds, which is where most tokens and 429 waits come
+   from. Both can be corrected by code or by one prompt sentence, without new checks.
+3. **The 429 waits are a symptom of the repair rounds.** Runs without repairs had 0 waits: 6 runs in 33-52 s. Runs
+   with repairs had 4-12 waits. Fixing F1-F3 removes most of them, and F4 shortens the rest.
+4. **Discovery works, but it is fragile under load.** It returned findings in 7 of 9 runs and showed code facts in the
+   other 2. F5 is the owner's decision.
+5. **There is one correctness issue in an answer.** The line chart's team average is overstated (F6). The numbers in
+   the other answers match the records.
+
+**Proposed order:** F1, F2, F3, F4, F6, F7, then F5 if approved. Each fix will be replayed against the logged run
+behind it before the next Live round.
+
+## 6. Points for the auditor
+
+1. **F1** has code change the model's chart spec (series removed) instead of rejecting it. Check that this cannot
+   hide a real grouping. The rule applies only to scatter and bubble, and only when every row has its own series
+   value.
+2. **F2** relies on a prompt sentence. If Lime still declines for size, the next step would be a code check that
+   rejects a size decline when the source fits the limits.
+3. **F5** reverses the round 3 advice on P4. Check that one retry, capped at a 15 s header, cannot delay Original
+   beyond today's behaviour.
+4. **F6** changes what "team average per person" means in chart data. It now matches the bar runs and the metric
+   definition.
+
+**Not verified:**
+- The bubble label in the UI, because no bubble chart was rendered.
+- The pie chart and the control question, because they were not run.
+- Whether F2's prompt change is enough, which needs a Live run.
+
+## 7. Applied after the token and time audit (uncommitted)
+
+The auditor's token and time audit (`reports/private/AUDIT_TOKEN_TIME_REDUCTION_2026-11-29.md`) confirmed §1-§5. It
+added the payload analysis:
+- a fact for every numeric cell;
+- the same table sent 3-4 times;
+- the whole history re-sent on each turn.
+
+Two of its readings were corrected before applying:
+- **`FACT_ID_LIMIT` (24).** It limits how many facts the answer may select, not how many the model may see. A cap of
+  24 facts per source could hide the row the answer needs, so the catalog is compacted instead.
+- **`request_characters`.** It was already logged; only the split by component was missing.
+
+### Applied
+
+| # | Change | Files | Check |
+|---|---|---|---|
+| F1 / C6a | Scatter and bubble: when there are more rows than the series cap (6) and every row has its own series value, code drops the series and the column becomes the point label. A remaining series-count error is owned by Lime, and its text says to set series null | `agents/lime.py` | Replay of both bubble runs: the 31-row spec validates, and the CSV and SVG carry 31 team labels. A 2-row bubble keeps its legend |
+| F2 / C6b | Lime prompt: code checks every size limit, so Lime never declines for size. The heatmap limit is restated as 100 cells, the larger category on x (up to 36), the smaller as series (up to 12) | `agents/lime.py` | The 84-row heatmap replay validates in both orientations. Needs Live |
+| F3 / C6c | `printf` and `instr` allowed | `agents/tools.py` | Authorizer replay: still read-only, `load_extension` denied, `printf` capped by the SQLite length limit |
+| F4 / C1 | 429 wait = (Retry-After + 0.5 s) × attempt number. The first retry is fast, and later ones back off | `agents/model.py` | `tests.test_request_pacing` |
+| F6 | Chart data task: a team average per person divides by the whole roster, zeros included | `agents/original.py` `chart_data_task` | Prompt text; needs Live |
+| F7 | Histogram data task: empty bins with Count 0 | `agents/original.py` `CHART_SHAPES` | Prompt text; needs Live |
+| C5 | `request_cost` also logs `instructions_characters`, `history_characters` and `tools_characters` | `agents/runtime.py` | The log writer has no allow-list; no reader breaks |
+| C2 | `FactCatalog.model_view()`: per-cell facts grouped per source and row, with the row's labels and `[fact_id, value]` pairs aligned to `fact_columns`. Every row is listed; a cell with no fact keeps its raw value; a table with no per-cell facts is never cut. Stored facts, ids, validation and rendering are unchanged | `agents/grounding.py`, `agents/runtime.py`, `agents/original.py` | Heatmap catalog: 37.6k to 16.6k chars (-56%), with the same 139 fact ids |
+| C3 | `runtime.without_rows`: Cherry-produced table rows in model history (Cherry's evidence message and `execute_sql` output, Original's retained evidence and delegation outputs) become a stub with the row count and columns. Stored evidence and checkpoints are unchanged | `agents/runtime.py`, `agents/original.py` | Resume test passes |
+
+**Not applied:**
+- C4 (delta retries): it changes the review protocol, which carries the most risk.
+- C7 (compact Discovery input): it could lower recall.
+- Discovery 429 retries (F5): the auditor advised against them again, and the code facts cover a failure.
+
+### Validation
+
+A validation agent checked each phase after its implementation, and I checked its findings.
+
+**Phase 1.** The validator found two problems, both fixed:
+- **Series drop.** It also removed the legend from 2-6 row bubbles. It now fires only above the series cap.
+- **Retry budget.** A flat header + 0.5 s wait could spend the retries in under 10 s, so the wait now grows with each
+  attempt.
+
+**Phase 2.** The validator found a real gap, now fixed: combined with C3, the first catalog view could hide data in
+three cases.
+- A text-only SQL result, because its table text was cut at 1200 chars.
+- Rows whose numeric cells are all NULL.
+- Text values such as "n/a" in a numeric column.
+
+The view now lists every row, keeps raw values, and never cuts a table without per-cell facts. A test covers the
+three cases. Original's instructions and the stub note name the new shape.
+
+**Other agents.**
+- **ZeroSugar** builds its payload from full evidence, and **Lime** still receives full rows. Both are unaffected.
+- **Discovery** does not use the catalog.
+- **Vanilla's** survey-sentiment evidence is stubbed, as intended, because the catalog lists those rows too.
+- **The UI backend** reads stored evidence, not history.
+
+**Combined saving.** Replayed on the logged heatmap run:
+
+| Request | Before | After | Saving |
+|---|---|---|---|
+| Largest Cherry request | 80.3k chars | 49.1k | -39% |
+| Largest Original request | 75.0k chars | 51.0k | -32% |
+| All 11 Original and Cherry calls | 565k chars | 397k | -30%, about 141k to 99k tokens |
+
+Lime and ZeroSugar requests are unchanged. On the small Jonah bar run, the saving is a few percent.
+
+**Tests.** 13 offline modules, 198 tests, OK:
+- `test_grounded_claims`, `test_workflow_scenarios`, `test_agents`, `test_workflow_repairs`;
+- `test_sentiment_workflow_repairs`, `test_capture_resume`, `test_visuals_rag`, `test_request_pacing`;
+- `test_ui_chart_exports`, `test_cherry_chart_rules`, `test_ui_live_story`, `test_discovery_t65_runners`,
+  `test_execution_log`.
+
+`test_sentiment_workflow_repairs` had a setup error from round 3 (`planned_roles`); the test is fixed. No Live calls
+were made.
+
+### What only a Live round shows
+
+- Whether gpt-5.4 picks fact ids from the grouped view as reliably as from the old list.
+- Whether Lime still declines a heatmap for size.
+- Whether F6 and F7 are followed.
+- The real token and 429 effect.
+
+Suggested round, one new chat each:
+- the bubble and heatmap questions;
+- one line or bar question as a control;
+- the histogram;
+- the two questions not run in round 4: the pie chart and the control question (Jonah's totals with no chart).
+
+## 8. Live round 5 and fix G1 (2026-11-29)
+
+Round 5 ran 8 questions on the §7 code, from 03:59 to 04:22 local.
+
+| Question | Result | Round 4 |
+|---|---|---|
+| Bubble | Complete in 84 s, all 31 partner teams labelled | Partial, ~200 s |
+| Histogram | 40 s, 24 equal bins including empty ones | 52-113 s |
+| Line, Jonah | 55 s, team average over 35 people (1.54 / 1.86 / 1.57) | Average over active people only |
+| Bar, Jonah, one of two runs | 47 s, 8 vs 4.97 and 117 vs 57.89 | — |
+| Heatmap, 3 runs | 2 complete as a "top 12", 1 partial | Top 12 |
+| Bar, Jonah, other run | Partial, no chart | — |
+
+Cherry's average request is 30-50% smaller than in round 4.
+
+**Cause of the remaining chart failures** (Haiku analysis, checked in code). Lime's model called `decline_task` on
+its first attempt, and `_plan` accepted the decline before code had checked any spec.
+- **Heatmap.** "31 teams exceed the 12-series limit", although code puts the larger category on x.
+- **Bar.** "Separate bar charts would be possible."
+
+Original then forwarded the model's reason to Cherry, which produced the top 12.
+
+**Discovery.** It failed once (`857a4d`) on a 429 during its shared schema retry; it has no 429 retries by design.
+
+**G1, applied.** Code decides feasibility, not the model. On a requested chart with rows, the first
+`decline_task` before any code rejection is refused once (`decline_before_code_check`), and Lime is asked for its
+best spec. Code then checks the spec and returns the exact problem.
+- A second decline is accepted, and so is a decline after a code rejection.
+- An `out_of_role` decline, or a decline with no chart requested or no rows, is accepted as before.
+- The cost is at most one more Lime call, and only when Lime would decline. It stays within the existing 3-attempt
+  loop and the run budget.
+
+Not applied:
+- G2, forwarding only code reasons to Cherry.
+- G3, one Discovery retry after a 429.
+
+Tests: 5 new in `test_visuals_rag` (47 OK). These modules also pass:
+- `test_sentiment_workflow_repairs`, `test_workflow_scenarios`, `test_workflow_repairs`;
+- `test_agents`, `test_cherry_chart_rules`, `test_ui_chart_exports` (76 OK).
+
+Not verified in Live.

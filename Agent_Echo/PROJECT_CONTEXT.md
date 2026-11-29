@@ -162,6 +162,38 @@ From the auditor's list. Each fix was checked against the logged live run that s
   heuristic (`shortcut:` comment).
 - **Tests.** 121 tests in 8 touched modules: OK.
 
+### Round 4 and token/time fixes, 2026-11-29 (uncommitted at time of writing)
+
+Live round 4 results: [LIVE_ROUND4_REPORT_2026-11-29.md](LIVE_ROUND4_REPORT_2026-11-29.md). The auditor's token and time
+audit is in `reports/private/` (git-ignored). These changes come from both, and the auditor's C4 (delta retries),
+C7 (compact Discovery) and Discovery 429 retries are not applied. Details are in §7 of the round 4 report.
+
+**Phase 1: stop the repair rounds that caused the 429s**
+- **Bubble and scatter labels.** When every row has its own series value and there are more rows than the series
+  cap, code drops the series and the column becomes the point label. A remaining series error is owned by Lime.
+- **Lime prompt.** It never declines for size, because code checks the limits. The heatmap limit is stated in
+  one form.
+- **SQL functions.** `printf` and `instr` are allowed.
+- **Chart data task.** A team average per person divides by the whole roster, zeros included. Empty histogram
+  bins come back with a count of 0.
+- **429 wait.** The wait is (Retry-After + 0.5 s) × attempt. `request_cost` logs instructions, history and tools
+  characters.
+
+**Phase 2: smaller requests**
+- **Compact catalog.** `FactCatalog.model_view()` lists per-cell facts grouped by source row, with the row's labels.
+  Cherry and Original see it; it shows every row.
+- **History.** `runtime.without_rows` replaces Cherry-produced table rows in model history with a stub, because
+  the catalog already lists them.
+- Stored evidence, fact ids, validation and checkpoints are unchanged.
+
+**Measured effect.** Replayed on the logged heatmap run, the Original and Cherry requests are 30% smaller (565k to
+397k characters). Tests: 13 modules, 198 tests OK. Not verified in Live.
+
+**Round 5 and G1.** Bubble, histogram and line charts now complete. Heatmap and one bar run still failed because
+Lime's model declined before code checked any spec. G1: on a requested chart with rows, the first decline before
+a code rejection is refused once, and Lime must submit a spec for code to check (`lime.py` `_plan`). See §8 of the round 4
+report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check
