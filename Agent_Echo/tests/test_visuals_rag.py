@@ -76,6 +76,22 @@ class VisualizationTests(unittest.TestCase):
             self.assertIn('Mean_Score=3.7; Responses=12', bar_svg)
             self.assertIn("N/A", bar_svg)
 
+    def test_declared_unit_must_name_one_unit_kind(self):
+        rows = [{"Item": "Recognition survey", "Value": 72.22}, {"Item": "Alpha", "Value": 4}]
+        def chart(unit, y_label="y"):
+            proposed = {"charts": [{"source_id": "SQL1", "kind": "bar", "x": "Item", "y": "Value", "series": None, "title": "t",
+                "x_label": "x", "y_label": y_label, "unit": unit, "denominator": None}], "reason": "r"}
+            return validate_visuals(proposed, [{**evidence()[0], "rows": rows}], SCOPE)
+        for unit, label in (("Count or percent", "y"), ("Hours and contributions", "y"), ("count / %", "y"), ("Count", "Count or percent")):
+            with self.assertRaises(ChartError) as caught:
+                chart(unit, label)
+            self.assertEqual(caught.exception.owner, "Cherry")
+        for unit in ("Contributions", "Hours", "hours", "Percent", "Contributions per person", "Distinct contributions",
+                     "Distinct Contribution_ID", "distinct cross-team contributions", "percent of responses rated 4 or 5",
+                     "Score (1-5)", "unspecified in exploratory query", "Contributions per month / average per person",
+                     "Contributions per month / average contributions per person"):
+            chart(unit, unit)
+
     def test_one_y_axis_must_not_mix_units(self):
         def chart(rows, x, series, kind="bar"):
             source = {**evidence()[0], "rows": rows}

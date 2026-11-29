@@ -35,12 +35,12 @@ class ZeroSugarChartTests(unittest.TestCase):
     def setUp(self):
         self.agent = reviewer(PhaseModel())
 
-    def validate_completeness(self, items):
-        return self.agent.validate_completeness(completeness(items), QUESTION, "Answer.", set(), set())
+    def validate_completeness(self, items, charts=False):
+        return self.agent.validate_completeness(completeness(items), QUESTION, "Answer.", set(), set(), charts=charts)
 
-    def validate_support(self, new_issues):
+    def validate_support(self, new_issues, charts=False):
         ctx = {"question": QUESTION, "blocks": [], "evidence": [], "obligations": [], "numeric": [], "record_ids": [],
-               "rendered": set(), "require_actionable": False, "ask_actions": False}
+               "rendered": set(), "require_actionable": False, "ask_actions": False, "charts": charts}
         return self.agent.validate_support(support(new_issues), ctx)
 
     def codes(self):
@@ -70,6 +70,30 @@ class ZeroSugarChartTests(unittest.TestCase):
         self.assertEqual(self.codes(), ["chart_layout_issue_dropped"] * 2)
         self.assertEqual([(i["kind"], i["owner"]) for i in result["issues"]],
                          [("unsupported_claim", "Lime"), ("missing_deliverable", "Original")])
+
+    def test_completeness_keeps_absent_measure_when_a_chart_was_delivered(self):
+        absent = item(CHART_REF, "The chart does not show the requested hours comparison.")
+        result, errors = self.validate_completeness([absent], charts=True)
+        self.assertEqual(errors, [])
+        self.assertEqual([(c["owner"], c["kind"]) for c in result["corrections"]], [("Cherry", "missing_deliverable")])
+        self.assertEqual(result["decision"], "revise")
+        self.assertEqual(self.codes(), [])
+
+    def test_completeness_still_drops_layout_complaints_with_a_chart(self):
+        result, _ = self.validate_completeness([item(CHART_REF, "Merge the charts into one chart.")], charts=True)
+        self.assertEqual(result["corrections"], [])
+        self.assertEqual(self.codes(), ["chart_omission_dropped"])
+
+    def test_support_keeps_missing_series_for_cherry_when_a_chart_exists(self):
+        result, errors = self.validate_support([issue("missing_deliverable", "Lime")], charts=True)
+        self.assertEqual(errors, [])
+        self.assertEqual([(i["kind"], i["owner"]) for i in result["issues"]], [("missing_deliverable", "Cherry")])
+        self.assertEqual(self.codes(), [])
+
+    def test_support_still_drops_layout_issue_with_a_chart(self):
+        result, _ = self.validate_support([issue("unusable_presentation", "Lime")], charts=True)
+        self.assertEqual(result["issues"], [])
+        self.assertEqual(self.codes(), ["chart_layout_issue_dropped"])
 
     def test_instructions_carry_the_chart_rule(self):
         for text in (COMPLETENESS_INSTRUCTIONS, SUPPORT_INSTRUCTIONS):

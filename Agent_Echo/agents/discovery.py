@@ -34,7 +34,8 @@ class _ProviderFailure(Exception):
 
 SELECTION_FAILURES = (SchemaFailure, _ProviderFailure, _BudgetFailure)
 RETRY_HINTS = {"rejection_contradicts_records": "A person you rejected as already_recognized or no_hidden_work has cross-team "
-               "work items whose closing_context says no_recognition_event_recorded; judge those items again. "}
+               "work with no recorded recognition that was not assigned by a formal work request, or whose partner praise was not "
+               "shared (see record_facts hidden_items); judge those items again. "}
 
 
 def _strict(properties):
@@ -109,8 +110,9 @@ def judgment_people(pool, team_names):
 
 WORKLOAD_NOTE = ("workload quarters are [quarter, weekly mean, weeks above the team range]; the team range is the "
                  "team's employee-quarter median plus 1.5 times the interquartile spread, in the analysis window.")
-FACTS_NOTE = ("record_facts are counts computed by code from the records, not judgments. A person with unrecognized_items "
-              "above 0 is not already_recognized or no_hidden_work unless the evidence shows otherwise.")
+FACTS_NOTE = ("record_facts are counts computed by code from the records, not judgments. hidden_items counts a "
+              "person's cross-team contributions with no recognition event that were not assigned by a formal work request, "
+              "or whose partner praise did not reach the manager; above 0 the person is not already_recognized or no_hidden_work.")
 
 
 def _arguments(turn, name):

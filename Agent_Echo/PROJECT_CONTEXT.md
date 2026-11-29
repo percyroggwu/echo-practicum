@@ -198,6 +198,12 @@ report.
 failure; Cherry compares sides with the same filters; Discovery follows the shared 429 cooldown, gets one deadline-bounded
 429 retry and sees code record facts in its judgment. See §9 of the round 4 report.
 
+**Round 7 fixes.** Cherry receives the code's ChartError text (not Lime's decline prose) on every repair path. A review
+item saying a requested measure or series is absent from the delivered charts is kept as a Cherry correction. A chart
+whose unit names two unit kinds is rejected. Discovery's dispute check and `record_facts.hidden_items` follow the
+judgment rule: unrecognized work counts as hidden only when it was not formally requested, or when its partner praise
+was not shared. Open: `check_finding` does not enforce the formal-request rule. See §10 of the round 4 report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

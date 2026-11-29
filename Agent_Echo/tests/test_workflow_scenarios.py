@@ -202,6 +202,32 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertIn("the rows cannot be charted", chart[0]["requested_change"])
         self.assertNotIn("no detail", chart[0]["requested_change"])
 
+    def test_decline_after_a_code_rejection_forwards_the_code_error_to_cherry(self):
+        from agents.model import ModelTurn, ToolCall
+        import agents.original as original_module
+        code = "series column 'Group_Label' holds 4 distinct measures, so one y axis would mix units; re-query one query per unit"
+        asked, real, scripted = [], original_module.chart_data_task, ScenarioModel.respond
+        def spy(request, failure=None):
+            asked.append(failure)
+            return real(request, failure)
+        def lime_plan(self, *a, **k):  # Lime's spec was rejected by code, then Lime declined in its own words
+            self.diagnostics["rejected_attempts"] = [{"message": code, "owner": "Cherry"}]
+            return VisualizationResult([], "Task declined: " + self.DECLINE["reason"], "m", [], {"status": "declined", **self.DECLINE})
+        def respond(model, instructions, history, tools, require_tool=False):
+            repair = any("REPAIR ROUND" in str(m.get("content", "")) for m in history if isinstance(m, dict))
+            if model.agent_name == "Original" and repair and any(t["name"] == "ask_cherry" for t in tools) and not any(
+                    isinstance(m, dict) and m.get("type") == "function_call_output" for m in history):
+                call = ToolCall("redo-1", "ask_cherry", json.dumps({"question": "Re-query the chart data."}))
+                return ModelTurn(calls=[call], output_items=[{"type": "function_call", "call_id": "redo-1",
+                                                              "name": "ask_cherry", "arguments": call.arguments}])
+            return scripted(model, instructions, history, tools, require_tool)
+        with patch("agents.original.chart_data_task", spy), patch.object(ScenarioModel, "respond", respond),                 patch.object(LimeAgent, "DECLINE", self.DECLINE, create=True),                 patch.object(LimeAgent, "plan", lime_plan):
+            result, _ = self.run_workflow(question="Show a line chart of " + QUESTION)
+        self.assertIn(code, asked[-1])
+        self.assertNotIn("the rows cannot be charted", asked[-1])
+        chart = [c for r in result.verification["reviews"] for c in r["corrections"] if c["correction_id"].endswith("_chart")]
+        self.assertIn(code, chart[0]["requested_change"])
+
     def test_explain_failure_task_declined_is_not_execution_error(self):
         self.assertNotIn("execution error", explain_failure({"error_category": "task_declined"}))
 

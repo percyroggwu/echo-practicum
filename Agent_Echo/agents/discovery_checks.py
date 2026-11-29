@@ -79,36 +79,48 @@ def pool_index(pool):
     return index
 
 
+def _contributions(person, home_manager):
+    """(contributions, threads) the person did for other teams, grouped by work_refs; one contribution spans its record, feedback and threads."""
+    contributions, threads = {}, {}
+    for i in person["items"]:
+        if i.get("beneficiary_manager_id") in (None, home_manager):
+            continue
+        for ref in i.get("work_refs") or []:
+            if ref.get("type") == "contribution":
+                c = contributions.setdefault(ref["id"], {"partner": i["beneficiary_manager_id"], "unrecognized": True,
+                                                         "formal": False, "unshared": False})
+                c["unrecognized"] &= i.get("closing_context", {}).get("recognition_state") == "no_recognition_event_recorded"
+                c["formal"] |= bool(i.get("details", {}).get("Work_Request_ID"))
+                c["unshared"] |= i.get("source") == "HR_recognition_feedback" and not i.get("details", {}).get("shared_as_of")
+            elif ref.get("type") == "thread":  # informal help without a formal contribution record
+                threads[ref["id"]] = i["beneficiary_manager_id"]
+    return contributions, threads
+
+
+def _hidden(contribution):
+    """Judgment rule: no recognition event, and not assigned by a formal work request unless its partner praise never reached the manager."""
+    return contribution["unrecognized"] and (not contribution["formal"] or contribution["unshared"])
+
+
 def disputed_rejections(output, pool, home_manager):
-    """IDs rejected as already_recognized or no_hidden_work although a visible cross-team work item has no recorded recognition."""
+    """IDs rejected as already_recognized or no_hidden_work although the person has a hidden cross-team contribution."""
     people = {p["employee_id"]: p for p in pool["people"]}
     return [r["employee_id"] for r in output["rejected"]
             if r["reason"] in ("already_recognized", "no_hidden_work") and r["employee_id"] in people
-            and any(i.get("work_refs") and i.get("beneficiary_manager_id") not in (None, home_manager)
-                    and i.get("closing_context", {}).get("recognition_state") == "no_recognition_event_recorded"
-                    for i in people[r["employee_id"]]["items"])]
+            and any(_hidden(c) for c in _contributions(people[r["employee_id"]], home_manager)[0].values())]
 
 
 def record_facts(pool, home_manager, limit=5):
-    """Per-person counts from the pool's own items only (no model text); most unrecognized cross-team items first."""
+    """Per-person counts from the pool's own items only (no model text); most hidden cross-team contributions first."""
     facts = []
     for p in pool["people"]:
         # Distinct contributions, not items: one contribution appears as its record, its feedback and its threads
         # (live run 2026-11-28: 14 items for Jonah's 8 contributions, the count the answer above shows).
-        contributions, threads = {}, {}
-        for i in p["items"]:
-            if i.get("beneficiary_manager_id") in (None, home_manager):
-                continue
-            for ref in i.get("work_refs") or []:
-                if ref.get("type") == "contribution":
-                    seen = contributions.setdefault(ref["id"], {"partner": i["beneficiary_manager_id"], "unrecognized": True})
-                    seen["unrecognized"] &= i.get("closing_context", {}).get("recognition_state") == "no_recognition_event_recorded"
-                elif ref.get("type") == "thread":  # informal help without a formal contribution record
-                    threads[ref["id"]] = i["beneficiary_manager_id"]
+        contributions, threads = _contributions(p, home_manager)
         facts.append({"employee_id": p["employee_id"], "name": p["name"], "cross_team_items": len(contributions),
-                      "unrecognized_items": sum(c["unrecognized"] for c in contributions.values()), "help_threads": len(threads),
+                      "hidden_items": sum(_hidden(c) for c in contributions.values()), "help_threads": len(threads),
                       "partner_teams": len({c["partner"] for c in contributions.values()} | set(threads.values()))})
-    return sorted(facts, key=lambda f: (-f["unrecognized_items"], -f["cross_team_items"], -f["help_threads"],
+    return sorted(facts, key=lambda f: (-f["hidden_items"], -f["cross_team_items"], -f["help_threads"],
                                         f["employee_id"]))[:limit]
 
 

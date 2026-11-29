@@ -264,6 +264,11 @@ class FakeData:
              'event_date': '2026-05-01', 'recorded_date': '2026-05-01', 'quarter': '2026-Q2', 'beneficiary_manager_id': 'M2',
              'work_refs': [{'type': 'thread', 'id': f'T{i:02}'}], 'Topic': f'Helped the partner team close the export issue {i}.'}
             for i in range(12)]
+        # E07's informal contribution (no Work_Request_ID, no recognition event): hidden work, so a rejection of E07 is disputed.
+        rows['OP_contributions'] = [
+            {'source': 'OP_contributions', 'record_id': 'C07', 'Employee_ID': 'E07', 'employee_ids': ['E07'],
+             'event_date': '2026-05-02', 'recorded_date': '2026-05-02', 'quarter': '2026-Q2', 'beneficiary_manager_id': 'M2',
+             'work_refs': [{'type': 'contribution', 'id': 'C07'}], 'Contribution_Summary': 'Closed the export issue for the partner team.'}]
         return rows
 
     def resolve_team(self, value):
@@ -378,6 +383,16 @@ class DiscoveryAgentTests(unittest.TestCase):
         other = {'findings': [], 'rejected': [{'employee_id': 'E1', 'reason': 'no_hidden_work'}]}
         self.assertEqual(disputed_rejections(other, pool(('M9', 'no_recognition_event_recorded')), 'M1'), ['E1'])
         self.assertEqual(disputed_rejections(other, pool(('M9', 'recorded')), 'M1'), [])
+        # Formal work request: assigned work the manager sees, unless its partner praise was not shared (judgment rules).
+        def formal(shared):
+            none = {'recognition_state': 'no_recognition_event_recorded'}
+            return {'people': [{'employee_id': 'E1', 'items': [
+                {'source': 'OP_contributions', 'work_refs': [{'type': 'contribution', 'id': 'C1'}], 'beneficiary_manager_id': 'M9',
+                 'closing_context': none, 'details': {'Work_Request_ID': 'WR1'}},
+                {'source': 'HR_recognition_feedback', 'work_refs': [{'type': 'contribution', 'id': 'C1'}], 'beneficiary_manager_id': 'M9',
+                 'closing_context': none, 'details': {'Work_Request_ID': 'WR1', 'shared_as_of': shared}}]}]}
+        self.assertEqual(disputed_rejections(other, formal(True), 'M1'), [])
+        self.assertEqual(disputed_rejections(other, formal(False), 'M1'), ['E1'])
         unrelated = {'findings': [], 'rejected': [{'employee_id': 'E1', 'reason': 'workload_only'}]}
         self.assertEqual(disputed_rejections(unrelated, pool(('M9', 'no_recognition_event_recorded')), 'M1'), [])
 
@@ -398,7 +413,7 @@ class DiscoveryAgentTests(unittest.TestCase):
                  {'beneficiary_manager_id': 'M31', 'work_refs': ref('thread', 'T1'), 'closing_context': none},
                  {'beneficiary_manager_id': 'M14', 'work_refs': ref('contribution', 'C3'), 'closing_context': none}]
         facts = record_facts({'people': [{'employee_id': 'E1', 'name': 'A', 'items': items}]}, 'M14')
-        self.assertEqual((facts[0]['cross_team_items'], facts[0]['unrecognized_items'], facts[0]['help_threads'], facts[0]['partner_teams']), (2, 1, 1, 3))
+        self.assertEqual((facts[0]['cross_team_items'], facts[0]['hidden_items'], facts[0]['help_threads'], facts[0]['partner_teams']), (2, 1, 1, 3))
 
     def test_record_facts_on_no_findings_and_failed_provider(self):
         data = FakeData()
@@ -463,7 +478,7 @@ class RealDataTests(unittest.TestCase):
             self.assertNotIn('pulse', (selection + payload).casefold())
             facts = json.loads(payload)['record_facts']  # code facts reach the first judgment, one per person
             self.assertEqual({f['employee_id'] for f in facts}, {p['employee_id'] for p in pool['people']})
-            self.assertIn('unrecognized_items', facts[0])
+            self.assertIn('hidden_items', facts[0])
             # Characters/4 estimate against plan section 4: selection about 3-4k, judgment about 12-13k tokens.
             self.assertLess(len(selection), 4 * 5000)
             self.assertLess(len(payload), 4 * 15000)

@@ -71,6 +71,12 @@ UNIT_WORDS = {"hours": r"\bhours?\b|\bhrs\b", "percent": r"%|\bpercent(age)?\b|\
               "score": r"\bscores?\b|\bratings?\b",
               "count": r"\bcounts?\b|\bcontributions?\b|\bnumber of\b|\bsubmissions?\b"}  # whole words: team names must not match
 
+def unit_kinds(text):
+    """Unit kinds a declared unit/axis label names; "or", "and", "/" and commas split it, first match wins per part."""
+    parts = re.split(r"\bor\b|\band\b|[/,&]", text or "", flags=re.I)
+    return {next((k for k, word in UNIT_WORDS.items() if re.search(word, part, re.I)), None) for part in parts} - {None}
+
+
 CHART_FIELDS = {"source_id", "kind", "x", "y", "series", "title", "x_label", "y_label", "unit", "denominator", "size"}
 chart_schema = {"type": "object", "properties": {
     "source_id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
@@ -227,6 +233,10 @@ def validate_visuals(plan, evidence, scope):
             problems.append(f"y column {chart['y']!r} has no numeric values")
         if kind == "pie" and values and sum(values) <= 0:
             problems.append("pie y values must sum to more than 0")
+        for field_name in ("unit", "y_label"):  # Lime's own declaration of what the y axis measures
+            if len(unit_kinds(chart[field_name])) > 1:
+                problems.append(f"{field_name} {chart[field_name]!r} names more than one unit, so one y axis would mix units; "
+                                "re-query one query per unit (one measure per chart)")
         for key in () if xy else ("x", "series"):
             column = chart[key]
             names = {str(row[column]) for row in rows} if column else set()
@@ -335,6 +345,8 @@ class LimeAgent:
                 failed.add(call.arguments); last = error
                 record("structured_response_repair", agent="Lime", **error_summary(error))
                 diagnostic = rejection_diagnostic(error, "Lime", call.name, attempt + 1, attempt + 1)
+                if isinstance(error, ChartError):  # code-built text: Original forwards it to Cherry instead of Lime's decline prose
+                    diagnostic.update(message=str(error), owner=error.owner)
                 self.diagnostics["rejected_attempts"].append(diagnostic)
                 trace.append({"tool": call.name, "diagnostic": diagnostic})
                 history.append({"type": "function_call_output", "call_id": call.call_id,

@@ -1425,6 +1425,10 @@ class OriginalAgent(Specialist):
             failure = {"error_category": "task_declined", "message": outcome.get("reason") or "the chart task was declined",
                        "owner": "Cherry" if outcome.get("reason_code") in {"insufficient_evidence", "missing_input"} else "Lime"
                        } if outcome.get("status") == "declined" else None
+            # Live 20261129_112018: Cherry was re-asked with Lime's prose, not the code's exact diagnosis, and repeated the shape.
+            code_error = next((r for r in reversed(lime.diagnostics.get("rejected_attempts", [])) if r.get("message")), None)
+            if failure and code_error:
+                failure.update(message=code_error["message"], owner=code_error.get("owner", failure["owner"]))
         candidate.visualization["requested"] = requested
         failure = failure and self.chart_blocks(question, candidate, failure)
         if failure:

@@ -382,3 +382,51 @@ Round 6 ran 13 questions from 05:03 to 05:28 local, on commit `fd0ff30`. Three S
 
 **Tests.** 13 modules, 230 tests, OK. One validation test was updated, because interval 0 with retries is now
 valid. Not verified in Live.
+
+## 10. Live round 7 and fixes (2026-11-29, branch `live-round6-fixes`)
+
+Round 7 ran 11 Live questions from 05:59 to 06:29 local, on commit `35bd974`.
+
+| Area | Result |
+|---|---|
+| Overall | 10 runs complete |
+| Heatmap | Both runs show 31 teams with the right x label, in about 51 s |
+| Numbers | Match ground truth in every run |
+| Discovery | Answered in all 11 runs; no 429 hit it |
+| Charts | Three runs lost a requested chart or series without a warning (see below) |
+
+The three chart losses:
+- **`860eaa`.** The hours chart was missing. ZeroSugar flagged it, and `chart_omission_dropped` removed the flag.
+- **`830bf9`.** One chart mixed counts and a percent, with unit "Count or percent".
+- **`712410`.** The team-average line was missing, and `chart_layout_issue_dropped` removed the flag.
+
+One run (`c3cdef`) was partial on `workflow_call_limit`. Cherry had received Lime's decline prose instead of the
+code's "one query per unit", and spent two repair rounds on it.
+
+**Discovery check corrected.** The model's team-run rejections of Amira and Maya were correct under its own rules:
+- All their cross-team work was under a formal work request.
+- The partner praise had been shared with the manager.
+
+The code check (`disputed_rejections`) and the D3 note judged "hidden" only by a missing recognition event. That
+forced a false retry in every team run.
+
+Code now uses the judgment rule. A contribution is hidden when:
+- it has no recognition event, **and**
+- it was either not formally requested, or its partner praise was not shared.
+
+`record_facts` reports `hidden_items` instead of `unrecognized_items`. The replay of the logged pools gives 0
+disputes, including Jonah, whose Q2 work was all formally requested.
+
+**Applied:**
+
+| # | Change | Files |
+|---|---|---|
+| 1 | When Lime declines after a code rejection, Cherry gets the code's ChartError text and owner on every repair path. Lime stores the message and owner in `rejected_attempts` | `original.py` `plan_chart`, `lime.py` |
+| 2 | With a chart delivered, a review item saying a requested measure, series or comparison is absent is kept as a correction owned by Cherry. Layout complaints, and missing-chart items when no chart exists, are still dropped. A layout-word regex is marked `shortcut:` | `zero_sugar.py` |
+| 3 | A chart whose `unit` or `y_label` names more than one unit kind (for example "Count or percent") is rejected, owner Cherry. Checked against every unit string in past artifacts | `lime.py` `unit_kinds` |
+| 4 | Discovery's hidden-work rule, as above. The UI line reads "{h} the manager may not see", with a fallback for old artifacts | `discovery_checks.py`, `discovery.py`, UI `DiscoverySection.tsx`, `api.ts` |
+
+**Tests.** 13 modules, 271 tests, OK. The frontend build passes. Not verified in Live.
+
+**Open point.** Discovery's Jonah finding (`CON059438`, Order Fulfillment, praise shared) is formally requested
+work with shared praise, which its own rules say not to report. `check_finding` does not enforce that rule.

@@ -100,8 +100,11 @@ ASSERTION_LIMIT = 12
 NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
 CHART_RULE = """Charts are chosen by Lime and validated by code. Never report a chart as missing, and never ask to
-merge, split or change charts; one or several charts are both acceptable. """
+merge, split or change charts; one or several charts are both acceptable. If a chart exists but a measure, series or
+comparison the question asked for is absent from every chart and table, report that absence (support phase: kind
+missing_deliverable, owner Cherry). """
 FEEDBACK_ERRORS = 16
+LAYOUT_REQUEST = re.compile(r"\b(merg\w*|split\w*|combin\w*|separate\w*|layout|axes|axis|legend|color\w*|resiz\w*)\b", re.I)
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
 OWNERS = ["Original", "Cherry", "Vanilla", "Lime", "clarify"]
 PROPOSAL_TYPES = ("action", "team_question", "other")
@@ -689,7 +692,7 @@ class ZeroSugarAgent:
                                "additionalProperties": False}, MISSING_LIMIT),
             "suggestions": _array({"type": "string", "minLength": 1, "maxLength": NOTE_LIMIT}, 4)})
 
-    def validate_completeness(self, value, question, answer, rendered, record_ids, earlier=()):
+    def validate_completeness(self, value, question, answer, rendered, record_ids, earlier=(), charts=False):
         errors, earlier = [], {c["correction_id"]: c for c in earlier}
         expected = {"decision", "score", "rationale", "missing", "suggestions"}
         if not isinstance(value, dict) or set(value) != expected:
@@ -743,7 +746,12 @@ class ZeroSugarAgent:
             issue, ref = item["issue"], item.get("obligation_ref")
             excerpt = excerpts[item["request_ref"]]["text"]
             # Match the issue only: a whole-question excerpt names the chart even when the omission is something else.
-            if CHART_REQUEST.search(issue) and "contradict" not in issue.lower():
+            about_chart = CHART_REQUEST.search(issue) and "contradict" not in issue.lower()
+            # With a chart delivered the code-owned missing-chart correction cannot fire, so an item naming a chart is
+            # absent content (a measure or series) unless it asks to change the layout.
+            # shortcut: layout words are matched in free text, move to a structured item kind when the schema gets one.
+            content = charts and about_chart and not LAYOUT_REQUEST.search(issue + " " + item["requested_change"])
+            if about_chart and not content:
                 # Lime and code decide charts; Original cannot draw, so a chart omission only loops (raised_count 4 live).
                 self._normalized("chart_omission_dropped", item_index=index)
                 continue
@@ -751,7 +759,7 @@ class ZeroSugarAgent:
                                 **({"obligation_ref": ref, "raised_count": earlier[ref].get("raised_count", 1) + 1} if ref else {}),
                                 "issue": issue, "requested_change": item["requested_change"],
                                 "request_excerpt": excerpt,
-                                "kind": "missing_deliverable", "owner": "Original", "citation_ids": [],
+                                "kind": "missing_deliverable", "owner": "Cherry" if content else "Original", "citation_ids": [],
                                 "detected_phases": ["completeness"], "missing_source_ids": named,
                                 **self._code_note("completeness", index, named, rendered)})
         decision = "revise" if corrections else "accept"
@@ -951,6 +959,9 @@ class ZeroSugarAgent:
                 # Labels are disputed only in label_disputes, where a defensible one is dropped. Luna 67 raised
                 # a label it called defensible here instead; no role can relabel it, and the repair truncated.
                 self._normalized("label_issue_outside_disputes_dropped", item_index=index)
+            elif issue is not None and issue["owner"] == "Lime" and issue["kind"] == "missing_deliverable" and ctx.get("charts"):
+                # A chart exists, so this is a requested measure or series absent from the data, which only Cherry can supply.
+                issues.append({**issue, "owner": "Cherry"})
             elif issue is not None and issue["owner"] == "Lime" and issue["kind"] != "unsupported_claim":
                 # Lime chose the charts and code validated them; only a wrong metric is a chart objection.
                 self._normalized("chart_layout_issue_dropped", item_index=index)
@@ -1216,7 +1227,7 @@ class ZeroSugarAgent:
                                               for c in earlier]
         completeness = self.deliver("completeness", COMPLETENESS_INSTRUCTIONS, visible,
             lambda: self.completeness_tool(question, record_ids, earlier),
-            lambda value: self.validate_completeness(value, question, answer, rendered, record_ids, earlier), budget, identity)
+            lambda value: self.validate_completeness(value, question, answer, rendered, record_ids, earlier, bool(charts)), budget, identity)
         if completeness is None:
             self._protocol_stop("completeness", identity)
             raise RuntimeError("Completeness verifier did not return a valid structured verdict (review delivery protocol exhausted).")
@@ -1264,7 +1275,7 @@ class ZeroSugarAgent:
             "pending_numeric_count": len(numeric), "require_actionable": require_actionable,
             "finding_count": len(blocks), "classification_findings": sum(classification_records(b) is not None for b in blocks)}
         ctx = {"question": question, "blocks": blocks, "evidence": evidence, "obligations": obligations, "numeric": numeric,
-               "record_ids": record_ids, "rendered": rendered, "require_actionable": require_actionable,
+               "record_ids": record_ids, "rendered": rendered, "require_actionable": require_actionable, "charts": bool(charts),
                "ask_actions": self.asks_actions(blocks, require_actionable)}
         checkpoint_progress(getattr(self, "review_checkpoint", None), phase="support")
         support = self.deliver("support", instructions, payload,
