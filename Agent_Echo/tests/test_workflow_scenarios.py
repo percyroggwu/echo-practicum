@@ -70,6 +70,12 @@ class WorkflowScenarios(unittest.TestCase):
     def count(log, tool):
         return sum(1 for _, name in log if name == tool)
 
+    def test_legacy_database_logs_that_the_subject_check_was_skipped(self):
+        with patch("agents.original.record") as rec:
+            self.run_workflow()
+        events = {c.args[0]: c.kwargs for c in rec.call_args_list}
+        self.assertEqual(events["subject_check_skipped"]["reason"], "legacy_database")
+
     def test_complete_workflow_delegates_and_always_verifies(self):
         result, log = self.run_workflow()
         roles = {role for role, _ in log}
@@ -142,6 +148,24 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertEqual(plans, 1)
         self.assertLess(result.verification["drafts_checked"], MAX_DRAFTS)
         self.assertNotEqual(result.status, "complete")
+
+    def test_reviewer_correction_with_the_chart_id_is_superseded_not_duplicated(self):
+        import agents.original as original_module
+        bind, real_id = original_module.bind_corrections, original_module.candidate_id
+
+        def bind_then_duplicate(corrections, findings, blocks, candidate_id):
+            bind(corrections, findings, blocks, candidate_id)  # the reviewer raised the chart itself, with the id code will use
+            corrections.append({"correction_id": "C_SAME_chart", "owner": "Original", "kind": "missing_deliverable",
+                                "issue": "no chart", "requested_change": "add a chart", "citation_ids": [], "request_excerpt": None})
+        # the answer-only id (chart block) is pinned so both corrections collide; the full-evidence id (line 638) stays real
+        pinned = lambda answer, *rest: real_id(answer, *rest) if rest else "SAME"
+        with patch("agents.original.candidate_id", pinned), patch("agents.original.bind_corrections", bind_then_duplicate):
+            result, *_ = self.chart_failure_run("Cherry", forced=False)
+        for review in result.verification["reviews"]:
+            ids = [c["correction_id"] for c in review["corrections"]]
+            self.assertEqual(len(ids), len(set(ids)))  # the submit_answer required list is built from these ids
+        first = result.verification["reviews"][0]["corrections"]
+        self.assertEqual([c["owner"] for c in first if c["correction_id"].endswith("_chart")], ["Cherry"])
 
     DECLINE = {"reason_code": "insufficient_evidence", "reason": "the rows cannot be charted"}
 

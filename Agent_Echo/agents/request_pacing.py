@@ -76,11 +76,17 @@ def shared_pacer(endpoint, key, interval):
         return pacer
 
 
-def retry_after_seconds(error, fallback):
+def retry_after_seconds(error):
+    """Seconds the provider asks us to wait (retry-after-ms, retry-after), or None."""
     response = getattr(error, "response", None)
     headers = getattr(response, "headers", {}) or {}
+    ms = headers.get("retry-after-ms")
+    try:
+        seconds = float(ms) / 1000 if ms is not None else None
+    except (TypeError, ValueError):
+        seconds = None
     value = headers.get("retry-after") or headers.get("Retry-After")
-    if value is not None:
+    if seconds is None and value is not None:
         try:
             seconds = float(value)
         except (TypeError, ValueError):
@@ -90,7 +96,5 @@ def retry_after_seconds(error, fallback):
                     moment = moment.replace(tzinfo=timezone.utc)
                 seconds = (moment - datetime.now(timezone.utc)).total_seconds()
             except (TypeError, ValueError, OverflowError):
-                return fallback
-        if math.isfinite(seconds) and seconds >= 0:
-            return max(seconds, fallback)
-    return fallback
+                return None
+    return seconds if seconds is not None and math.isfinite(seconds) and seconds >= 0 else None

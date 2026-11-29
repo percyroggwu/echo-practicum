@@ -103,6 +103,34 @@ class NoDiscoverySwitchTests(unittest.TestCase):
         self.assertIn('E0032', seen)
         self.assertIn('resolved_people', seen)
 
+    def test_team_metric_is_dropped_and_refused_for_a_named_person(self):
+        # Live run jonah2_2: the planned team metric's totals were attributed to Jonah.
+        with patch('agents.original.record') as rec:
+            _, _, agent = self.run_original(plan_args(subject_kind='person', subject_names=['Avery']))
+        self.assertEqual(agent.planned_metrics, [])
+        self.assertIn('team_metric_dropped', [c.args[0] for c in rec.call_args_list])
+        with self.assertRaisesRegex(ValueError, 'Employee_ID'):
+            agent.specialists['Cherry'].run_metric('cross_team_contributions')
+
+    def test_team_question_keeps_the_team_metric(self):
+        _, _, agent = self.run_original()
+        self.assertEqual([m['metric'] for m in agent.planned_metrics], ['cross_team_contributions'])
+
+    def test_chart_shape_patterns_need_word_boundaries(self):
+        from agents.original import chart_data_task
+        self.assertIn('a bar chart', chart_data_task('chart the deadline misses by team'))
+        self.assertIn('a line chart', chart_data_task('show the trends as lines'))
+        self.assertIn('a bar chart', chart_data_task('chart the scattered teams'))
+
+    def test_declined_cache_key_includes_the_chart_data_task(self):
+        from agents.original import chart_data_task
+        _, _, agent = self.run_original()
+        agent.planned_roles, agent.allowed_delegations = {'Cherry', 'Lime'}, {'Cherry'}
+        agent.last_chart_failure = None
+        final = 'ask' + chart_data_task(agent.original_request)
+        agent.declined_requests = {('Cherry', final.strip(), 'numeric'): 'CACHED'}
+        self.assertEqual(agent.delegate('Cherry', 'ask', 'numeric'), 'CACHED')
+
     def test_team_question_passes_no_resolved_people(self):
         _, _, agent = self.run_original()
         self.assertEqual(agent.resolved_people, [])

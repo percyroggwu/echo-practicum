@@ -93,6 +93,13 @@ class ChartExportTests(unittest.TestCase):
         run_id, _ = build_run(ui.RUNS, "bubble")
         self.assertEqual(ui.chart_csv(run_id, "S1").body.decode("utf-8").splitlines()[0], "x,group,y,weight")
 
+    def test_csv_keeps_bubble_label_column(self):
+        run_id, artifact = build_run(ui.RUNS, "bubble")
+        artifact["evidence"][0]["rows"] = [{**r, "Label": f"Team {i}"} for i, r in enumerate(POINTS)]
+        (ui.RUNS / run_id / "artifact.json").write_text(json.dumps(artifact), encoding="utf-8")
+        lines = ui.chart_csv(run_id, "S1").body.decode("utf-8").splitlines()
+        self.assertEqual((lines[0], lines[1].split(",")[-1]), ("x,group,y,weight,Label", "Team 0"))
+
     def test_powerpoint_charts(self):
         expected = {"bar": "COLUMN_CLUSTERED", "histogram": "COLUMN_CLUSTERED", "line": "LINE_MARKERS", "stacked_bar": "COLUMN_STACKED", "pie": "PIE", "scatter": "XY_SCATTER", "bubble": "BUBBLE"}
         for kind, name in expected.items():

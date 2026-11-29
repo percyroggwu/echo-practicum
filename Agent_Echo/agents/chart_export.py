@@ -9,8 +9,10 @@ from pathlib import Path
 import re
 import textwrap
 
-CHART_REQUEST = re.compile(r"\b(chart|graph|plot|visuali[sz]|histogram|scatter|bubble|pie|heat ?map)", re.I)
-KINDS = {"bar": 18, "line": 24, "histogram": 24, "stacked_bar": 18, "scatter": 48, "bubble": 48, "pie": 8, "heatmap": 18}
+# Whole words only: "pieces", "charter" and "scattered" are not chart requests.
+CHART_REQUEST = re.compile(r"\b(chart(?:s|ed|ing)?|graph(?:s|ed|ing)?|plot(?:s|ted|ting)?|visuali[sz]\w*|histograms?|scatter(?:plot)?s?|bubbles?|pies?|heat ?maps?)\b", re.I)
+KINDS = {"bar": 18, "line": 24, "histogram": 24, "stacked_bar": 18, "scatter": 48, "bubble": 48, "pie": 8, "heatmap": 36}
+HEATMAP_ROWS = 100  # one row per cell; SQLReader returns at most 100 rows
 LINE_X = r"\d{4}-\d{2}-\d{2}|\d{4}-\d{2}|\d{4}-Q[1-4]"
 MAX_ROWS = 48
 MAX_SERIES = 6
@@ -49,6 +51,21 @@ def ramp(t):
     return "#%02x%02x%02x" % tuple(round(a + (b - a) * t) for a, b in zip((247, 251, 255), (8, 81, 156)))
 
 
+def label_column(chart, rows):
+    """The text column naming each scatter/bubble point (prefer Label), or None; the chart spec has no label field."""
+    if chart["kind"] not in ("scatter", "bubble"):
+        return None
+    used = {chart.get(key) for key in ("x", "y", "series", "size", "denominator")}
+    free = [key for key in (rows[0] if rows else {}) if key not in used and all(isinstance(r.get(key), str) for r in rows)]
+    return next((key for key in free if key.lower() == "label"), free[0] if free else None)
+
+
+def axis_caption(chart):
+    """Y label with its unit, unless the label already says the unit (avoids "Hours · Hours")."""
+    unit = chart["unit"]
+    return chart["y_label"] if not unit or unit.lower() in chart["y_label"].lower() else f'{chart["y_label"]} · {unit}'
+
+
 def svg_chart(chart, rows, scope):
     kind, size_col, series = chart["kind"], chart.get("size"), chart["series"]
     if kind not in KINDS:
@@ -72,7 +89,7 @@ def svg_chart(chart, rows, scope):
             for offset, label in enumerate(textwrap.wrap(name, width=max(8, min(24, int(band / 8))))[:4]):
                 text(left + band * (index + .5), top + plot_h + 24 + offset * 17, label, 13, "middle")
     text(left, 34, chart["title"], 22)
-    text(left, 61, f'{chart["y_label"]} · {chart["unit"]}', 16)
+    text(left, 61, axis_caption(chart), 16)
     if kind == "pie":
         slices = [(str(row[x_col]), row[y_col]) for row in rows]
         total = sum(value for _, value in slices if value is not None)
@@ -120,7 +137,8 @@ def svg_chart(chart, rows, scope):
     else:
         xy = kind in ("scatter", "bubble")
         if xy:
-            points = [(row[x_col], row[y_col], row[size_col] if size_col else None, group_of(row)) for row in rows
+            name_col = label_column(chart, rows)
+            points = [(row[x_col], row[y_col], row[size_col] if size_col else None, group_of(row), row[name_col] if name_col else None) for row in rows
                       if row[x_col] is not None and row[y_col] is not None and (not size_col or row[size_col] is not None)]
             xlow, xhigh, xstep = scale(min(p[0] for p in points), max(p[0] for p in points))
             low, high, step = scale(min(p[1] for p in points), max(p[1] for p in points))
@@ -155,10 +173,10 @@ def svg_chart(chart, rows, scope):
                 elements.append(f'<line x1="{xs_pos(value):.2f}" x2="{xs_pos(value):.2f}" y1="{top}" y2="{top+plot_h}" stroke="#eeeeee"/>')
                 text(xs_pos(value), top + plot_h + 24, fmt(value), 13, "middle")
             biggest = max((p[2] for p in points if size_col), default=0)
-            for value_x, value_y, size, group in points:
+            for value_x, value_y, size, group, name in points:
                 color = COLORS[groups.index(group)]
                 extra = f"; {size_col}={size}" if size_col else ""
-                tooltip = escape(f'{group}; {x_col}={value_x}; {y_col}={value_y}{extra}; [{source}]')
+                tooltip = escape(f'{name + "; " if name else ""}{group}; {x_col}={value_x}; {y_col}={value_y}{extra}; [{source}]')
                 if kind == "bubble":
                     elements.append(f'<circle cx="{xs_pos(value_x):.2f}" cy="{y_pos(value_y):.2f}" r="{34 * math.sqrt(size / biggest) if biggest else 0:.2f}" fill="{color}" fill-opacity=".6" stroke="{color}"><title>{tooltip}</title></circle>')
                 else:
@@ -233,6 +251,7 @@ def export_charts(charts, evidence, scope, output_dir):
         svg_path, csv_path, meta_path = stem.with_suffix(".svg"), stem.with_suffix(".csv"), stem.with_suffix(".json")
         svg_path.write_text(svg_chart(chart, rows, scope), encoding="utf-8")
         columns = list(dict.fromkeys(chart[key] for key in ("x", "y", "series", "denominator", "size") if chart.get(key) is not None))
+        columns += [name for name in [label_column(chart, rows)] if name and name not in columns]  # point names stay in the data export
         with csv_path.open("w", encoding="utf-8-sig", newline="") as handle:
             writer = csv.DictWriter(handle, columns)
             writer.writeheader()

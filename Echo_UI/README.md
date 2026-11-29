@@ -108,6 +108,12 @@ checks (see [the testing guide](../Agent_Echo/TESTING_AND_RAG.md#ui-question-sta
 - **Connections** — which profiles have keys (never the keys themselves) and an estimated
   free-tier usage meter per model, from Echo's run logs.
 
+## Before a Live round
+
+1. Start with `ECHO_DATABASE=discovery_v1` (PowerShell: `$env:ECHO_DATABASE = 'discovery_v1'`). The launch configuration `echo-ui-discovery` in the workspace `.claude/launch.json` already sets it; without it the server uses the legacy database and range 2024-10-01..2026-09-30.
+2. Check the startup line `ECHO PREFLIGHT: database=... range=... live_config=ok|MISSING - ...` or `GET /api/health` (`database`, `range`, `live_config_ok`, `live_config_error`; no secrets).
+3. If live config is missing, fix it first: the profile settings in `Agent_Echo/connections.json` (or its `connections.private.json`) and the key variable it names, in the environment or `Agent_Echo/.env`, then restart the server. A Live `POST /api/runs` returns 503 "Live configuration missing: ..." until the check passes; offline and demo runs are unaffected.
+
 ## Layout
 
 ```

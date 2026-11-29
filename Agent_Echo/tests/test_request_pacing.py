@@ -230,9 +230,29 @@ class RequestPacingTests(unittest.TestCase):
         future = datetime(2026, 10, 20, 0, 1, tzinfo=timezone.utc)
         with patch("agents.request_pacing.datetime") as dates:
             dates.now.return_value = now
-            self.assertEqual(retry_after_seconds(RateError(retry_after=format_datetime(future)), 20), 60)
-        for value in (None, "bad", "nan", "inf", "-1", "3"):
-            self.assertEqual(retry_after_seconds(RateError(retry_after=value), 20), 20)
+            self.assertEqual(retry_after_seconds(RateError(retry_after=format_datetime(future))), 60)
+        for value in (None, "bad", "nan", "inf", "-1"):
+            self.assertIsNone(retry_after_seconds(RateError(retry_after=value)))
+        self.assertEqual(retry_after_seconds(RateError(retry_after="3")), 3)
+        ms = RateError(); ms.response.headers = {"retry-after-ms": "2500", "retry-after": "9"}
+        self.assertEqual(retry_after_seconds(ms), 2.5)
+
+    def test_retry_wait_uses_header_with_5s_floor_and_logs_it(self):
+        for header, waited in (("2", 5), ("12", 12), (None, 20)):
+            starts = []
+            def create(**kwargs):
+                starts.append(self.clock.now)
+                if len(starts) == 1:
+                    raise RateError(retry_after=header)
+                return response()
+            client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+            model = ChatModel(client, "offline-model", request_pacer=RequestPacer(1), rate_limit_retries=1)
+            with patch("agents.model.record") as log:
+                model.respond("Instructions", [], [])
+            self.assertEqual(starts[1] - starts[0], waited)
+            fields = next(c.kwargs for c in log.call_args_list if c.args[0] == "request_rate_limit_retry")
+            self.assertEqual(fields["seconds"], waited)
+            self.assertEqual(fields["retry_after_header_seconds"], None if header is None else float(header))
 
     def test_invalid_pacing_is_rejected_before_credentials_are_read(self):
         for values in ({"request_interval_seconds": -1}, {"request_interval_seconds": float("nan")},

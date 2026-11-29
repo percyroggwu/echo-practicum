@@ -320,6 +320,18 @@ export default function DiscoverySection({ managerId, runId, section, discovery,
               {discovery.coverage.people_reviewed} of {discovery.coverage.team_size} people reviewed
             </p>
           )}
+          {!!discovery.record_facts?.length && (
+            <div className="mt-3 text-xs">
+              <p className="font-medium text-slate-500">From the records (computed by code, not judged)</p>
+              <ul className="mt-1 space-y-0.5 text-slate-600 dark:text-slate-300">
+                {discovery.record_facts.map((f) => (
+                  <li key={f.employee_id}>
+                    {f.name}: {f.cross_team_items} contributions to other teams in the records reviewed, {f.unrecognized_items} with no recorded recognition, {f.help_threads} help threads, {f.partner_teams} partner teams
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       ) : (
         <>

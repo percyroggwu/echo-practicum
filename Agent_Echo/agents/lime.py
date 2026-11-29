@@ -5,7 +5,7 @@ import json
 import math
 import re
 
-from .chart_export import CHART_REQUEST, KINDS, LINE_X, MAX_ROWS, MAX_SERIES, export_charts, time_key
+from .chart_export import CHART_REQUEST, HEATMAP_ROWS, KINDS, LINE_X, MAX_ROWS, MAX_SERIES, export_charts, time_key
 from .runtime import RunBudget, function_tool, reject_calls, decline_tool, parse_decline
 from .execution_log import record, error_summary
 from .capture import checkpoint, checkpoint_progress
@@ -62,10 +62,13 @@ never declined as unsupported; if the bins are missing, use insufficient_evidenc
 must bin the values. If the source mixes row types (e.g. monthly rows plus NULL-month total rows), say
 so in the reason and decline with insufficient_evidence; do not guess. A NULL denominator means not
 applicable; only a non-null denominator that is negative, non-numeric or 0 where y is present is invalid.
-Limits: at most {MAX_ROWS} rows, {MAX_SERIES} series (heatmap 12), and these maximum x categories per
-kind: {', '.join(f'{kind} {limit}' for kind, limit in KINDS.items())}.
+Limits: at most {MAX_ROWS} rows (heatmap {HEATMAP_ROWS} cells; code puts its larger category on x), {MAX_SERIES}
+series (heatmap 12), and these maximum x categories per kind: {', '.join(f'{kind} {limit}' for kind, limit in KINDS.items())}.
 """
 CHART_RULES_FOR_LIME = INSTRUCTIONS
+UNIT_WORDS = {"hours": r"\bhours?\b|\bhrs\b", "percent": r"%|\bpercent(age)?\b|\brates?\b|\bshares?\b",
+              "score": r"\bscores?\b|\bratings?\b",
+              "count": r"\bcounts?\b|\bcontributions?\b|\bnumber of\b|\bsubmissions?\b"}  # whole words: team names must not match
 
 CHART_FIELDS = {"source_id", "kind", "x", "y", "series", "title", "x_label", "y_label", "unit", "denominator", "size"}
 chart_schema = {"type": "object", "properties": {
@@ -133,11 +136,16 @@ def validate_visuals(plan, evidence, scope):
         if source is None or "sql" not in source or source.get("producer") != "Cherry" or source.get("scope") != scope.__dict__:
             raise ValidationError("visual_source", f"charts[{index}].source_id", "Select existing SQL evidence produced by Cherry in the authorized scope.", item_index=index)
         rows = source.get("rows")
-        if source.get("truncated") or not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
-            raise ChartError(f"charts[{index}]: {chart['source_id']} must have 1-{MAX_ROWS} complete rows (truncated={bool(source.get('truncated'))}, "
+        cap = HEATMAP_ROWS if kind == "heatmap" else MAX_ROWS  # a heatmap is one row per cell
+        if source.get("truncated") or not isinstance(rows, list) or not 1 <= len(rows) <= cap:
+            raise ChartError(f"charts[{index}]: {chart['source_id']} must have 1-{cap} complete rows (truncated={bool(source.get('truncated'))}, "
                              f"rows={len(rows) if isinstance(rows, list) else 'invalid'}); ask Cherry to aggregate larger results.", "Cherry")
         if any(not isinstance(row, dict) for row in rows):
             raise ValueError(f"charts[{index}]: every source row must be an object.")
+        if kind == "heatmap" and all(chart[k] in rows[0] for k in ("x", "series")) and \
+                len({str(r.get(chart["x"])) for r in rows}) < len({str(r.get(chart["series"])) for r in rows}):
+            # Orientation is presentation, not data: the larger category goes on x (live run 2026-11-28 declined 31 teams as series).
+            chart["x"], chart["series"] = chart["series"], chart["x"]
         fields = [key for key in ("x", "y", "series", "denominator", "size") if chart[key] is not None]
         xy = kind in ("scatter", "bubble")
         for key in fields:
@@ -214,6 +222,18 @@ def validate_visuals(plan, evidence, scope):
             problems.append(f"y column {chart['y']!r} has no numeric values")
         if kind == "pie" and values and sum(values) <= 0:
             problems.append("pie y values must sum to more than 0")
+        for key in () if xy else ("x", "series"):
+            column = chart[key]
+            names = {str(row[column]) for row in rows} if column else set()
+            # shortcut: keyword/column-name heuristic on the x/series labels; misses unit words outside UNIT_WORDS and
+            # needs a per-row unit column to be exact. Upgrade if Cherry adds a unit column.
+            # One unit kind per label, first match wins: "Contribution hours" is hours, not hours and count.
+            kinds = {next((k for k, word in UNIT_WORDS.items() if re.search(word, name, re.I)), None) for name in names}
+            kinds = set() if None in kinds else kinds  # a category column (team names) is not a measure column unless every label names a unit
+            measure_column = re.fullmatch(r"(metric|measure|indicator|unit)s?(_(name|label|type))?", column or "", re.I)
+            if len(names) > 1 and (len(kinds) > 1 or measure_column):
+                problems.append(f"{key} column {column!r} holds {len(names)} distinct measures, so one y axis would mix units; "
+                                "re-query one query per unit (one measure per chart)")
         if xy and plotted < 2:
             problems.append(f"{kind} needs at least 2 points with every plotted column present, found {plotted}")
         limit = 12 if kind == "heatmap" else MAX_SERIES

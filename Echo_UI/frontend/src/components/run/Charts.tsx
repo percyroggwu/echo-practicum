@@ -321,7 +321,18 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
         <XAxis type="number" dataKey={spec.x} name={spec.x_label || spec.x} {...axis} domain={['auto', 'auto']} />
         <YAxis type="number" dataKey={spec.y} name={spec.y_label || spec.y} {...axis} width={44} domain={['auto', 'auto']} />
         {kind === 'bubble' && spec.size && <ZAxis type="number" dataKey={spec.size} range={[60, 400]} name={spec.size} />}
-        <Tooltip contentStyle={tooltipStyle} cursor={{ strokeDasharray: '3 3' }} />
+        <Tooltip
+          contentStyle={tooltipStyle}
+          cursor={{ strokeDasharray: '3 3' }}
+          labelFormatter={(_, items) => {
+            // The spec has no label field: name the point by its text column outside x/y/size/series (prefer Label).
+            const row = (items?.[0]?.payload ?? {}) as Record<string, unknown>
+            const used = [spec.x, spec.y, spec.series, spec.size, spec.denominator]
+            const keys = Object.keys(row).filter((k) => !used.includes(k) && typeof row[k] === 'string')
+            const key = keys.find((k) => k.toLowerCase() === 'label') ?? keys[0]
+            return key ? String(row[key]) : ''
+          }}
+        />
         {grouped.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
         {grouped.map(([name, rows], i) => (
           <Scatter key={name} name={name} data={rows} fill={color(i)} fillOpacity={kind === 'bubble' ? 0.7 : 1} />
@@ -389,7 +400,7 @@ export default function Charts({ artifact, runId }: { artifact: Artifact }  & { 
           <Card key={i}>
             <CardHeader
               title={spec.title}
-              subtitle={`${spec.y_label}${spec.unit ? ` (${spec.unit})` : ''} by ${spec.x_label}${spec.denominator ? ` · denominator: ${spec.denominator}` : ''} · source ${spec.source_id}`}
+              subtitle={`${spec.y_label}${spec.unit && !spec.y_label.toLowerCase().includes(spec.unit.toLowerCase()) ? ` (${spec.unit})` : ''} by ${spec.x_label}${spec.denominator ? ` · denominator: ${spec.denominator}` : ''} · source ${spec.source_id}`}
               icon={BarChart3}
               action={
                 file && (

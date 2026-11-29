@@ -185,6 +185,15 @@ class StructuredAgentTests(unittest.TestCase):
             other = {r[0] for r in source.execute("SELECT Employee_ID FROM HR_employees WHERE Pilot_Manager_ID='M15'")}
         self.assertTrue(ids.isdisjoint(other))
 
+    def test_count_star_over_a_cte_is_allowed(self):
+        # Live run 2026-11-28: a valid long-format chart query was rejected as "not authorized".
+        rows = self.agent.reader.execute("""WITH people AS (SELECT DISTINCT Employee_ID FROM employees),
+            avg AS (SELECT COUNT(*) * 1.0 / (SELECT COUNT(*) FROM people) AS ratio FROM people)
+            SELECT 'Team' AS Group_Label, ratio AS Value, (SELECT COUNT(*) FROM people) AS People FROM avg""")["rows"]
+        self.assertEqual(rows, [{"Group_Label": "Team", "Value": 1.0, "People": 35}])
+        with self.assertRaises(ValueError):
+            self.agent.reader.execute("WITH m AS (SELECT * FROM sqlite_master) SELECT COUNT(*) FROM m")
+
     def test_unauthorized_and_mutating_sql_is_denied(self):
         forbidden = [
             "SELECT * FROM HR_employees", "SELECT * FROM sqlite_master",
@@ -341,6 +350,24 @@ class RuntimeTests(unittest.TestCase):
              self.assertRaises(ConfigurationError) as raised:
             ResponsesModel.from_environment()
         self.assertIn("No API connection was attempted", str(raised.exception))
+
+    def test_title_filter_by_team_name_is_rejected(self):
+        table = {"contributions": (["Project_Name", "Home_Team", "Beneficiary_Team"],
+                                   [("Roadmap", "Sales", "People Ops"), ("Audit", "Legal", "Legal")])}
+        reader = SQLReader(table, AccessScope("M14"))
+        try:
+            with self.assertRaisesRegex(ValueError, "Beneficiary_Team"):
+                reader.execute("SELECT * FROM contributions wr WHERE wr.project_name like '%PEOPLE ops%'")
+            self.assertEqual(len(reader.execute("SELECT * FROM contributions WHERE Project_Name LIKE '%Roadmap%'")["rows"]), 1)
+            self.assertEqual(len(reader.execute("SELECT * FROM contributions WHERE Beneficiary_Team = 'People Ops'")["rows"]), 1)
+            # The jonah2_3 shape: keyword guesses that are not team names, used to sort work into teams.
+            with self.assertRaisesRegex(ValueError, "3 title keyword filters"):
+                reader.execute("SELECT CASE WHEN Project_Name LIKE '%Finance%' THEN 'Finance' WHEN Project_Name LIKE '%HR%' "
+                               "THEN 'HR' WHEN Project_Name LIKE '%Design%' THEN 'Design' END AS t FROM contributions")
+            title = "SELECT * FROM contributions WHERE Project_Name = 'Roadmap - People Ops - Q3' OR Project_Name LIKE '%Audit%'"
+            self.assertEqual(len(reader.execute(title)["rows"]), 1)  # a real title containing a team name still filters
+        finally:
+            reader.close()
 
     def test_agent_repairs_failed_query_and_bad_citation(self):
         scope = AccessScope("M14")
