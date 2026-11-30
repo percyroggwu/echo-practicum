@@ -12,6 +12,7 @@ import textwrap
 # Whole words only: "pieces", "charter" and "scattered" are not chart requests.
 CHART_REQUEST = re.compile(r"\b(chart(?:s|ed|ing)?|graph(?:s|ed|ing)?|plot(?:s|ted|ting)?|visuali[sz]\w*|histograms?|scatter(?:plot)?s?|bubbles?|pies?|heat ?maps?)\b", re.I)
 KINDS = {"bar": 18, "line": 24, "histogram": 24, "stacked_bar": 18, "scatter": 48, "bubble": 48, "pie": 8, "heatmap": 36}
+HEATMAP_SERIES = 12
 HEATMAP_ROWS = 100  # one row per cell; SQLReader returns at most 100 rows
 LINE_X = r"\d{4}-\d{2}-\d{2}|\d{4}-\d{2}|\d{4}-Q[1-4]"
 MAX_ROWS = 48

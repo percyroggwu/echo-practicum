@@ -79,29 +79,63 @@ def pool_index(pool):
     return index
 
 
-def _contributions(person, home_manager):
-    """(contributions, informal) the person did for other teams: work units grouped by work_refs, judged with the same fields.
+def unit_list(items, home_manager):
+    """Cross-team units of `items`, grouped by work_refs and judged with the same fields.
 
     One contribution spans its record, feedback and threads. An item with no contribution ref belongs to the
     informal unit of its thread, blocker or incident ref (help with no formal contribution record); items without
-    any work_ref (goals, outcomes, work requests) are not help and form no unit."""
-    contributions, informal = {}, {}
-    for i in person["items"]:
-        if i.get("beneficiary_manager_id") in (None, home_manager):
+    any work_ref (goals, outcomes, work requests) are not help and form no unit. Each unit carries every record
+    of `items` (type, id, partner, flags, praise, record ids, first/last date)."""
+    groups = {}
+    for i in items:
+        if i.get("partner_message") or i.get("beneficiary_manager_id") in (None, home_manager):
             continue
         refs = i.get("work_refs") or []
         kinds = {r.get("type") for r in refs}
         for ref in refs:
             if "contribution" in kinds and ref.get("type") != "contribution":
                 continue
-            c = (contributions if ref.get("type") == "contribution" else informal).setdefault(
-                (ref.get("type"), ref["id"]), {"partner": i["beneficiary_manager_id"], "unrecognized": True,
-                                              "formal": False, "unshared": False, "records": []})
+            c = groups.setdefault((ref.get("type"), ref["id"]), {
+                "type": ref.get("type"), "id": ref["id"], "partner": i["beneficiary_manager_id"], "unrecognized": True,
+                "formal": False, "unshared": False, "shared": False, "records": [], "dates": [], "partner_records": []})
             c["records"].append(i.get("record_id"))
+            c["dates"].append(i.get("event_date") or "")
             c["unrecognized"] &= i.get("closing_context", {}).get("recognition_state") == "no_recognition_event_recorded"
-            c["formal"] |= bool(i.get("details", {}).get("Work_Request_ID"))
-            c["unshared"] |= i.get("source") == "HR_recognition_feedback" and not i.get("details", {}).get("shared_as_of")
-    return contributions, informal
+            details = i.get("details", {})
+            c["formal"] |= bool(details.get("Work_Request_ID"))
+            if i.get("source") == "HR_recognition_feedback":
+                c["unshared" if not details.get("shared_as_of") else "shared"] = True
+    # Other authors' messages in a thread unit are context only: never records, flags or dates of the person.
+    for i in items:
+        if i.get("partner_message"):
+            for ref in i.get("work_refs") or []:
+                if (ref.get("type"), ref["id"]) in groups:
+                    groups[(ref["type"], ref["id"])]["partner_records"].append((i.get("event_date") or "", i.get("record_id")))
+    units = []
+    for c in groups.values():
+        dates = sorted(d for d in c.pop("dates") if d)
+        c["records"] = list(dict.fromkeys(c["records"]))
+        c["partner_records"] = sorted(set(map(tuple, c["partner_records"])))
+        c.update(praise="not_shared" if c["unshared"] else "shared" if c["shared"] else "none",
+                 first_date=dates[0][:10] if dates else None, last_date=dates[-1][:10] if dates else None)
+        units.append(c)
+    return units
+
+
+def unit_pick(unit, limit=4):
+    """The records shown for a unit, at most `limit`: the person's own, plus the latest partner messages after
+    the person's first record (one slot is kept for them when the thread has any)."""
+    partner = [tuple(p) for p in unit.get("partner_records") or []]
+    own = unit["records"][:limit - 1 if partner else limit]
+    first = unit["first_date"] or ""
+    later = sorted(partner, key=lambda p: (p[0][:10] >= first, p[0]), reverse=True)[:limit - len(own)]
+    return own + [record for _, record in later]
+
+
+def _units(person, home_manager):
+    """The person's cross-team units over all their period records (`units`, set by the prefilter), else over their items."""
+    units = person["units"] if "units" in person else unit_list(person["items"], home_manager)
+    return [u for u in units if u["partner"] not in (None, home_manager)]
 
 
 def _hidden(contribution):
@@ -114,32 +148,44 @@ def disputed_rejections(output, pool, home_manager):
     people = {p["employee_id"]: p for p in pool["people"]}
     return [r["employee_id"] for r in output["rejected"]
             if r["reason"] in ("already_recognized", "no_hidden_work") and r["employee_id"] in people
-            and any(_hidden(c) for units in _contributions(people[r["employee_id"]], home_manager) for c in units.values())]
+            and any(_hidden(u) for u in _units(people[r["employee_id"]], home_manager))]
 
 
 def hidden_units(pool, home_manager):
-    """Per person, the units code counts as hidden, so the model sees which ones (information, not a verdict)."""
+    """Per person, the units code counts as hidden, so the model sees which ones (information, not a verdict).
+
+    Counted over all period records; record_ids lists only the records present in the person's items."""
     units = {}
     for p in pool["people"]:
-        found = [{"unit_id": key[1], "partner": c["partner"], "record_ids": c["records"],
-                  "why": "partner praise not shared" if c["formal"] else "no recognition event"}
-                 for group in _contributions(p, home_manager) for key, c in group.items() if _hidden(c)]
+        shown = {i.get("record_id") for i in p["items"]}
+        found = [{"unit_id": u["id"], "partner": u["partner"], "record_ids": [r for r in u["records"] if r in shown],
+                  "why": "partner praise not shared" if u["formal"] else "no recognition event",
+                  "formal": u["formal"], "praise": u["praise"], "record_count": len(u["records"]),
+                  "first_date": u["first_date"], "last_date": u["last_date"]}
+                 for u in _units(p, home_manager) if _hidden(u)]
         if found:
             units[p["employee_id"]] = found
     return units
 
 
+def units_not_shown(person, home_manager, per_unit=4):
+    """Units whose picked records (`unit_pick`) are not all among the person's items."""
+    shown = {i.get("record_id") for i in person["items"]}
+    return sum(not set(unit_pick(u, per_unit)) <= shown for u in _units(person, home_manager))
+
+
 def record_facts(pool, home_manager, limit=5):
-    """Per-person counts from the pool's own items only (no model text); most hidden cross-team units (contributions and informal help) first."""
+    """Per-person counts over all the person's period records (no model text); most hidden cross-team units (contributions and informal help) first."""
     facts = []
     for p in pool["people"]:
         # Distinct units, not items: one contribution appears as its record, its feedback and its threads
         # (live run 2026-11-28: 14 items for Jonah's 8 contributions, the count the answer above shows).
-        contributions, informal = _contributions(p, home_manager)
-        units = [*contributions.values(), *informal.values()]
-        facts.append({"employee_id": p["employee_id"], "name": p["name"], "cross_team_items": len(contributions),
-                      "hidden_items": sum(_hidden(c) for c in units), "help_threads": len(informal),
-                      "partner_teams": len({c["partner"] for c in units})})
+        units = _units(p, home_manager)
+        facts.append({"employee_id": p["employee_id"], "name": p["name"],
+                      "cross_team_items": sum(u["type"] == "contribution" for u in units),
+                      "hidden_items": sum(_hidden(u) for u in units),
+                      "help_threads": sum(u["type"] != "contribution" for u in units),
+                      "partner_teams": len({u["partner"] for u in units})})
     return sorted(facts, key=lambda f: (-f["hidden_items"], -f["cross_team_items"], -f["help_threads"],
                                         f["employee_id"]))[:limit]
 

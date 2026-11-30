@@ -214,6 +214,14 @@ charts, keeps Lime's reason and gets notes instead of the H3 block and `chart_un
 reviewer item with its owner, states chart facts without prohibitions, and marks repeats. See §12 of the round 4
 report and `AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md`.
 
+**Round 10 (2026-11-30).** All model calls ran without reasoning since the move to the Azure Responses path; Discovery,
+Original and Lime now send `reasoning.effort` low (`AGENT_OVERRIDES`). Heatmap orientation and limits come from one
+`heatmap_fit` helper shared by validation and Lime's facts. Original coordinates chart repairs from facts: the reuse of
+a stored Lime decline, the stop on a specialist decline, the chart-only skip, owner routing and `CHART_SHAPES` /
+`chart_data_task` are gone, and Cherry's chart rules are the single place for result shapes. Discovery counts units
+from all period records and shows whole units with the partners' thread messages as context. See §13 of the round 4
+report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

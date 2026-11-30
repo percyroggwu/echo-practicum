@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from agents.connections import DEFAULT_CONFIG, ModelRegistry
-from agents.model import ChatModel, ConfigurationError
+from agents.model import ChatModel, ConfigurationError, ResponsesModel
 from agents.request_pacing import RequestPacer, request_deadline, retry_after_seconds, shared_pacer
 from agents.runtime import RunBudget
 
@@ -312,6 +312,33 @@ class RequestPacingTests(unittest.TestCase):
                 registry.config["profiles"]["apinex_test"].update(values)
                 with self.assertRaises(ConfigurationError):
                     registry.get("Original")
+
+
+class ResponsesReasoningTests(unittest.TestCase):
+    def test_reasoning_effort_is_sent_validated_and_rejection_is_explicit(self):
+        sent = []
+        done = SimpleNamespace(status="completed", output=[], output_text="ok", usage=None)
+        client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: sent.append(kw) or done))
+        ResponsesModel(client, "m", reasoning_effort="low").respond("i", [], [])
+        ResponsesModel(client, "m").respond("i", [], [])
+        self.assertEqual(sent[0]["reasoning"], {"effort": "low"})
+        self.assertNotIn("reasoning", sent[1])
+        with self.assertRaises(ConfigurationError):
+            ResponsesModel(client, "m", reasoning_effort="max")
+
+        class BadRequestError(Exception):
+            param = "reasoning.effort"
+        def reject(**kw):
+            raise BadRequestError("unsupported")
+        model = ResponsesModel(SimpleNamespace(responses=SimpleNamespace(create=reject)), "m", reasoning_effort="low")
+        with self.assertRaisesRegex(ConfigurationError, "reasoning.effort"):
+            model.respond("i", [], [])
+
+    def test_registry_gives_reasoning_to_discovery_original_and_lime_only(self):
+        registry = ModelRegistry(force_profile="gw_azure", env_file=None)
+        got = {a: registry.config["profiles"][registry.profile_for(a)] for a in ("Discovery", "Original", "Lime", "Cherry")}
+        self.assertEqual([(p.get("reasoning_effort"), p.get("max_output_tokens")) for p in got.values()],
+                         [("low", 6000), ("low", 5000), ("low", 5000), (None, got["Cherry"].get("max_output_tokens"))])
 
 
 if __name__ == "__main__":

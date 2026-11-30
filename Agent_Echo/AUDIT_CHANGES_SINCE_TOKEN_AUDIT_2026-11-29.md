@@ -202,3 +202,18 @@ Efecto esperado de §4, **estimado, sin medición Live**:
   como antes.
 - **Tamaño de Discovery** medido, como en §5.
 - Pruebas: `test_visuals_rag`, `test_workflow_scenarios` (78) y `test_request_pacing` (17) pasan.
+
+## 8. Ronda Live 10 y arreglos de causa raíz (2026-11-30)
+
+Ronda 10 (15 preguntas, sobre `e1acfc3`): números correctos y denominador 35 en todas; burbuja completa; espera de 429 = cabecera + 0,5 s. Fallaron: heatmap 1 de 5, barras de Jonah 2 de 4, Discovery encontró a Jonah en 4 de 9 (1 de 4 con input idéntico). Detalle y causas: §13 del reporte de la ronda 4.
+
+| Causa | Arreglo | Tipo |
+|---|---|---|
+| 606 de 606 llamadas sin razonamiento: la ruta Responses no recibía `reasoning_effort` | Razonamiento `low` para Discovery, Original y Lime (`AGENT_OVERRIDES`); error claro si Azure lo rechaza | Configuración |
+| Lime comparaba 31 equipos con el límite de 12 series sin aplicar la orientación del código | Una sola función `heatmap_fit` para validar y para los facts; sin límites en el prompt de Lime | B |
+| Cherry recortaba a 12 equipos ("aggregate if larger") | Excepción de heatmap desde las constantes | B |
+| Reutilización de un rechazo de Lime sin llamarlo, corte por rechazo, salto del turno de Original, ruteo de dueños e instrucciones escritas por código | Quitados; Original recibe solo hechos (CHART FACTS) y decide | C quitado |
+| Unidades mezcladas: `CHART_SHAPES` y "one query per chart" contra "one query per unit" | Borrado el texto del código; una sola regla en Cherry | B |
+| Discovery: evidencia recortada, conteos sobre ítems recortados, sin mensajes del socio | Conteo sobre todos los registros; unidades completas con los mensajes del socio como contexto | A+B |
+
+Pruebas de los módulos tocados: 196 + 79, todas pasan. Sin prueba Live.

@@ -74,7 +74,7 @@ class TrialProviderTests(unittest.TestCase):
                         registry.config['profiles'][profile]['max_output_tokens'] = limit
                     expected = 3500 if limit is None else limit
                     with patch.object(registry, '_client', return_value=client), patch('agents.model.record') as log:
-                        registry.get('Original').respond('Instructions', [], [])
+                        registry.get('Cherry').respond('Instructions', [], [])
                     self.assertEqual(requests[0]['max_output_tokens'], expected)
                     self.assertFalse(requests[0]['store'])
                     log.assert_any_call('model_response_usage', adapter='responses', output_limit=expected)
@@ -100,14 +100,16 @@ class TrialProviderTests(unittest.TestCase):
                 registry.config["profiles"]["gw_embeddings"]["model"] = "offline-group-embeddings"
                 roles = [role for role in registry.config["agents"] if role != "Discovery"]
                 models = [registry.get(role) for role in roles]
-                self.assertTrue(all(model is models[0] for model in models))
+                # Original and Lime share one reasoning profile; the other roles keep the base profile.
+                plain = [m for role, m in zip(roles, models) if role not in ("Original", "Lime")]
+                self.assertTrue(all(model is plain[0] for model in plain))
                 self.assertEqual(models[0].model, "offline-group-deployment")
                 self.assertEqual(len(clients), 1)
                 self.assertEqual(clients[0]["api_key"], "offline-group-key")
                 self.assertEqual(clients[0]["azure_endpoint"], "https://offline-assigned-group.openai.azure.com/")
                 self.assertEqual(clients[0]["api_version"], "2025-03-01-preview")
                 described = registry.describe()
-                self.assertTrue(all(described[role]["profile"] == "gw_azure" for role in roles))
+                self.assertTrue(all(described[role]["profile"] == ("gw_azure_low_5000" if role in ("Original", "Lime") else "gw_azure") for role in roles))
                 # Discovery: the same deployment through its own client (135 s, no SDK retries).
                 self.assertEqual(registry.get("Discovery").model, "offline-group-deployment")
                 self.assertEqual((described["Discovery"]["profile"], clients[1]["timeout"], clients[1]["max_retries"]),

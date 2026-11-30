@@ -111,15 +111,18 @@ def judgment_people(pool, team_names):
         help_by_team = {team_names.get(b["beneficiary_manager_id"], b["beneficiary_manager_id"]):
                         {q["quarter"]: q["help_records"] for q in b["quarters"]} for b in context["help_by_beneficiary"]}
         people.append({"employee_id": person["employee_id"], "name": person["name"], "items": items,
+                       "units_not_shown": person.get("units_not_shown", 0),
                        "workload": workload, "help_by_team_and_quarter": help_by_team})
     return people
 
 
 WORKLOAD_NOTE = ("workload quarters are [quarter, weekly mean, weeks above the team range]; the team range is the "
                  "team's employee-quarter median plus 1.5 times the interquartile spread, in the analysis window.")
-FACTS_NOTE = ("record_facts are counts and hidden_units are lists, both code's reading of the records, not a verdict; you decide. "
-              "A hidden unit is one piece of cross-team work (a contribution, thread, blocker or incident) with no recognition event "
-              "that was not assigned by a formal work request, or whose partner praise did not reach the manager. "
+FACTS_NOTE = ("record_facts are counts and hidden_units are lists, both code's reading of all the person's records in the period, "
+              "not a verdict; you decide. A hidden_units entry is one piece of cross-team work (a contribution, thread, blocker or incident); "
+              "record_count is all its records and record_ids those among the person's items. "
+              "A unit is hidden when it has no recognition event and either was not formally requested or its partner praise did not reach the manager. "
+              "units_not_shown counts the person's cross-team units whose records are not all among the items. "
               "An empty list does not show recognition: already_recognized needs a recognition event or shared praise on the same work the finding is about.")
 
 

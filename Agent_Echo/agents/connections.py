@@ -14,6 +14,10 @@ AGENTS = ("Original", "Cherry", "Vanilla", "Lime", "ZeroSugar", "Discovery")
 # Discovery's own entry: Original's model with a 135 s backstop, no SDK retries, no pacing interval and
 # one 429 retry (only with a pacer, and only if Retry-After fits the call deadline); otherwise failed_provider.
 DISCOVERY_OVERRIDES = {"timeout_seconds": 135, "max_retries": 0, "request_interval_seconds": 0, "rate_limit_retries": 1}
+# Per-agent settings on top of the base profile (not in the config file); reasoning needs headroom in the output cap.
+AGENT_OVERRIDES = {"Discovery": {"reasoning_effort": "low", "max_output_tokens": 6000},
+                   "Original": {"reasoning_effort": "low", "max_output_tokens": 5000},
+                   "Lime": {"reasoning_effort": "low", "max_output_tokens": 5000}}
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "connections.json"
 DEFAULT_ENV = DEFAULT_CONFIG.with_name(".env")
 
@@ -44,7 +48,11 @@ class ModelRegistry:
         if agent not in AGENTS:
             raise ConfigurationError("Unknown agent role.")
         if agent == "Discovery" and (self.force_profile or not self.config["agents"].get("Discovery")):
-            return self._discovery_profile(self.profile_for("Original"))
+            return self._derive(self.profile_for_base("Original"), "discovery", {**DISCOVERY_OVERRIDES, **AGENT_OVERRIDES["Discovery"]})
+        base = self.profile_for_base(agent)
+        return self._derive(base, "_".join(map(str, AGENT_OVERRIDES[agent].values())), AGENT_OVERRIDES[agent]) if agent in AGENT_OVERRIDES else base
+
+    def profile_for_base(self, agent):
         selected = self.force_profile or self.config["agents"].get(agent) or self.config["default_profile"]
         if selected not in self.config["profiles"]:
             raise ConfigurationError("Selected connection profile is not defined.")
@@ -52,11 +60,11 @@ class ModelRegistry:
             raise ConfigurationError("An embedding profile cannot power an agent.")
         return selected
 
-    def _discovery_profile(self, base):
+    def _derive(self, base, suffix, overrides):
         # Rebuilt from the base on every lookup, so a local private configuration needs no extra
-        # entry and later edits to the base profile are not missed.
-        name = base + "_discovery"
-        self.config["profiles"][name] = {**self.config["profiles"][base], **DISCOVERY_OVERRIDES}
+        # entry and later edits to the base profile are not missed. Distinct names keep models apart.
+        name = base + "_" + suffix
+        self.config["profiles"][name] = {**self.config["profiles"][base], **overrides}
         return name
 
     def describe(self):
@@ -91,9 +99,12 @@ class ModelRegistry:
         return os.getenv(variable) or self._local_value(variable)
 
     def _client(self, name):
-        if name in self.clients:
-            return self.clients[name]
         profile = self.config["profiles"].get(name)
+        # Derived profiles with the same connection settings share one client.
+        cache = (name if not profile else tuple(profile.get(k) for k in ("provider", "api", "model", "endpoint", "api_version",
+                 "azure_api", "key_env", "timeout_seconds", "max_retries")))
+        if cache in self.clients:
+            return self.clients[cache]
         if not profile or profile.get("provider") not in {"azure", "openai", "google", "openai_compatible"}:
             raise ConfigurationError("Unsupported connection profile.")
         if profile.get("api") not in {"chat", "responses", "embeddings"} or (profile["provider"] == "google" and profile["api"] == "responses"):
@@ -143,7 +154,7 @@ class ModelRegistry:
                 api_version=profile["api_version"], **options)
         else:
             client = OpenAI(base_url=endpoint, **options)
-        self.clients[name] = client
+        self.clients[cache] = client
         return client
 
     def get(self, agent):
@@ -162,7 +173,9 @@ class ModelRegistry:
                     clear_thinking=profile.get("clear_thinking"), **pacing)
             else:
                 self.models[name] = ResponsesModel(client, model_name,
-                    max_output_tokens=profile.get("max_output_tokens", 3500), **pacing)
+                    max_output_tokens=profile.get("max_output_tokens", 3500),
+                    reasoning_effort=profile.get("reasoning_effort"), **pacing)
+            self.models[name].profile_name = name
             self.models[name].request_timeout = profile.get("timeout_seconds", 45)
         # A shared adapter is stateless: conversation history is held by each agent run.
         return logged_model(self.models[name], agent, name)

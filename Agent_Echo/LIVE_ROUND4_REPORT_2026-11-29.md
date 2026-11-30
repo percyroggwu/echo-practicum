@@ -508,3 +508,35 @@ mechanisms were removed or converted, including G1 (§8) and H3 (§9).
 
 **Tests.** From `Agent_Echo/tests`: `PYTHONPATH=.. ../.venv/Scripts/python.exe -m unittest test_discovery_phase3 test_discovery_phase4 test_discovery_phase6 test_ui_live_story test_visuals_rag test_workflow_scenarios test_cherry_chart_rules test_sentiment_workflow_repairs test_zero_sugar_charts test_agent_contracts test_discovery_t65_runners`. Result: 237 tests, 235 pass. The 2 failures are in `test_agent_contracts` (`ZeroSugarContractTests`) and expect the old reviewer note text; not updated. Two small fixes came first: `getattr` in `repair_round` (`original.py`) and an expectation in `test_discovery_phase4`. Not verified in Live. Details for the auditor:
 [AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md](AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md).
+
+## 13. Live round 10 (on `e1acfc3`) and root-cause fixes (2026-11-30)
+
+Round 10 ran 15 questions from 09:24 to 11:05 local. No team question ("Who on my team helped...") was run.
+
+| Area | Result |
+|---|---|
+| Numbers | Correct in every run; the team average used 35 everywhere (1.543 / 1.857 / 1.571) |
+| Bubble | Complete and correct |
+| 429 wait | Header + 0.5 s on every retry; no run failed on a 429 |
+| Heatmap | 1 of 5 complete, and that one merged teams into 11 + "Other". Lime declined "31 series > 12"; Cherry then cut to 12 partner teams |
+| Jonah bar | 2 of 4 complete. Cherry mixed contributions and hours in one Value column in 3 of 4 runs |
+| Discovery, Jonah subject | Jonah found in 4 of 9 runs; on identical input, 1 of 4 bar runs found him, the other 3 said `workload_only` in ~37 output tokens |
+
+**Root causes** (4 analysis agents, then a challenge round on every proposal):
+- **No reasoning.** All 606 model calls had `reasoning_tokens` 0. Logs up to 2026-11-13 had reasoning (another provider). `ModelRegistry.get` passed `reasoning_effort` only on the Chat path, never to `ResponsesModel`. Every agent decided in one pass.
+- **Heatmap.** Lime compared the raw 31 partner teams with the 12-series limit. Code would have put the 31 on x (limit 36) and accepted 84 cells. G1 had hidden this by forcing a submission; its removal in round 9 exposed it. The limit 12 was a literal in 3 places, and Cherry's prompt said "aggregate if larger" (48 rows) with no heatmap exception.
+- **Coordination.** The round 9 reuse guard covered one of two paths: `same_evidence_same_failure` still returned a stored Lime decline without calling Lime. Code also stopped the run on a specialist decline with drafts left (`3bb392`, after ZeroSugar had accepted the findings), skipped Original's turn on chart-only repairs, routed owners and wrote instructions to Cherry.
+- **Mixed units.** Cherry followed Original's task ("a single bar chart ... Category, Group_Label, Value ... UNION ALL"). Original copied the code-appended `CHART_SHAPES` text and the "one query per chart" correction; Cherry's prompt had both "one query per chart" and "one query per unit".
+- **Discovery.** Besides reasoning: the item cap kept one record per thread and spent slots on empty rows; `hidden_units` and `record_facts` were counted from the capped items (team mode told the model a wrong count); partner messages in the person's threads (the request and the impact reply) never reached the model; `workload_only` was chosen at 0 weeks above range. No ids are hardcoded, but earlier fixes were each checked on Jonah in one run.
+
+**Applied** (type):
+- Reasoning `low` on the Responses path for Discovery (max output 6000), Original and Lime (5000) through `AGENT_OVERRIDES` in `connections.py`; a provider rejection of `reasoning` raises a clear `ConfigurationError`, with no silent fallback. Cherry and ZeroSugar are unchanged (TPM).
+- One `heatmap_fit` helper (orientation and limits) used by both `validate_visuals` and `source_facts`; each two-category source shows "x = Partner_Team (31), series = Month (3), 84 cells, fits". The limit sentences left Lime's prompt; `HEATMAP_SERIES` replaces the literal 12. Cherry: "a heatmap is one row per cell, up to 100 rows; do not drop or merge categories" (B).
+- Removed C paths in `original.py`: the `same_evidence_same_failure` reuse, the `requested_specialist_declined` stop, the `chart_only_repair` skip, owner routing by reason code, the "Re-query ..." instruction, `CHART_SHAPES` / `chart_data_task`, and the per-round delegation narrowing. Code still runs Lime when evidence changed or a chart correction is open. Original gets CHART FACTS: Lime's outcome and reason, the validator message, the owner Lime or the validator named, "same result on identical rows in draft N", "Cherry was not asked in the last round". The declined-call cache now tells Original it is the stored result. Stops: draft limit, budget reserve, missing reviewer explanation, clarification (B).
+- Cherry: one rule, "one execute_sql query per unit ... X_Label, Group_Label, Value of a single unit"; the roster denominator and histogram rules moved from the deleted code text into Cherry's prompt; `ask_cherry` says "name each measure with its unit; Cherry shapes the result rows" (B).
+- Discovery: units and facts are counted from all period records; whole units (up to 4 records, 10 units, recognized and hidden alike) are reserved before other items; empty rows no longer compete; thread units include the partners' in-period messages as context (masked like all evidence, never counted as the person's records); `units_not_shown` per person; a plain hidden definition; `workload_only` needs weeks above range > 0. Team payload +2.6% (53,588 to 54,972 chars) (A+B).
+- ZeroSugar: the repeat note drops "since the last draft" when there was no earlier draft.
+
+**Tests.** Touched modules only: `test_cherry_chart_rules test_workflow_scenarios test_agent_contracts test_discovery_t65_runners test_zero_sugar_charts test_visuals_rag test_request_pacing test_provider_connections` (196 OK) and `test_discovery_units test_discovery_phase3 test_discovery_phase4 test_discovery_judgment_items test_discovery_prefilter test_discovery_phase6` (79 OK).
+
+**What only Live shows.** Whether Azure accepts `reasoning.effort` on this deployment, the TPM and latency cost of reasoning, whether Lime follows the `heatmap` fit entry, whether Original re-asks Cherry from facts alone, and the Discovery find rate over repeats (Luca and Zoe have one unit each; a "not hidden" judgment for them can be legitimate). Suggested check: 5 repeats per subject.

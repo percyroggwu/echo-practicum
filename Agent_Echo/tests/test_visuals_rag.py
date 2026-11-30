@@ -306,7 +306,8 @@ class VisualizationTests(unittest.TestCase):
         facts = json.loads(model.histories[0][0]["content"])["facts"]
         self.assertEqual(facts["sources"], [{"citation_id": "SQL1", "rows": 3, "truncated": False, "columns": {
             "Team": {"type": "text", "distinct": 1}, "Survey_Date": {"type": "text", "distinct": 3},
-            "Mean_Score": {"type": "numeric", "distinct": 2}, "Responses": {"type": "numeric", "distinct": 3}}}])
+            "Mean_Score": {"type": "numeric", "distinct": 2}, "Responses": {"type": "numeric", "distinct": 3}},
+            "heatmap": {"x": "Survey_Date", "x_categories": 3, "series": "Team", "series_count": 1, "cells": 3, "fits": True, "exceeded": []}}])
         self.assertEqual((facts["limits"]["max_rows"], facts["limits"]["heatmap_max_rows"], facts["limits"]["max_series"],
                           facts["limits"]["max_x_categories"]), (48, 100, 6, KINDS))
 
@@ -494,6 +495,17 @@ class VisualizationTests(unittest.TestCase):
         self.check_kind(proposed, sources, "Team 30", "2026-06-01")
         proposed, sources = self.case("bar", rows, "Partner_Team", "Contribution_Count", series="Month")
         self.assertRejected(proposed, sources, "Cherry", "must have 1-48 complete rows")
+
+    def test_source_facts_report_heatmap_orientation_and_fit(self):
+        def facts(teams):
+            rows = [{"Month": m, "Partner_Team": f"T{t}", "N": 1} for m in ("a", "b", "c") for t in range(teams)]
+            return source_facts([{"citation_id": "S", "rows": rows}])
+        fit = facts(31)["sources"][0]["heatmap"]
+        self.assertEqual((fit["x"], fit["x_categories"], fit["series_count"], fit["cells"], fit["fits"]), ("Partner_Team", 31, 3, 93, True))
+        fit = facts(40)["sources"][0]["heatmap"]
+        self.assertFalse(fit["fits"])
+        self.assertTrue(any("40 x categories exceed the heatmap maximum of 36" in e for e in fit["exceeded"]))
+        self.assertNotIn("heatmap_max_series", facts(3)["limits"])
 
     def test_visual_errors_name_field_columns_and_counts(self):
         proposed = plan(); proposed["charts"][0]["denominator"] = "the number of responses"

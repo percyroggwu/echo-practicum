@@ -90,6 +90,11 @@ def send_request(model, adapter, create, options):
             trace('provider_error', adapter=adapter, attempt=attempt + 1, **exception_context(error),
                   body=getattr(error, 'body', None), http_status=getattr(error, 'status_code', None))
             # Provider errors can contain request data. Do not print their raw payload.
+            text = (str(getattr(error, "param", "")) + str(getattr(error, "message", "")) + str(error)).lower()
+            if type(error).__name__ == "BadRequestError" and "reasoning" in text and "reasoning" in options:
+                raise ConfigurationError("Profile '" + str(getattr(model, "profile_name", model.model)) +
+                    "': the provider rejected reasoning.effort='" + str(options["reasoning"].get("effort")) +
+                    "'. Not retried without it.") from None
             if getattr(error, "status_code", None) != 429 or not pacer:
                 raise request_failure(error) from None
             # With a provider header wait header + 0.5 s (Azure's header already reflects the token deficit, so no multiplier); without one keep the 20 s exponential fallback.
@@ -123,10 +128,14 @@ class ModelTurn:
 class ResponsesModel:
     """Supports the GW Azure pattern and OpenAI through the same agent interface."""
 
-    def __init__(self, client, model, max_output_tokens=3500, request_pacer=None, rate_limit_retries=0):
+    def __init__(self, client, model, max_output_tokens=3500, request_pacer=None, rate_limit_retries=0,
+                 reasoning_effort=None):
         self.client, self.model = client, model
         self.request_pacer, self.rate_limit_retries = request_pacer, rate_limit_retries
         self.max_output_tokens = max_output_tokens
+        if reasoning_effort not in {None, "low", "medium", "high"}:
+            raise ConfigurationError("Unsupported Responses reasoning effort.")
+        self.reasoning_effort = reasoning_effort
         self.request_count, self.successful_requests = 0, 0
 
     @classmethod
@@ -140,6 +149,8 @@ class ResponsesModel:
         options = dict(model=self.model, instructions=instructions, input=history, tools=tools,
             tool_choice=("required" if require_tool else "auto") if tools else "none",
             parallel_tool_calls=False, max_output_tokens=self.max_output_tokens, store=False)
+        if self.reasoning_effort:
+            options["reasoning"] = {"effort": self.reasoning_effort}
         response = send_request(self, 'responses', self.client.responses.create, options)
         trace('provider_response', adapter='responses', body=response, request_id=getattr(response, '_request_id', None))
         record_response_usage(response, "responses", self.max_output_tokens)

@@ -270,7 +270,7 @@ def rendered_source_ids(blocks):
 
 
 class ZeroSugarAgent:
-    _draft_change = "no earlier draft recorded"
+    _draft_change = ""  # empty: no earlier draft to compare
     name = "ZeroSugar"
 
     def __init__(self, scope, model, mode="live", budget=None, sql_reader=None, document_lookup=None, database=None, sentiment_reports=None, sentiment_documents=None, authorized_teams=None):
@@ -769,7 +769,8 @@ class ZeroSugarAgent:
 
     def _repeat_note(self, count, note=None):
         # Information for the reviewer and Original; the reviewer still decides whether the item stays open.
-        return " | ".join(filter(None, [note, f"raised {count} times; since the last draft: {self._draft_change}"]))
+        since = f"; since the last draft: {self._draft_change}" if self._draft_change else ""
+        return " | ".join(filter(None, [note, f"raised {count} times{since}"]))
 
     def _named_ids(self, ids, record_ids, errors, path):
         if not isinstance(ids, list) or any(key not in record_ids for key in ids):
@@ -1211,7 +1212,7 @@ class ZeroSugarAgent:
         now = {"evidence": sorted(str(e.get("citation_id")) for e in evidence),
                "charts": sorted(json.dumps(c, sort_keys=True, default=str) for c in charts)}
         last = getattr(self, "_last_draft", None)
-        self._draft_change = "no earlier draft recorded" if last is None else (
+        self._draft_change = "" if last is None else (
             f"evidence {'changed' if last['evidence'] != now['evidence'] else 'unchanged'} "
             f"({len(now['evidence'])} items), charts {'changed' if last['charts'] != now['charts'] else 'unchanged'} "
             f"({len(now['charts'])})")

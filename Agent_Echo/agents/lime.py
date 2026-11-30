@@ -5,7 +5,7 @@ import json
 import math
 import re
 
-from .chart_export import CHART_REQUEST, HEATMAP_ROWS, KINDS, LINE_X, MAX_ROWS, MAX_SERIES, export_charts, time_key
+from .chart_export import CHART_REQUEST, HEATMAP_ROWS, HEATMAP_SERIES, KINDS, LINE_X, MAX_ROWS, MAX_SERIES, export_charts, time_key
 from .runtime import RunBudget, function_tool, reject_calls, decline_tool, parse_decline
 from .execution_log import record, error_summary
 from .capture import checkpoint, checkpoint_progress
@@ -64,9 +64,9 @@ so in the reason and decline with insufficient_evidence; do not guess. A NULL de
 applicable; only a non-null denominator that is negative, non-numeric or 0 where y is present is invalid.
 Limits, checked by code (the facts block in your input holds the real row, column and distinct-value counts: compare them with these numbers, do not estimate):
 A source has at most {MAX_ROWS} rows; a heatmap source has at most {HEATMAP_ROWS} rows because each row is one cell.
-A chart has at most {MAX_SERIES} series; a heatmap has at most 12 series.
+A non-heatmap chart has at most {MAX_SERIES} series.
 Maximum distinct x categories per kind: {', '.join(f'{kind} {limit}' for kind, limit in KINDS.items())}.
-Code puts a heatmap's larger category on x and the smaller one as series.
+The facts block gives, per source, how code will orient a heatmap and whether it fits; judge a heatmap by that entry, not by raw distinct counts.
 Decline with insufficient_evidence only when a limit is really exceeded.
 """
 CHART_RULES_FOR_LIME = INSTRUCTIONS
@@ -259,7 +259,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
                                 "one query per unit is needed (one measure per chart)")
         if xy and plotted < 2:
             problems.append(f"{kind} needs at least 2 points with every plotted column present, found {plotted}")
-        limit = 12 if kind == "heatmap" else MAX_SERIES
+        limit = HEATMAP_SERIES if kind == "heatmap" else MAX_SERIES
         if len(groups) > limit:
             problems.append(f"{len(groups)} series exceed the maximum of {limit}" +
                             ("; to name each point, set series null (code shows the label column)" if xy else ""))
@@ -290,6 +290,16 @@ def validate_visuals(plan, evidence, scope, failed=None):
     return plan
 
 
+def heatmap_fit(rows, a, b):
+    """How code orients a heatmap of columns a and b (the larger category goes on x; live run 2026-11-28 declined 31 teams as series) and which limits it exceeds."""
+    count = lambda column: len({str(row.get(column)) for row in rows})
+    x, series = (b, a) if count(a) < count(b) else (a, b)
+    x_count, series_count = count(x), count(series)
+    exceeded = [f"{n} {what} exceed the heatmap maximum of {limit}" for n, what, limit in
+                ((len(rows), "cells", HEATMAP_ROWS), (series_count, "series", HEATMAP_SERIES), (x_count, "x categories", KINDS["heatmap"])) if n > limit]
+    return {"x": x, "x_categories": x_count, "series": series, "series_count": series_count, "cells": len(rows), "fits": not exceeded, "exceeded": exceeded}
+
+
 def source_facts(evidence, roster_size=None):
     """Code-computed counts per SQL source and the limits the charts are checked against (information for Lime, not a verdict)."""
     sources = []
@@ -309,9 +319,12 @@ def source_facts(evidence, roster_size=None):
                 if roster_size and found and found != [roster_size]:
                     entry["note"] = (f"Denominator {'/'.join(map(str, found))}; roster in scope {roster_size}. "
                                      f"An average per person over the roster divides by {roster_size}.")
+        text = [name for name, info in columns.items() if info["type"] == "text"]
+        if len(text) == 2 and len(text) + 1 <= len(columns):
+            entry["heatmap"] = heatmap_fit(rows, *text)
         sources.append(entry)
     return {"roster_size": roster_size, "sources": sources, "limits": {"max_rows": MAX_ROWS, "heatmap_max_rows": HEATMAP_ROWS, "max_series": MAX_SERIES,
-            "heatmap_max_series": 12, "max_x_categories": KINDS}}
+            "max_x_categories": KINDS}}
 
 
 class LimeAgent:

@@ -359,8 +359,10 @@ class DiscoveryAgentTests(unittest.TestCase):
         _, model, _ = self.run_agent(judgment_for('E07'), resolution=resolve_subject_like(data, 'person', ['E07']))
         payload = json.loads(model.requests[0]['history'][0]['content'])
         self.assertEqual(payload['hidden_units']['E07'], [
-            {'unit_id': 'C07', 'partner': 'M2', 'record_ids': ['C07'], 'why': 'no recognition event'},
-            {'unit_id': 'T07', 'partner': 'M2', 'record_ids': ['T07'], 'why': 'no recognition event'}])
+            {'unit_id': 'C07', 'partner': 'M2', 'record_ids': ['C07'], 'why': 'no recognition event', 'formal': False,
+             'praise': 'none', 'record_count': 1, 'first_date': '2026-05-02', 'last_date': '2026-05-02'},
+            {'unit_id': 'T07', 'partner': 'M2', 'record_ids': ['T07'], 'why': 'no recognition event', 'formal': False,
+             'praise': 'none', 'record_count': 1, 'first_date': '2026-05-01', 'last_date': '2026-05-01'}])
         self.assertIn('not a verdict', payload['record_facts_note'])
         self.assertIn('hidden_items', payload['record_facts'][0])  # the UI counts are unchanged
 
@@ -542,7 +544,7 @@ class RealDataTests(unittest.TestCase):
             self.assertIn('hidden_items', facts[0])
             # Characters/4 estimate against plan section 4: selection about 3-4k, judgment about 12-13k tokens.
             self.assertLess(len(selection), 4 * 5000)
-            self.assertLess(len(payload), 4 * 15000)
+            self.assertLess(len(payload), 4 * 17000)  # +15%: whole units, unit facts and the units_not_shown count
         finally:
             data.close()
 
