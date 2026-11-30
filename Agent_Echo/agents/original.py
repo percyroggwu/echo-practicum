@@ -1429,7 +1429,8 @@ class OriginalAgent(Specialist):
             candidate.visualization = stored["visualization"]
             record("repair_reuse", agent="Lime", reason="same_evidence_same_failure")
             return {**stored["failure"], "repeat": True, "draft": stored["draft"]}
-        lime = LimeAgent(self.scope, self.model_factory("Lime"), self.mode, self.budget)
+        lime = LimeAgent(self.scope, self.model_factory("Lime"), self.mode, self.budget,
+                         len(getattr(self, "discovery_roster", None) or ()) or None)
         try:
             self.active_stage = "chart_planning"
             candidate.visualization = asdict(lime.plan(question, candidate.answer, candidate.evidence,

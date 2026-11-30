@@ -290,7 +290,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
     return plan
 
 
-def source_facts(evidence):
+def source_facts(evidence, roster_size=None):
     """Code-computed counts per SQL source and the limits the charts are checked against (information for Lime, not a verdict)."""
     sources = []
     for item in evidence:
@@ -300,16 +300,25 @@ def source_facts(evidence):
             values = [row[name] for row in rows if row.get(name) is not None]
             numeric = bool(values) and all(type(v) in (int, float) for v in values)
             columns[name] = {"type": "numeric" if numeric else "text", "distinct": len({str(v) for v in values})}
-        sources.append({"citation_id": item.get("citation_id"), "rows": len(rows), "truncated": bool(item.get("truncated")), "columns": columns})
-    return {"sources": sources, "limits": {"max_rows": MAX_ROWS, "heatmap_max_rows": HEATMAP_ROWS, "max_series": MAX_SERIES,
+        entry = {"citation_id": item.get("citation_id"), "rows": len(rows), "truncated": bool(item.get("truncated")), "columns": columns}
+        for name in columns:
+            if "denom" in name.lower():
+                found = sorted({row[name] for row in rows if type(row.get(name)) in (int, float)})
+                entry["denominator_values"] = {name: found}
+                # Cherry's contract divides a team average per person by the whole roster; Lime picks the source, so it must see the gap.
+                if roster_size and found and found != [roster_size]:
+                    entry["note"] = (f"Denominator {'/'.join(map(str, found))}; roster in scope {roster_size}. "
+                                     f"An average per person over the roster divides by {roster_size}.")
+        sources.append(entry)
+    return {"roster_size": roster_size, "sources": sources, "limits": {"max_rows": MAX_ROWS, "heatmap_max_rows": HEATMAP_ROWS, "max_series": MAX_SERIES,
             "heatmap_max_series": 12, "max_x_categories": KINDS}}
 
 
 class LimeAgent:
     name = "Lime"
 
-    def __init__(self, scope, model, mode="live", budget=None):
-        self.scope, self.model, self.mode = scope, model, mode
+    def __init__(self, scope, model, mode="live", budget=None, roster_size=None):
+        self.scope, self.model, self.mode, self.roster_size = scope, model, mode, roster_size
         self.budget = budget or RunBudget()
         self.diagnostics = {"rejected_attempts": []}
         self.tools = [function_tool("submit_visuals", "Choose relevant charts using exact SQL sources and columns; explain no-chart decisions.", {
@@ -332,7 +341,7 @@ class LimeAgent:
         self.diagnostics["rejected_attempts"] = []
         # Do not supply raw passages, retrieval scores or other agents' data to Lime.
         evidence = [item for item in evidence if item.get("producer") == "Cherry" and "sql" in item]
-        payload = json.dumps({"question": question, "answer": answer, "evidence": evidence, "facts": source_facts(evidence),
+        payload = json.dumps({"question": question, "answer": answer, "evidence": evidence, "facts": source_facts(evidence, self.roster_size),
                               "review_feedback": feedback, "scope": self.scope.__dict__}, ensure_ascii=False)
         if len(payload) > 150_000:
             raise ValueError("Visualization evidence is too large; narrow the query.")

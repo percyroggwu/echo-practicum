@@ -431,9 +431,9 @@ disputes, including Jonah, whose Q2 work was all formally requested.
 **Open point.** Discovery's Jonah finding (`CON059438`, Order Fulfillment, praise shared) is formally requested
 work with shared praise, which its own rules say not to report. `check_finding` does not enforce that rule.
 
-## 11. Live round 8 and fixes (2026-11-29, commit `01d31cd`)
+## 11. Live round 8 (on `ca24431`) and fixes (commit `01d31cd`) (2026-11-29)
 
-Round 8 ran 8 questions from 07:59 to 08:12 local, on commit `ca24431`. Two Sonnet agents analysed the runs.
+Round 8 ran 8 questions from 07:59 to 08:12 local, on commit `ca24431` (8 execution logs in that window; the fixes below became commit `01d31cd`). Two Sonnet agents analysed the runs.
 
 - **Jonah.** Discovery said "no findings" in all 4 Jonah runs. The §10 rule counted only formal contributions, and
   Jonah's planted hidden work is informal (threads with Customer Renewals). So `hidden_items` was 0 for everyone, and
@@ -459,9 +459,24 @@ Round 9 ran 10 questions from 19:44 to 20:09 local, on commit `01d31cd`.
 |---|---|
 | Heatmap | 2 of 2 complete: 84 cells, sum 174, 45-50 s. No ZeroSugar mapping item |
 | Bubble | Complete, 31 teams |
-| Numbers | Correct in all 10 runs |
-| Discovery, Jonah runs | Jonah found in 4 of 7; only 1 with all expected actions |
+| Numbers | Correct in 9 of 10 runs. In run `200855_5496e4` (log `20261130_010855_0269cffe86de`) the line chart used team-average denominators 29/30/27 (values 1.862 / 2.167 / 2.037) instead of 35 |
+| Discovery, Jonah runs | 7 runs. Jonah has a finding in 5 (`194826`, `195331`, `195931`, `200350`, `200855`), but `200855` ended Discovery status `partial`; 4 ended with status `findings`. Only 1 had all expected actions |
 | Discovery, team runs | Luca and Zoe in 3 of 3, Cameron in 2 of 3, Jonah in none; the decoy never |
+
+**Run counts.** Questions launched in the UI per round (rounds 5-9): 8, 13, 11, 8, 10. Runs with an execution log, counted by the logs in each round's time window: 8, 12, 11, 8, 10 (round 6 has one UI question without a log). The auditor counted 7 for round 8; I count 8.
+
+**Line chart, run `200855` (M1 of the auditor).** The team average was not solved in every run. SQL1 had 35 (1.543 / 1.857 / 1.571), but Lime chose SQL2, which divides by the active people of each month. The run still ended `complete`. Cause: F6 is a prompt instruction, not a code check, and Lime had no roster size. **Applied 2026-11-30 (B):** Lime's facts block carries `roster_size` and, per source whose Denominator differs from it, a note such as "Denominator 27/29/30; roster in scope 35. An average per person over the roster divides by 35." Nothing is rejected; Lime chooses the source. No Live test yet. For demos, use the line charts of `194826`, `195526` or `200350` (denominator 35), not `200855`.
+
+**Cost, input tokens only** (from the logs; waits are the 429 retries):
+
+| Run | Calls | Input | 429 | 429 wait | Wall |
+|---|---|---|---|---|---|
+| Round 4 heatmap `032433` | 25 | 267,619 | 12 | 106.6 s | 204.8 s |
+| Heatmap `194458` | 13 | 99,720 | 2 | 8.9 s | 45.1 s |
+| Heatmap `195226` | 14 | 109,382 | 3 | 12.9 s | 50.4 s |
+| Bubble `194606` | 16 | 111,129 | 2 | 41.1 s | 93.5 s |
+
+The earlier "~259k" for the round 4 heatmap was wrong; the log says 267,619. The C1 wait is (Retry-After + 0.5) x (retry number): bubble `194606` retry 2 waited 35.0 s on a 17.0 s header; round 5 heatmap `092116` retry 3 waited 46.3 s on a 14.9 s header. Changed 2026-11-30 to a flat Retry-After + 0.5 s on every retry: in the logs, 1 of 66 retries after a header under 2 s got another 429, so no floor was added.
 
 **Design rule set by the owner.** Code checks facts and format (A) or informs the model (B). It never forces,
 blocks, drops or rewrites the model's judgment (C). Retries are deltas. Every mechanism and fix was labelled; C
@@ -491,6 +506,5 @@ mechanisms were removed or converted, including G1 (§8) and H3 (§9).
   - ZeroSugar regex drops and the owner reassignment.
   - CHART_RULE prohibitions, rewritten as facts.
 
-**Tests.** 11 modules, 237 tests: 235 pass. The 2 failures are in `test_agent_contracts` and expect the old reviewer
-note text; not updated. Not verified in Live. Details for the auditor:
+**Tests.** From `Agent_Echo/tests`: `PYTHONPATH=.. ../.venv/Scripts/python.exe -m unittest test_discovery_phase3 test_discovery_phase4 test_discovery_phase6 test_ui_live_story test_visuals_rag test_workflow_scenarios test_cherry_chart_rules test_sentiment_workflow_repairs test_zero_sugar_charts test_agent_contracts test_discovery_t65_runners`. Result: 237 tests, 235 pass. The 2 failures are in `test_agent_contracts` (`ZeroSugarContractTests`) and expect the old reviewer note text; not updated. Two small fixes came first: `getattr` in `repair_round` (`original.py`) and an expectation in `test_discovery_phase4`. Not verified in Live. Details for the auditor:
 [AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md](AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md).

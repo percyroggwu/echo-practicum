@@ -92,9 +92,9 @@ def send_request(model, adapter, create, options):
             # Provider errors can contain request data. Do not print their raw payload.
             if getattr(error, "status_code", None) != 429 or not pacer:
                 raise request_failure(error) from None
-            # With a provider header wait header + 0.5 s, longer on each later attempt; without one keep the 20 s exponential fallback.
+            # With a provider header wait header + 0.5 s (Azure's header already reflects the token deficit, so no multiplier); without one keep the 20 s exponential fallback.
             header = retry_after_seconds(error)
-            delay = (header + 0.5) * (attempt + 1) if header is not None else max(20, pacer.interval) * 2 ** attempt
+            delay = header + 0.5 if header is not None else max(20, pacer.interval) * 2 ** attempt
             # Preserve the cooldown even when this call has no retries left.
             pacer.defer(delay)
             if attempt == model.rate_limit_retries:

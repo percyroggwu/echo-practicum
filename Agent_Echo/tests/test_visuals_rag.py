@@ -18,7 +18,7 @@ from agents import AccessScope, VanillaAgent, LimeAgent, ZeroSugarAgent, Origina
 from agents.connections import ModelRegistry
 from agents.model import ConfigurationError, ModelTurn, ScriptedDemoModel
 from agents.preflight import check_connections
-from agents.lime import validate_visuals, ChartError, ChartPlanError
+from agents.lime import validate_visuals, ChartError, ChartPlanError, source_facts
 from agents.chart_export import KINDS, svg_chart
 from agents.vanilla import sentiment_summary, validate_sentiment_labels, SENTIMENT_LABELS
 from agents.sentiment_rubric import SENTIMENT_RUBRIC_VERSION
@@ -48,6 +48,16 @@ def plan():
 
 
 class VisualizationTests(unittest.TestCase):
+    def test_facts_note_denominator_that_differs_from_roster_and_reject_nothing(self):
+        def source(cid, denominators):
+            return {"citation_id": cid, "rows": [{"Month": f"2026-0{i + 1}", "Avg_Per_Person": 2.0, "Denominator": d} for i, d in enumerate(denominators)]}
+        facts = source_facts([source("SQL1", [35, 35, 35]), source("SQL2", [29, 30, 27])], roster_size=35)
+        self.assertEqual(facts["roster_size"], 35)
+        self.assertNotIn("note", facts["sources"][0])
+        self.assertEqual(facts["sources"][1]["denominator_values"], {"Denominator": [27, 29, 30]})
+        self.assertIn("Denominator 27/29/30; roster in scope 35", facts["sources"][1]["note"])
+        self.assertNotIn("note", source_facts([source("SQL2", [29, 30, 27])])["sources"][0])  # no roster, no claim
+
     def test_export_preserves_exact_rows_missing_values_provenance_and_escaping(self):
         model = SequenceModel([tool_turn("submit_visuals", plan())])
         result = LimeAgent(SCOPE, model, "offline-scripted-demo").plan("Show the trend.", "Trend [SQL1].", evidence())

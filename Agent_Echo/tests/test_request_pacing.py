@@ -292,6 +292,17 @@ class RequestPacingTests(unittest.TestCase):
             self.assertEqual(fields["seconds"], waited)
             self.assertEqual(fields["retry_after_header_seconds"], None if header is None else float(header))
 
+    def test_later_retry_wait_is_not_multiplied(self):
+        starts = []
+        def create(**kwargs):
+            starts.append(self.clock.now)
+            if len(starts) < 3:
+                raise RateError(retry_after="2")
+            return response()
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        ChatModel(client, "offline-model", request_pacer=RequestPacer(1), rate_limit_retries=2).respond("Instructions", [], [])
+        self.assertEqual(starts[2] - starts[1], 2.5)
+
     def test_invalid_pacing_is_rejected_before_credentials_are_read(self):
         for values in ({"request_interval_seconds": -1}, {"request_interval_seconds": float("nan")},
                        {"request_interval_seconds": True},

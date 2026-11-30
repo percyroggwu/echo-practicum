@@ -18,7 +18,9 @@ A esos se suma el commit de este documento, con el cambio de diseño A/B/C (§4)
 ## 1. Resumen
 
 - **Cinco rondas Live después de la auditoría.**
-  - Rondas 5 a 9: 8, 13, 11, 8 y 10 corridas.
+  - Rondas 5 a 9: 8, 13, 11, 8 y 10 preguntas lanzadas en la UI. Con registro de ejecución quedan 8, 12, 11, 8 y 10
+    (conté los logs en la ventana de cada ronda; la ronda 6 tiene una pregunta de la UI sin log). Tu cuenta de la
+    ronda 8 fue 7; yo cuento 8.
   - La ronda 4, de 9 corridas, es la que auditó la auditoría.
   - Cada ronda la analizaron 2 o 3 agentes contra los logs, y cada arreglo es general: no depende de una persona ni de
     una pregunta.
@@ -27,21 +29,28 @@ A esos se suma el commit de este documento, con el cambio de diseño A/B/C (§4)
     parcial, en ~205 s.
   - Burbujas completas con los 31 equipos etiquetados.
   - Histograma con bins iguales, incluidos los vacíos.
-  - Promedio del equipo calculado sobre las 35 personas.
-  - Cifras de Jonah correctas en todas las corridas desde la ronda 7. En la ronda 6, un promedio del equipo usó otros
-    filtros: 5,74 en vez de 4,97.
+  - Promedio del equipo sobre las 35 personas: **no en todas las corridas** (M1 del auditor). En la ronda 9, la
+    corrida `20261129_200855_5496e4` (log `20261130_010855_0269cffe86de`) terminó `complete` con un gráfico de líneas
+    con denominadores 29/30/27 (valores 1,862 / 2,167 / 2,037) en vez de 35. La consulta SQL1 sí tenía 35 (1,543 /
+    1,857 / 1,571), pero Lime eligió SQL2. Causa: F6 es una instrucción del prompt, no una revisión del código, y Lime
+    no recibía el tamaño del roster. **Aplicado (2026-11-30, tipo B):** el bloque de datos de Lime trae `roster_size`
+    y, en cada fuente con columna Denominator distinta del roster, una nota como "Denominator 27/29/30; roster in scope
+    35. An average per person over the roster divides by 35." No se rechaza nada; Lime elige la fuente. Sin prueba
+    Live todavía.
+  - Cifras de Jonah correctas desde la ronda 7, salvo ese gráfico de la corrida 200855. En la ronda 6, un promedio
+    del equipo usó otros filtros: 5,74 en vez de 4,97.
   - Discovery dejó de caerse por 429.
 - **Cambio de criterio en la última ronda.** El dueño del proyecto fijó una regla de diseño (§4): el código revisa
-  hechos o informa al modelo, pero nunca decide por él. Se retiraron o convirtieron 7 mecanismos que la violaban,
-  incluidos 2 aplicados después de la auditoría (G1 y H3).
+  hechos o informa al modelo, pero nunca decide por él. Se retiraron o convirtieron los mecanismos de las 8 filas
+  de la tabla de §4 (9 mecanismos nombrados), incluidos 2 aplicados después de la auditoría (G1 y H3).
 - **Pendiente.** Los cambios de §4 no tienen prueba Live todavía.
 
 ## 2. Recomendaciones de la auditoría: estado
 
 | # | Recomendación | Estado | Dónde |
 |---|---|---|---|
-| C1 | Esperar Retry-After + 0,5 s sin suelo de 5 s | Aplicada, con espera creciente por intento: un tope plano gastaba los reintentos en menos de 10 s | `fd0ff30`, `model.py` |
-| C2 | Un fact por fila, no por celda | Aplicada como vista agrupada por fila. Se conservan todos los ids, porque un tope de 24 podía ocultar la fila citada | `fd0ff30`, `grounding.py` |
+| C1 | Esperar Retry-After + 0,5 s sin suelo de 5 s | Aplicada con otra fórmula: espera = (Retry-After + 0,5) × (intento + 1). Difiere de "cabecera + 0,5" y puede triplicar la espera: burbujas 194606, reintento 2, 35,0 s con cabecera de 17,0 s; heatmap 092116 (ronda 5), reintento 3, 46,3 s con cabecera de 14,9 s. **Corregido (2026-11-30):** espera = Retry-After + 0,5 en cada intento. En los logs, de 66 reintentos con cabecera < 2 s solo 1 volvió a recibir 429, así que no se puso piso | `fd0ff30`, `model.py` |
+| C2 | Un fact por fila, no por celda | Aplicada como vista agrupada por fila. No es "un fact por fila": se conservan todos los `fact_id` (141 `FACT_` en la llamada grande de tu auditoría; 139 en el catálogo del heatmap de la prueba), porque un tope de 24 podía ocultar la fila citada. El ahorro viene de agrupar etiquetas (catálogo del heatmap: 37,6k a 16,6k caracteres) y de C3 | `fd0ff30`, `grounding.py` |
 | C3 | Una sola copia de cada tabla | Aplicada: stub en el historial y evidencia completa en disco | `fd0ff30`, `runtime.py` |
 | C4 | Reintentos delta | **Parcial.** Aplicada solo en Discovery (§4). Cherry y ZeroSugar siguen reenviando el historial | sin commit previo |
 | C5 | Registro por componente | Aplicada: `instructions/history/tools_characters` | `fd0ff30`, `runtime.py` |
@@ -112,13 +121,22 @@ Los reintentos son delta: se pide solo lo que falló y se conserva lo que ya pas
 
 ## 5. Costo (tokens y llamadas)
 
-| Medida | Ronda 4 (auditoría) | Ronda 9 |
-|---|---|---|
-| Heatmap | 25 llamadas, ~259k tokens de entrada, 12 × 429, 205 s | 13-14 llamadas, 103-113k tokens, 2-3 × 429, 45-50 s |
-| Burbujas | ~200 s, parcial | 16 llamadas, 116k tokens, 2 × 429, 93 s, completo |
+Todas las cifras de tokens son **solo entrada** (suma de `input_tokens` de cada llamada en el log). Antes la tabla
+mezclaba entrada con entrada + salida. Espera 429 = suma de los reintentos 429 del log.
 
-El criterio de la auditoría era: input ≤ 150k y 0-2 × 429 en una corrida de 25 llamadas. El heatmap cumple en tokens y
-tiempo; en 429 queda en 2-3.
+| Corrida (log) | Llamadas | Entrada | Salida | 429 | Espera 429 | Tiempo total |
+|---|---|---|---|---|---|---|
+| **Ronda 4** heatmap (`20261129_032433_ab9475a3ad90`) | 25 | 267.619 | 7.170 | 12 | 106,6 s | 204,8 s |
+| **Ronda 4** burbujas (`..._031724` y `..._035039`) | 26 y 24 | 234.535 y 230.436 | 9.943 y 6.556 | 9 y 11 | 71 s y 88 s | 208 s y 199 s, parcial |
+| **Ronda 9** heatmap 194458 (`20261130_004458_9d855f362a61`) | 13 | 99.720 | 3.093 | 2 | 8,9 s | 45,1 s |
+| **Ronda 9** heatmap 195226 (`20261130_005226_ce8e15b5be54`) | 14 | 109.382 | 3.199 | 3 | 12,9 s | 50,4 s |
+| **Ronda 9** burbujas 194606 (`20261130_004606_968e1917a142`) | 16 | 111.129 | 4.724 | 2 | 41,1 s | 93,5 s |
+
+En la burbuja 194606, 41,1 s de 93,5 s fueron espera por 429 (2 reintentos: 6,0 s y 35,0 s). La fórmula de C1 (§2)
+explica el segundo.
+
+El criterio de la auditoría era: entrada ≤ 150k y 0-2 × 429 en una corrida de 25 llamadas. Los dos heatmaps cumplen en
+entrada y tiempo; en 429 quedan en 2-3.
 
 Efecto esperado de §4, **estimado, sin medición Live**:
 - **Menos llamadas:**
@@ -126,17 +144,27 @@ Efecto esperado de §4, **estimado, sin medición Live**:
   - −1 llamada de Discovery en ~7 de 10 corridas, al quitar el reintento forzado.
 - **Más entrada:**
   - +300-600 tokens por fuente en Lime, por los datos calculados;
-  - Discovery recibe la lista de trabajos ocultos. En la prueba con datos reales quedó en ~60k caracteres, el tope
-    de la prueba.
+  - Discovery recibe la lista de trabajos ocultos. El "~60k caracteres" que se citó antes es el tope de una prueba
+    offline (`test_discovery_phase3.py`, `RealDataTests`: `assertLess(len(payload), 4 * 15000)`,
+    con datos de M32), no un tope de producción. El tamaño de la entrada para un equipo de 35 personas con 18 con
+    trabajo oculto se midió (2026-11-30): el código revisa siempre 10 personas (5 seleccionadas y 5 por satisfacción),
+    nunca las 35. Para M14, Q2 2026, la entrada del juicio es de 54.885 caracteres (~13,7k tokens); la lista de
+    trabajos ocultos ocupa 295. Si crece, la palanca es el número de registros por persona, no esa lista.
 - **Reparación de Discovery:** el reintento delta envía solo los hallazgos fallidos y sigue siendo 1 llamada como
   máximo.
 
 ## 6. Verificación y riesgos
 
 **Pruebas offline.**
-- 11 módulos, 237 pruebas: pasan 235.
-- Fallan 2 en `test_agent_contracts`. Esperan la nota del revisor sin el texto nuevo de repeticiones y no se
-  actualizaron.
+- Comando, desde `Agent_Echo/tests`:
+  `PYTHONPATH=.. ../.venv/Scripts/python.exe -m unittest test_discovery_phase3 test_discovery_phase4
+  test_discovery_phase6 test_ui_live_story test_visuals_rag test_workflow_scenarios test_cherry_chart_rules
+  test_sentiment_workflow_repairs test_zero_sugar_charts test_agent_contracts test_discovery_t65_runners`
+- 11 módulos, 237 pruebas: pasan 235, fallan 2.
+- Las 2 fallas están en `test_agent_contracts`, `ZeroSugarContractTests`: esperan el texto anterior de
+  `reviewer_note` y no se actualizaron.
+- Antes de esa corrida se hicieron dos arreglos pequeños: `getattr` en `repair_round` (`original.py`) y la expectativa
+  de `test_discovery_phase4`.
 - Grafo actualizado. Sin llamadas Live.
 
 **Riesgos que solo una prueba Live confirma.**
@@ -149,7 +177,28 @@ Efecto esperado de §4, **estimado, sin medición Live**:
 3. **Gráficos con dos unidades.** Hay que confirmar que Cherry hace dos consultas y que el presupuesto alcanza: una
    corrida de la ronda 9 terminó por reserva de presupuesto.
 
+**Para el demo.** Fallbacks completos: 194458 (heatmap, 45 s) y 194606 (burbujas, 93 s). Para un gráfico de líneas:
+194826, 195526 o 200350 (denominador 35). Evitar 200855.
+
 **Abiertos, sin arreglo.**
 - No hay presupuesto compartido de tokens por minuto entre agentes y corridas. Es la causa de fondo de los 429.
 - Los juicios de Discovery varían entre corridas idénticas.
 - C4 sigue pendiente en Cherry y ZeroSugar.
+
+## 7. Correcciones tras el veredicto del auditor (2026-11-30)
+
+| # | Qué cambió en este documento |
+|---|---|
+| M1 | Se quitó "Promedio del equipo calculado sobre las 35 personas" como afirmación general. Se explica la corrida 200855 (denominadores 29/30/27), su causa y el arreglo B aplicado |
+| M2 | §5 usa solo tokens de entrada, verificados en los logs (heatmap ronda 4: 267.619, no ~259k). Se añadió la espera por 429 de cada corrida |
+| M3 | Fila C1: se describe la fórmula que había, (Retry-After + 0,5) × (intento + 1), con dos ejemplos, y la corrección a Retry-After + 0,5 |
+| Menores | "7 mecanismos" pasa a 8 filas / 9 mecanismos nombrados; comando y 11 módulos de pruebas; conteo de corridas por ronda (UI vs. logs); fila C2; "~60k caracteres" es el tope de una prueba offline; línea "Para el demo" |
+
+**Arreglos de código tras el veredicto** (sin prueba Live):
+- **M1 (B).** `lime.py` `source_facts`: `roster_size` (del roster que Original ya arma para Discovery) y, por fuente,
+  `denominator_values` y la nota de desajuste. `original.py` pasa el tamaño a Lime. Si Discovery está desactivado no
+  hay roster y no aparece la nota.
+- **M3.** `model.py`: espera = Retry-After + 0,5, sin multiplicador. Sin cabecera, y con el plazo de Discovery, sigue
+  como antes.
+- **Tamaño de Discovery** medido, como en §5.
+- Pruebas: `test_visuals_rag`, `test_workflow_scenarios` (78) y `test_request_pacing` (17) pasan.
