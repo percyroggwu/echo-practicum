@@ -34,8 +34,9 @@ class _ProviderFailure(Exception):
 
 SELECTION_FAILURES = (SchemaFailure, _ProviderFailure, _BudgetFailure)
 RETRY_HINTS = {"rejection_contradicts_records": "A person you rejected as already_recognized or no_hidden_work has cross-team "
-               "work with no recorded recognition that was not assigned by a formal work request, or whose partner praise was not "
-               "shared (see record_facts hidden_items); judge those items again. "}
+               "work (record_facts hidden_items counts contributions and help threads with no recognition event that were not "
+               "assigned by a formal work request, or whose partner praise did not reach the manager); these are counts, not proof; "
+               "judge those items again. "}
 
 
 def _strict(properties):
@@ -111,8 +112,9 @@ def judgment_people(pool, team_names):
 WORKLOAD_NOTE = ("workload quarters are [quarter, weekly mean, weeks above the team range]; the team range is the "
                  "team's employee-quarter median plus 1.5 times the interquartile spread, in the analysis window.")
 FACTS_NOTE = ("record_facts are counts computed by code from the records, not judgments. hidden_items counts a "
-              "person's cross-team contributions with no recognition event that were not assigned by a formal work request, "
-              "or whose partner praise did not reach the manager; above 0 the person is not already_recognized or no_hidden_work.")
+              "person's cross_team_items (contributions) and help_threads (informal work units) with no recognition event that were "
+              "not assigned by a formal work request, or whose partner praise did not reach the manager. They are counts, not proof, "
+              "and 0 does not show recognition: already_recognized needs a recognition event or shared praise on the same work the finding is about.")
 
 
 def _arguments(turn, name):
@@ -274,7 +276,7 @@ class DiscoveryAgent:
                 "record_facts": record_facts(pool, self.data.scope.manager_id),
                 "findings": [], "more_findings": {"listed": [], "not_listed": 0},
                 "team_pattern_leads": [{"beneficiary_team": self._team_names({"people": [], "team_pattern_leads": [lead]})[lead["beneficiary_manager_id"]],
-                                        "people": lead["people_count"], "hidden_items": lead["work_count"], "judged": "not_supported"}
+                                        "people": lead["people_count"], "work_items": lead["work_count"], "judged": "not_supported"}
                                        for lead in pool["team_pattern_leads"]],
                 "internal": {"pool": {"size": len(pool["people"]), "entered_by": entered},
                              "rejected": [], "withheld": [], "redactions": 0},

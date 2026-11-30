@@ -203,6 +203,8 @@ item saying a requested measure or series is absent from the delivered charts is
 whose unit names two unit kinds is rejected. Discovery's dispute check and `record_facts.hidden_items` follow the
 judgment rule: unrecognized work counts as hidden only when it was not formally requested, or when its partner praise
 was not shared. Open: `check_finding` does not enforce the formal-request rule. See §10 of the round 4 report.
+Round 8 (same day): `hidden_items` also counts informal cross-team units (threads, blockers, incidents), the
+work planted as hidden; 0 is not proof of recognition. ZeroSugar reads a heatmap's y as the cell value, not an axis.
 
 ### Next Live round (user-run in the UI, before the PR)
 

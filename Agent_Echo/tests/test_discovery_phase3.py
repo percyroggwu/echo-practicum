@@ -413,7 +413,23 @@ class DiscoveryAgentTests(unittest.TestCase):
                  {'beneficiary_manager_id': 'M31', 'work_refs': ref('thread', 'T1'), 'closing_context': none},
                  {'beneficiary_manager_id': 'M14', 'work_refs': ref('contribution', 'C3'), 'closing_context': none}]
         facts = record_facts({'people': [{'employee_id': 'E1', 'name': 'A', 'items': items}]}, 'M14')
-        self.assertEqual((facts[0]['cross_team_items'], facts[0]['hidden_items'], facts[0]['help_threads'], facts[0]['partner_teams']), (2, 1, 1, 3))
+        self.assertEqual((facts[0]['cross_team_items'], facts[0]['hidden_items'], facts[0]['help_threads'], facts[0]['partner_teams']), (2, 2, 1, 3))  # C1 and the informal thread T1 are hidden
+
+    def test_informal_thread_is_a_judged_unit(self):
+        from agents.discovery_checks import record_facts
+        none, done = ({'recognition_state': s} for s in ('no_recognition_event_recorded', 'recorded'))
+        def pool(manager, state, kind='thread'):
+            item = {'work_refs': [{'type': kind, 'id': 'T1'}], 'beneficiary_manager_id': manager, 'closing_context': state}
+            return {'people': [{'employee_id': 'E1', 'name': 'A', 'items': [item, dict(item, source='OP_collab_messages')]}]}
+        rejected = {'findings': [], 'rejected': [{'employee_id': 'E1', 'reason': 'already_recognized'}]}
+        facts = record_facts(pool('M9', none), 'M1')[0]
+        self.assertEqual((facts['cross_team_items'], facts['hidden_items'], facts['help_threads']), (0, 1, 1))
+        self.assertEqual(disputed_rejections(rejected, pool('M9', none), 'M1'), ['E1'])
+        self.assertEqual(disputed_rejections(rejected, pool('M9', none, 'blocker'), 'M1'), ['E1'])
+        self.assertEqual(record_facts(pool('M9', done), 'M1')[0]['hidden_items'], 0)  # recognized
+        self.assertEqual(disputed_rejections(rejected, pool('M9', done), 'M1'), [])
+        self.assertEqual(record_facts(pool('M1', none), 'M1')[0]['help_threads'], 0)  # own team
+        self.assertEqual(disputed_rejections(rejected, pool('M1', none), 'M1'), [])
 
     def test_record_facts_on_no_findings_and_failed_provider(self):
         data = FakeData()

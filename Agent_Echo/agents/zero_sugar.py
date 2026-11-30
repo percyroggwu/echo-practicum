@@ -102,7 +102,7 @@ MISSING_LIMIT = 8
 CHART_RULE = """Charts are chosen by Lime and validated by code. Never report a chart as missing, and never ask to
 merge, split or change charts; one or several charts are both acceptable. If a chart exists but a measure, series or
 comparison the question asked for is absent from every chart and table, report that absence (support phase: kind
-missing_deliverable, owner Cherry). """
+missing_deliverable, owner Cherry). A heatmap is read as x and series = the two category axes and y = the cell's color value; y being the value column and series a category is the correct mapping, never an issue. """
 FEEDBACK_ERRORS = 16
 LAYOUT_REQUEST = re.compile(r"\b(merg\w*|split\w*|combin\w*|separate\w*|layout|axes|axis|legend|color\w*|resiz\w*)\b", re.I)
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
