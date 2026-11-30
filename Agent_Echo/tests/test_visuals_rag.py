@@ -106,6 +106,8 @@ class VisualizationTests(unittest.TestCase):
                 chart(long, "Group_Label", "Metric", kind)
             self.assertEqual(caught.exception.owner, "Cherry")
             self.assertNotIn("117", str(caught.exception))
+            self.assertIn("'Contributions' (count), 'Effort hours' (hours)", str(caught.exception))
+            self.assertIn("one query per unit", str(caught.exception))
         same_unit = [{"Group_Label": g, "Metric": "Contributions", "Value": v} for g, v in (("Jonah", 8), ("Team average", 4.97))]
         chart(same_unit, "Metric", "Group_Label")
         chart(same_unit, "Group_Label", None)
@@ -286,18 +288,62 @@ class VisualizationTests(unittest.TestCase):
         result = LimeAgent(SCOPE, SequenceModel([empty("No chart helps.")])).plan("Explain the themes.", "", evidence())
         self.assertEqual(result.charts, [])
 
-    def test_requested_chart_overrides_first_decline_when_rows_exist(self):
+    def test_first_decline_is_final_and_payload_carries_code_facts(self):
         decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
         model = SequenceModel([decline, tool_turn("submit_visuals", plan())])
         result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
-        self.assertEqual((len(result.charts), len(model.histories), result.task_outcome), (1, 2, None))
-        self.assertIn("Do not decline yet", model.histories[1][-1]["output"])
+        self.assertEqual((result.charts, result.task_outcome["status"], len(model.histories)), ([], "declined", 1))
+        facts = json.loads(model.histories[0][0]["content"])["facts"]
+        self.assertEqual(facts["sources"], [{"citation_id": "SQL1", "rows": 3, "truncated": False, "columns": {
+            "Team": {"type": "text", "distinct": 1}, "Survey_Date": {"type": "text", "distinct": 3},
+            "Mean_Score": {"type": "numeric", "distinct": 2}, "Responses": {"type": "numeric", "distinct": 3}}}])
+        self.assertEqual((facts["limits"]["max_rows"], facts["limits"]["heatmap_max_rows"], facts["limits"]["max_series"],
+                          facts["limits"]["max_x_categories"]), (48, 100, 6, KINDS))
 
-    def test_requested_chart_accepts_second_decline(self):
-        decline = lambda: tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
-        model = SequenceModel([decline(), decline(), decline()])
-        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
-        self.assertEqual((result.charts, result.task_outcome["status"], len(model.histories)), ([], "declined", 2))
+    def two_charts(self, second_unit_rows=False):
+        rows = [{"Who": w, "Metric": m, "Value": 1} for w in ("Jonah", "Team") for m in ("Jonah contributions", "Jonah hours")]
+        source = {**evidence()[0], "citation_id": "SQL2", "rows": rows}
+        good = {**plan()["charts"][0]}
+        bad = {**good, "source_id": "SQL2", "kind": "bar", "x": "Who", "y": "Value", "series": "Metric", "denominator": None, "y_label": "v", "unit": "u"}
+        return [evidence()[0], source], {"charts": [good, bad], "reason": "Two measures."}
+
+    def test_valid_chart_survives_a_failed_sibling_and_failure_is_reported(self):
+        sources, both = self.two_charts()
+        failed = []
+        kept = validate_visuals(both, sources, SCOPE, failed)
+        self.assertEqual((len(kept["charts"]), [i for i, _ in failed], failed[0][1].owner), (1, [1], "Cherry"))
+        with self.assertRaises(ChartError):
+            validate_visuals(both, sources, SCOPE)
+        model = SequenceModel([tool_turn("submit_visuals", both), tool_turn("submit_visuals", {**both, "reason": "again"}), tool_turn("submit_visuals", {**both, "reason": "third"})])
+        result = LimeAgent(SCOPE, model).plan("Plot both measures.", "", sources)
+        self.assertEqual(len(result.charts), 1)
+        entry, = result.diagnostics["failed_charts"]
+        self.assertEqual((entry["index"], entry["owner"]), (1, "Cherry"))
+        self.assertIn("one query per unit", entry["message"])
+        retry = json.loads(model.histories[1][-1]["output"])["error"]
+        self.assertTrue(retry.startswith("charts[0] ok; charts[1] failed: "))
+
+    def test_partial_failure_is_fixed_on_retry_without_failed_charts(self):
+        sources, both = self.two_charts()
+        fixed = {**both, "charts": both["charts"][:1]}
+        model = SequenceModel([tool_turn("submit_visuals", both), tool_turn("submit_visuals", fixed)])
+        result = LimeAgent(SCOPE, model).plan("Plot both measures.", "", sources)
+        self.assertEqual((len(result.charts), "failed_charts" in result.diagnostics), (1, False))
+
+    def test_decline_after_partial_success_returns_the_valid_chart(self):
+        sources, both = self.two_charts()
+        decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "Cannot split."})
+        result = LimeAgent(SCOPE, SequenceModel([tool_turn("submit_visuals", both), decline])).plan("Plot both.", "", sources)
+        self.assertEqual((len(result.charts), result.diagnostics["failed_charts"][0]["index"], result.task_outcome), (1, 1, None))
+
+    def test_all_charts_invalid_keeps_failure(self):
+        sources, both = self.two_charts()
+        both["charts"][0]["y"] = "Nope"
+        model = SequenceModel([tool_turn("submit_visuals", both), tool_turn("submit_visuals", {**both, "reason": "b"}),
+                               tool_turn("submit_visuals", {**both, "reason": "c"})])
+        with self.assertRaises(ChartPlanError) as caught:
+            LimeAgent(SCOPE, model).plan("Plot both measures.", "", sources)
+        self.assertIn("charts[1] failed", str(caught.exception))
 
     def test_out_of_role_decline_is_accepted_immediately(self):
         model = SequenceModel([tool_turn("decline_task", {"reason_code": "out_of_role", "reason": "Pie charts are unsupported."})])

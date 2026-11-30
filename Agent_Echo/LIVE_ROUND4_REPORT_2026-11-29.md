@@ -430,3 +430,67 @@ disputes, including Jonah, whose Q2 work was all formally requested.
 
 **Open point.** Discovery's Jonah finding (`CON059438`, Order Fulfillment, praise shared) is formally requested
 work with shared praise, which its own rules say not to report. `check_finding` does not enforce that rule.
+
+## 11. Live round 8 and fixes (2026-11-29, commit `01d31cd`)
+
+Round 8 ran 8 questions from 07:59 to 08:12 local, on commit `ca24431`. Two Sonnet agents analysed the runs.
+
+- **Jonah.** Discovery said "no findings" in all 4 Jonah runs. The §10 rule counted only formal contributions, and
+  Jonah's planted hidden work is informal (threads with Customer Renewals). So `hidden_items` was 0 for everyone, and
+  the model read 0 as "already recognized".
+- **Team runs.** Luca and Zoe were found; Jonah was not.
+- **Heatmaps.** Both ended partial. ZeroSugar flagged the valid mapping "y = Value, series = Month" on every draft
+  until the draft limit.
+
+**Applied:**
+- `hidden_items` also counts informal cross-team units (threads, blockers, incidents), judged with the same rule.
+- FACTS_NOTE says 0 is not proof of recognition.
+- The team lead count is labelled `work_items`, not `hidden_items`.
+- The UI line adds contributions and help threads.
+- ZeroSugar is told how a heatmap spec reads.
+
+Replay on M14 Q2: Jonah 4, Luca 1, Zoe 1, the decoy E1254 0; 18 of 35 people above 0.
+
+## 12. Live round 9 and the A/B/C design rule (2026-11-29)
+
+Round 9 ran 10 questions from 19:44 to 20:09 local, on commit `01d31cd`.
+
+| Area | Result |
+|---|---|
+| Heatmap | 2 of 2 complete: 84 cells, sum 174, 45-50 s. No ZeroSugar mapping item |
+| Bubble | Complete, 31 teams |
+| Numbers | Correct in all 10 runs |
+| Discovery, Jonah runs | Jonah found in 4 of 7; only 1 with all expected actions |
+| Discovery, team runs | Luca and Zoe in 3 of 3, Cameron in 2 of 3, Jonah in none; the decoy never |
+
+**Design rule set by the owner.** Code checks facts and format (A) or informs the model (B). It never forces,
+blocks, drops or rewrites the model's judgment (C). Retries are deltas. Every mechanism and fix was labelled; C
+mechanisms were removed or converted, including G1 (§8) and H3 (§9).
+
+**Applied** (failure, then fix and type):
+- **Discovery's first judgment rejected Jonah** despite 4 hidden units; it got counts only. Fix: per-person
+  `hidden_units` (id, partner, record ids, why) in the judgment input (B).
+- **The forced dispute retry** led the model to switch to an unchecked reason. Fix: removed; the dispute is recorded
+  only (C removed).
+- **The retry rewrote everything** and lost a valid finding. Withheld findings got no feedback. Fix: a delta repair
+  in the existing retry slot. Only the failed findings are sent, each with its failed check and the relevant records.
+  The model revises or withdraws, and code replaces only those (B).
+- **Lime declined every chart before trying** (80 cells counted, 84 real, limit 100). Fix: G1 removed; Lime gets
+  code-computed rows, columns, distinct counts and limits (C to B).
+- **One invalid chart dropped a valid one.** Fix: per-chart validation; valid charts publish and failed ones reach
+  their owner (A+B).
+- **Counts and hours were mixed in one column.** Fix: "one query per unit" for Cherry; the error lists each series
+  with its unit (B).
+- **The requested hours chart was never built.** Lime's reason was lost and old evidence was reused. Fix: the reason
+  is kept; no reuse while a requested chart is open; the repair note says what was reused (A+B).
+- **The reviewer repeated the same item.** Fix: the item carries its raise count and what changed since the last
+  draft (B).
+- **Other C mechanisms removed or converted:**
+  - H3 block, now a note.
+  - `chart_unfixable` stop, now a note.
+  - ZeroSugar regex drops and the owner reassignment.
+  - CHART_RULE prohibitions, rewritten as facts.
+
+**Tests.** 11 modules, 237 tests: 235 pass. The 2 failures are in `test_agent_contracts` and expect the old reviewer
+note text; not updated. Not verified in Live. Details for the auditor:
+[AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md](AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md).

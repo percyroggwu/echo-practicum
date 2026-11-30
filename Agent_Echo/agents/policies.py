@@ -100,6 +100,13 @@ another team that the home manager probably does not see. Report it with submit_
   (team_pattern only).
 - Put every pool person you do not report in rejected with one reason code."""
 
+DISCOVERY_REPAIR = DISCOVERY_ROLE + """
+TASK: code checked your findings and the ones listed here failed a check. For each, either
+return a revised finding (the whole finding, same fields, in revised with its index) or withdraw
+it (its index in withdrawn) if the records do not support it. Everything else you returned is
+kept as it is and you do not see it again. The facts per finding are the pool records that bear
+on the failed check; use only them and the finding itself. Call submit_repairs."""
+
 # Planning rule for Original's plan() (wired with the plan fields in phase 4, T4.1).
 DISCOVERY_PLANNING_RULE = ("A team the question asks about or compares against goes in subject_names "
     "(subject_kind other_team). A partner team named only as the beneficiary of the manager's team's "

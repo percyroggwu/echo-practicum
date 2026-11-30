@@ -45,6 +45,8 @@ class DiscoveryModel:
         if name == 'submit_selection':
             rows = payload['summary'].splitlines()[1:]
             value = {'selected_employee_ids': [r.split('|')[0] for r in rows][:payload['count']]}
+        elif name == 'submit_repairs':  # keeps its first findings; a failed one stays withheld
+            value = {'revised': [], 'withdrawn': []}
         else:
             value = {'findings': [], 'rejected': []}
             for person in payload['people'] if self.findings else []:
@@ -164,7 +166,8 @@ class OriginalDiscoveryTests(unittest.TestCase):
         # The second run resends the original question; the chosen ID wins without name matching.
         self.assertEqual(chosen.discovery['subject']['employee_ids'], ['E0010'])
         self.assertEqual(chosen.discovery['coverage']['selection'], 'not_needed')
-        self.assertEqual([t for r, t in log if r == 'Discovery'], ['submit_findings'])
+        # The fake's finding fails a code check, so the one delta repair call follows.
+        self.assertEqual([t for r, t in log if r == 'Discovery'], ['submit_findings', 'submit_repairs'])
 
     def test_a_second_question_never_carries_the_first_section(self):
         (first, second), *_ = self.workflow(runs=[(), ()])

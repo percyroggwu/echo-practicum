@@ -1,4 +1,4 @@
-"""Code checks for Discovery's model outputs. A failing finding is withheld, never repaired."""
+"""Code checks for Discovery's model outputs. A failing finding is sent back once with its failed check; if it still fails it is withheld."""
 
 import re
 
@@ -96,7 +96,8 @@ def _contributions(person, home_manager):
                 continue
             c = (contributions if ref.get("type") == "contribution" else informal).setdefault(
                 (ref.get("type"), ref["id"]), {"partner": i["beneficiary_manager_id"], "unrecognized": True,
-                                              "formal": False, "unshared": False})
+                                              "formal": False, "unshared": False, "records": []})
+            c["records"].append(i.get("record_id"))
             c["unrecognized"] &= i.get("closing_context", {}).get("recognition_state") == "no_recognition_event_recorded"
             c["formal"] |= bool(i.get("details", {}).get("Work_Request_ID"))
             c["unshared"] |= i.get("source") == "HR_recognition_feedback" and not i.get("details", {}).get("shared_as_of")
@@ -114,6 +115,18 @@ def disputed_rejections(output, pool, home_manager):
     return [r["employee_id"] for r in output["rejected"]
             if r["reason"] in ("already_recognized", "no_hidden_work") and r["employee_id"] in people
             and any(_hidden(c) for units in _contributions(people[r["employee_id"]], home_manager) for c in units.values())]
+
+
+def hidden_units(pool, home_manager):
+    """Per person, the units code counts as hidden, so the model sees which ones (information, not a verdict)."""
+    units = {}
+    for p in pool["people"]:
+        found = [{"unit_id": key[1], "partner": c["partner"], "record_ids": c["records"],
+                  "why": "partner praise not shared" if c["formal"] else "no recognition event"}
+                 for group in _contributions(p, home_manager) for key, c in group.items() if _hidden(c)]
+        if found:
+            units[p["employee_id"]] = found
+    return units
 
 
 def record_facts(pool, home_manager, limit=5):
@@ -189,6 +202,44 @@ def check_finding(finding, pool, index, home_manager):
     if len(finding["work_summary"]) > TEXT_LIMIT or len(finding["why_it_matters"]) > TEXT_LIMIT:
         return "text_too_long"
     return None
+
+
+CHECK_MEANING = {
+    "person_not_in_pool": "an employee_id is not in the pool",
+    "kind_mismatch": "kind person needs exactly one employee_id; team_pattern several",
+    "unknown_evidence_id": "an evidence_id is not a record_id in the pool",
+    "evidence_not_for_subject": "a cited record does not belong to the subject",
+    "quote_not_in_source": "each quote must be an exact substring (10+ characters) of the text of a cited record, and its source_id must be in evidence_ids",
+    "own_team_help": "beneficiary_manager_id is the home team",
+    "beneficiary_not_in_evidence": "no cited record has this beneficiary_manager_id",
+    "visibility_not_supported": "visibility_state must match the cited partner feedback (shared_as_of false = praise_not_shared, true = shared, none on the work = no_feedback)",
+    "recognition_not_supported": "recognized needs a cited work record with recognition_state recorded",
+    "contradicts_recognition_record": "not_recognized, but a cited work record has recognition_state recorded",
+    "not_recognized_under_unknown_coverage": "not_recognized needs every cited work record with no_recognition_event_recorded and absence_coverage complete",
+    "text_too_long": "work_summary and why_it_matters are at most 400 characters"}
+
+
+def repair_facts(finding, check, pool, index):
+    """What the failed check turns on, from the pool: the cited records, where each quote is found, feedback on the same work."""
+    cited = []
+    for e in finding["evidence_ids"]:
+        item = index.get(e, {}).get("item")
+        cited.append({"record_id": e, "in_pool": False} if item is None else {
+            "record_id": e, "source": item["source"], "beneficiary_manager_id": item.get("beneficiary_manager_id"),
+            "work_refs": item.get("work_refs"), "shared_as_of": item.get("details", {}).get("shared_as_of"),
+            "recognition_state": item.get("closing_context", {}).get("recognition_state"),
+            "absence_coverage": item.get("closing_context", {}).get("absence_coverage"), "text": item.get("text")})
+    quotes = [{"source_id": q["source_id"], "text": q["text"],
+               "found_in_records": [r for r, v in index.items() if q["text"].strip() in v["item"].get("text", "")]}
+              for q in finding["quotes"]]
+    work = {(r["type"], r["id"]) for c in cited for r in c.get("work_refs") or []}
+    people = {p["employee_id"]: p for p in pool["people"]}
+    feedback = [{"record_id": i["record_id"], "beneficiary_manager_id": i.get("beneficiary_manager_id"),
+                 "shared_as_of": i.get("details", {}).get("shared_as_of"), "cited": i["record_id"] in finding["evidence_ids"]}
+                for e in finding["employee_ids"] if e in people for i in people[e]["items"]
+                if i["source"] == "HR_recognition_feedback" and work & {(r["type"], r["id"]) for r in i.get("work_refs") or []}]
+    return {"failed_check": check, "meaning": CHECK_MEANING.get(check), "cited_records": cited, "quotes": quotes,
+            "partner_feedback_on_the_same_work": feedback}
 
 
 def action_allowed(action_type, finding, pool, index):

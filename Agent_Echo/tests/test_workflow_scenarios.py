@@ -164,16 +164,74 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertEqual(asked[0], None)  # the first Cherry task has no failure yet
         self.assertIn("x column has NULL values", asked[-1])  # the repair-round task carries the code's failure message
 
-    def test_submit_answer_is_rejected_until_cherry_is_asked_for_a_cherry_owned_chart_failure(self):
-        result, *_ = self.chart_failure_run("Cherry", forced=False)
-        codes = [c for a in result.diagnostics["rejected_attempts"] for c in a["codes"]]
-        self.assertIn("chart_data_required", codes)
+    def notes_of(self, **kwargs):
+        """The chart text of every repair note Original is given."""
+        notes = []
+        real = OriginalAgent.chart_note
+        with patch.object(OriginalAgent, "chart_note", lambda self, *a: notes.append(real(self, *a)) or notes[-1]):
+            result, plans, _ = self.chart_failure_run(**kwargs)
+        return result, plans, notes
 
-    def test_chart_unfixable_stops_repair_loop(self):
-        result, plans, _ = self.chart_failure_run()
+    def test_cherry_owned_chart_failure_no_longer_blocks_submit_answer_but_reaches_the_note(self):
+        result, _, notes = self.notes_of(owner="Cherry", forced=False)
+        codes = [c for a in result.diagnostics["rejected_attempts"] for c in a["codes"]]
+        self.assertNotIn("chart_data_required", codes)
+        self.assertIn("x column has NULL values", notes[0])
+        self.assertIn("owner Cherry", notes[0])
+
+    def test_repeated_chart_failure_is_information_and_the_draft_limit_bounds_the_run(self):
+        result, plans, notes = self.notes_of()
         self.assertEqual(plans, 1)
-        self.assertLess(result.verification["drafts_checked"], MAX_DRAFTS)
+        self.assertEqual(result.verification["drafts_checked"], MAX_DRAFTS)
         self.assertNotEqual(result.status, "complete")
+        self.assertIn("same evidence and the same failure as draft 1", " ".join(notes))
+
+    def lime_partial(self, failed, reason="Counts charted; hours left out: no monthly source."):
+        """Real scripted Lime plan, then a partial result: valid charts plus failed_charts and Lime's reason."""
+        real = LimeAgent.plan
+        def plan(lime, *a, **k):
+            result = real(lime, *a, **k)
+            result.reason = reason
+            result.diagnostics = {**(result.diagnostics or {}), "failed_charts": failed}
+            return result
+        return patch.object(LimeAgent, "plan", plan)
+
+    def test_valid_charts_are_published_and_failed_charts_go_to_cherry(self):
+        failed = [{"index": 1, "message": "series mixes two units", "owner": "Cherry"}]
+        with self.lime_partial(failed):
+            result, _ = self.run_workflow(question="Show a line chart of " + QUESTION)
+        self.assertTrue(result.visualization["charts"])
+        self.assertNotEqual(result.status, "complete")  # the missing chart is still an open item
+        chart = [c for c in result.verification["reviews"][0]["corrections"] if c["correction_id"].endswith("_chart")]
+        self.assertEqual(chart[0]["owner"], "Cherry")
+        self.assertIn("series mixes two units", chart[0]["requested_change"])
+
+    def test_lime_reason_is_kept_on_partial_success_and_reaches_the_note(self):
+        failed = [{"index": 1, "message": "hours rows mix a quarter total", "owner": "Lime"}]
+        notes = []
+        real = OriginalAgent.chart_note
+        with self.lime_partial(failed), patch.object(OriginalAgent, "chart_note",
+                                                     lambda self, *a: notes.append(real(self, *a)) or notes[-1]):
+            result, _ = self.run_workflow(question="Show a line chart of " + QUESTION)
+        self.assertEqual(result.visualization["reason"], "Counts charted; hours left out: no monthly source.")
+        self.assertIn("hours left out: no monthly source", " ".join(notes))
+
+    def test_open_chart_correction_blocks_reuse_of_the_prior_chart(self):
+        agent = OriginalAgent(DATABASE, SCOPE, lambda name: None, "offline-scripted-demo")
+        try:
+            agent.numeric_fingerprint = lambda candidate: "same"
+            plan, prior = {"include_chart": True}, {"charts": [{"id": "old"}]}
+            agent.open_corrections = [{"issue": "The hours chart is missing."}]
+            agent.chart_outcomes = {"same": {"failure": {"message": "x"}, "visualization": {"charts": []}, "draft": 1}}
+            candidate = type("C", (), {"visualization": {}, "evidence": [], "diagnostics": {}})()
+            failure = agent.plan_chart(plan, candidate, "Show a chart", [], prior, "same", set())
+            self.assertTrue(failure["repeat"])  # reuse was skipped: the plan went on to the stored-outcome check
+            agent.open_corrections = [{"issue": "Fix the wording."}]
+            agent.plan_chart(plan, candidate, "Show a chart", [], prior, "same", set())
+            self.assertIs(candidate.visualization, prior)
+            self.assertIn("reused", agent.chart_note(None, []))
+        finally:
+            agent.close()
 
     def test_reviewer_correction_with_the_chart_id_is_superseded_not_duplicated(self):
         import agents.original as original_module

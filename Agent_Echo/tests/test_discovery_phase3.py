@@ -354,22 +354,74 @@ class DiscoveryAgentTests(unittest.TestCase):
         self.assertEqual([r['tool'] for r in model.requests], ['submit_findings'])
         self.assertEqual(result['coverage']['selection'], 'not_needed')
 
-    def test_contradicted_already_recognized_spends_the_retry(self):
-        # Live run 2026-11-18 19:40 UTC: Jonah was rejected as already_recognized with 7 of 8 cross-team items unrecognized.
-        rejected = {'findings': [], 'rejected': [{'employee_id': 'E07', 'reason': 'already_recognized'}]}
+    def test_hidden_units_reach_the_judgment_payload(self):
         data = FakeData()
-        result, model, _ = self.run_agent(rejected, judgment_for('E07'), resolution=resolve_subject_like(data, 'person', ['E07']))
-        self.assertEqual([r['tool'] for r in model.requests], ['submit_findings', 'submit_findings'])
-        self.assertIn('rejection_contradicts_records', model.requests[1]['history'][-1]['content'])
-        self.assertEqual((result['status'], result['usage']['schema_retries']), ('findings', 1))
-        self.assertNotIn('disputed_rejections', result['internal'])
+        _, model, _ = self.run_agent(judgment_for('E07'), resolution=resolve_subject_like(data, 'person', ['E07']))
+        payload = json.loads(model.requests[0]['history'][0]['content'])
+        self.assertEqual(payload['hidden_units']['E07'], [
+            {'unit_id': 'C07', 'partner': 'M2', 'record_ids': ['C07'], 'why': 'no recognition event'},
+            {'unit_id': 'T07', 'partner': 'M2', 'record_ids': ['T07'], 'why': 'no recognition event'}])
+        self.assertIn('not a verdict', payload['record_facts_note'])
+        self.assertIn('hidden_items', payload['record_facts'][0])  # the UI counts are unchanged
 
-    def test_a_repeated_contradicted_rejection_stands_and_is_recorded(self):
-        rejected = {'findings': [], 'rejected': [{'employee_id': 'E07', 'reason': 'already_recognized'}]}
-        data = FakeData()
-        result, _, _ = self.run_agent(rejected, rejected, resolution=resolve_subject_like(data, 'person', ['E07']))
-        self.assertEqual(result['status'], 'no_findings')
-        self.assertEqual(result['internal']['disputed_rejections'], ['E07'])
+    def test_contradicted_rejection_is_recorded_without_a_retry(self):
+        # Live run 2026-11-18: already_recognized for a person with hidden work. The model's call stands now; code only records it.
+        for reason in ('already_recognized', 'no_hidden_work'):
+            rejected = {'findings': [], 'rejected': [{'employee_id': 'E07', 'reason': reason}]}
+            data = FakeData()
+            result, model, _ = self.run_agent(rejected, resolution=resolve_subject_like(data, 'person', ['E07']))
+            self.assertEqual(len(model.requests), 1)
+            self.assertEqual((result['status'], result['usage']['schema_retries']), ('no_findings', 0))
+            self.assertEqual(result['internal']['disputed_rejections'], ['E07'])
+
+    def run_repair(self, first_bad, repair):
+        good = judgment_for('E07')(None)['findings'][0]
+        bad = dict(judgment_for('E08')(None)['findings'][0], **first_bad)
+        first = {'findings': [good, bad], 'rejected': [{'employee_id': 'E00', 'reason': 'workload_only'}]}
+        return good, bad, first, self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, first, repair)
+
+    def test_failed_finding_is_repaired_alone_and_others_are_kept(self):
+        fixed = dict(judgment_for('E08')(None)['findings'][0], work_summary='Closed the export issue, revised.')
+        good, bad, first, (result, model, budget) = self.run_repair(
+            {'quotes': [{'source_id': 'T08', 'text': 'text that is not in the record'}]}, {'revised': [{'index': 1, 'finding': fixed}], 'withdrawn': []})
+        self.assertEqual([r['tool'] for r in model.requests], ['submit_selection', 'submit_findings', 'submit_repairs'])
+        sent = json.loads(model.requests[2]['history'][0]['content'])
+        self.assertEqual([f['index'] for f in sent['failed_findings']], [1])
+        failed = sent['failed_findings'][0]
+        self.assertEqual((failed['failed_check'], failed['finding']), ('quote_not_in_source', bad))
+        self.assertEqual(failed['cited_records'][0]['record_id'], 'T08')
+        self.assertNotIn('E07', model.requests[2]['history'][0]['content'])
+        self.assertEqual((result['status'], result['usage']['calls'], result['usage']['schema_retries'], result['usage']['repair_calls']),
+                         ('findings', 3, 0, 1))
+        summaries = {f['employee_ids'][0]: f['work_summary'] for f in result['findings']}
+        self.assertEqual(summaries, {'E07': 'Closed the export issue for [Partner manager].', 'E08': 'Closed the export issue, revised.'})
+        self.assertEqual(result['internal']['rejected'], [{'employee_id': 'E00', 'reason': 'workload_only'}])
+        self.assertEqual(budget.remaining()['model_calls'], 10)
+
+    def test_repaired_finding_that_still_fails_is_withheld(self):
+        still = dict(judgment_for('E08')(None)['findings'][0], quotes=[{'source_id': 'T08', 'text': 'still not in the record'}])
+        _, _, _, (result, model, _) = self.run_repair(
+            {'quotes': [{'source_id': 'T08', 'text': 'text that is not in the record'}]}, {'revised': [{'index': 1, 'finding': still}], 'withdrawn': []})
+        self.assertEqual(len(model.requests), 3)
+        self.assertEqual(result['internal']['withheld'], [{'finding_id': 'DISC-W2', 'check': 'quote_not_in_source'},
+                                                           {'finding_id': 'DISC-1', 'check': 'action_trigger_mismatch', 'action_type': 'A6'}])
+        self.assertEqual((result['status'], [f['employee_ids'] for f in result['findings']]), ('partial', [['E07']]))
+
+    def test_withdrawn_finding_is_dropped_and_logged(self):
+        _, _, _, (result, _, _) = self.run_repair(
+            {'quotes': [{'source_id': 'T08', 'text': 'text that is not in the record'}]}, {'revised': [], 'withdrawn': [1]})
+        self.assertEqual(result['internal']['withdrawn'], [{'finding_id': 'DISC-W2', 'check': 'quote_not_in_source'}])
+        self.assertEqual([f['employee_ids'] for f in result['findings']], [['E07']])
+        self.assertNotIn('DISC-W2', [w['finding_id'] for w in result['internal']['withheld']])
+
+    def test_repair_uses_the_shared_retry_slot_once(self):
+        # A schema retry already spent: the failing finding is withheld and no repair call is made.
+        bad = dict(judgment_for('E08')(None)['findings'][0], quotes=[{'source_id': 'T08', 'text': 'text that is not in the record'}])
+        first = {'findings': [judgment_for('E07')(None)['findings'][0], bad], 'rejected': []}
+        result, model, _ = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, {'findings': 'bad'}, first)
+        self.assertEqual(len(model.requests), 3)
+        self.assertEqual(result['usage']['schema_retries'], 1)
+        self.assertEqual([w['check'] for w in result['internal']['withheld'] if w['finding_id'] == 'DISC-W2'], ['quote_not_in_source'])
 
     def test_rejection_check_accepts_recorded_recognition_and_own_team_items(self):
         def pool(*states):
@@ -395,13 +447,6 @@ class DiscoveryAgentTests(unittest.TestCase):
         self.assertEqual(disputed_rejections(other, formal(False), 'M1'), ['E1'])
         unrelated = {'findings': [], 'rejected': [{'employee_id': 'E1', 'reason': 'workload_only'}]}
         self.assertEqual(disputed_rejections(unrelated, pool(('M9', 'no_recognition_event_recorded')), 'M1'), [])
-
-    def test_contradicted_no_hidden_work_spends_the_retry(self):
-        rejected = {'findings': [], 'rejected': [{'employee_id': 'E07', 'reason': 'no_hidden_work'}]}
-        data = FakeData()
-        result, model, _ = self.run_agent(rejected, judgment_for('E07'), resolution=resolve_subject_like(data, 'person', ['E07']))
-        self.assertEqual([r['tool'] for r in model.requests], ['submit_findings', 'submit_findings'])
-        self.assertEqual(result['status'], 'findings')
 
     def test_record_facts_count_distinct_contributions(self):
         from agents.discovery_checks import record_facts
@@ -458,7 +503,7 @@ class DiscoveryAgentTests(unittest.TestCase):
 
     def test_all_withheld_and_no_findings(self):
         bad = lambda h: {'findings': [dict(judgment_for('E07')(h)['findings'][0], evidence_ids=['FAKE'], quotes=[])], 'rejected': []}
-        result, _, _ = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, bad)
+        result, _, _ = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, bad, {'revised': [], 'withdrawn': []})
         self.assertEqual((result['status'], result['section']['finding_ids']), ('all_withheld', []))
         result, _, _ = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, {'findings': [], 'rejected': []})
         self.assertEqual(result['status'], 'no_findings')

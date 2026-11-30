@@ -206,6 +206,14 @@ was not shared. Open: `check_finding` does not enforce the formal-request rule. 
 Round 8 (same day): `hidden_items` also counts informal cross-team units (threads, blockers, incidents), the
 work planted as hidden; 0 is not proof of recognition. ZeroSugar reads a heatmap's y as the cell value, not an axis.
 
+**Design rule (round 9).** Code checks facts and format or gives the model information; it never forces, blocks,
+drops or rewrites a model's judgment, and retries are deltas. Applied: Discovery gets per-person `hidden_units` and a
+delta repair of only the findings that failed a check (the forced dispute retry is gone); Lime gets code-computed
+source facts and limits instead of the G1 override, and validates each chart separately; Original publishes valid
+charts, keeps Lime's reason and gets notes instead of the H3 block and `chart_unfixable` stop; ZeroSugar keeps every
+reviewer item with its owner, states chart facts without prohibitions, and marks repeats. See §12 of the round 4
+report and `AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md`.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

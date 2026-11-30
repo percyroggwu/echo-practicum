@@ -1,19 +1,19 @@
 """Discovery: a small class of its own (not a Specialist). At most 3 logical model calls.
 
 Team question: selection call -> prefilter -> judgment call -> code checks -> section.
-One schema retry is shared by both calls. Every logical call is refunded to the run budget.
+One retry slot is shared by the calls: a schema retry or the repair of findings that failed a check. Every logical call is refunded to the run budget.
 """
 
 import json
 import time
 
 from .discovery_checks import (SchemaFailure, check_selection, check_judgment_schema, check_finding, disputed_rejections,
-                               record_facts, action_allowed, pool_index, redact, rank_key, ACTION_TYPES, REJECTION_REASONS,
+                               record_facts, hidden_units, repair_facts, action_allowed, pool_index, redact, rank_key, ACTION_TYPES, REJECTION_REASONS,
                                VISIBILITY, RECOGNITION)
 from .discovery_section import draft, render, provenance
 from .discovery_tools import team_summary, prefilter
 from .execution_log import record
-from .policies import with_policies, DISCOVERY_SELECTION, DISCOVERY_JUDGMENT
+from .policies import with_policies, DISCOVERY_SELECTION, DISCOVERY_JUDGMENT, DISCOVERY_REPAIR
 from .request_pacing import DiscoveryTimeout
 from .runtime import function_tool, call_ledger
 from .validation import OutputTokenLimit
@@ -33,10 +33,6 @@ class _ProviderFailure(Exception):
 
 
 SELECTION_FAILURES = (SchemaFailure, _ProviderFailure, _BudgetFailure)
-RETRY_HINTS = {"rejection_contradicts_records": "A person you rejected as already_recognized or no_hidden_work has cross-team "
-               "work (record_facts hidden_items counts contributions and help threads with no recognition event that were not "
-               "assigned by a formal work request, or whose partner praise did not reach the manager); these are counts, not proof; "
-               "judge those items again. "}
 
 
 def _strict(properties):
@@ -48,9 +44,9 @@ def selection_tool(count):
         "selected_employee_ids": {"type": "array", "items": {"type": "string"}, "minItems": count, "maxItems": count}})
 
 
-def judgment_tool():
+def _finding_schema():
     text = {"type": "string", "minLength": 1, "maxLength": 400}
-    finding = _strict({
+    return _strict({
         "kind": {"type": "string", "enum": ["person", "team_pattern"]},
         "employee_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 10},
         "beneficiary_manager_id": {"type": "string"},
@@ -60,10 +56,20 @@ def judgment_tool():
         "evidence_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 12},
         "quotes": {"type": "array", "maxItems": 4, "items": _strict({"source_id": {"type": "string"}, "text": {"type": "string"}})},
         "action_types": {"type": "array", "items": {"type": "string", "enum": list(ACTION_TYPES)}, "maxItems": 6}})
+
+
+def judgment_tool():
+    finding = _finding_schema()
     rejected = _strict({"employee_id": {"type": "string"}, "reason": {"type": "string", "enum": list(REJECTION_REASONS)}})
     return function_tool("submit_findings", "Return checked-later findings and rejected people.", {
         "findings": {"type": "array", "items": finding, "maxItems": 15},
         "rejected": {"type": "array", "items": rejected}})
+
+
+def repair_tool():
+    return function_tool("submit_repairs", "Return a revised finding or a withdrawal for each listed index.", {
+        "revised": {"type": "array", "items": _strict({"index": {"type": "integer"}, "finding": _finding_schema()})},
+        "withdrawn": {"type": "array", "items": {"type": "integer"}}})
 
 
 # Rare "hidden work" facts first, volume columns last: nearly everyone helps many teams, so volume is background.
@@ -111,10 +117,10 @@ def judgment_people(pool, team_names):
 
 WORKLOAD_NOTE = ("workload quarters are [quarter, weekly mean, weeks above the team range]; the team range is the "
                  "team's employee-quarter median plus 1.5 times the interquartile spread, in the analysis window.")
-FACTS_NOTE = ("record_facts are counts computed by code from the records, not judgments. hidden_items counts a "
-              "person's cross_team_items (contributions) and help_threads (informal work units) with no recognition event that were "
-              "not assigned by a formal work request, or whose partner praise did not reach the manager. They are counts, not proof, "
-              "and 0 does not show recognition: already_recognized needs a recognition event or shared praise on the same work the finding is about.")
+FACTS_NOTE = ("record_facts are counts and hidden_units are lists, both code's reading of the records, not a verdict; you decide. "
+              "A hidden unit is one piece of cross-team work (a contribution, thread, blocker or incident) with no recognition event "
+              "that was not assigned by a formal work request, or whose partner praise did not reach the manager. "
+              "An empty list does not show recognition: already_recognized needs a recognition event or shared praise on the same work the finding is about.")
 
 
 def _arguments(turn, name):
@@ -178,20 +184,17 @@ class DiscoveryAgent:
                 self.retry_used = True
                 record("discovery_schema_retry", agent=self.name, call=kind, check=failure.code)
                 history = history[:1] + [{"role": "user", "content":
-                    f"Your previous output failed validation ({failure.code}). {RETRY_HINTS.get(failure.code, '')}"
+                    f"Your previous output failed validation ({failure.code}). "
                     f"Call {tool['name']} again with a valid output."}]
 
     def _judgment(self, output, pool):
-        """Schema check, then the rejection check: the one retry is spent on a contradicted already_recognized."""
+        """Schema check; a rejection that disagrees with code's reading is recorded, never retried (the model's call stands)."""
         output = check_judgment_schema(output)
-        disputed = disputed_rejections(output, pool, self.data.scope.manager_id)
-        if disputed and not self.retry_used:
-            raise SchemaFailure("rejection_contradicts_records")
-        self.disputed = disputed  # kept after the retry: the model's call stands, the disagreement is recorded
+        self.disputed = disputed_rejections(output, pool, self.data.scope.manager_id)
         return output
 
     def start(self):
-        self.calls, self.retry_used, self.kinds, self.disputed = 0, False, [], []
+        self.calls, self.retry_used, self.repaired, self.kinds, self.disputed = 0, False, False, [], []
         self.usage = {"input_tokens": 0, "output_tokens": 0}
 
     def select(self, question, summary):
@@ -232,6 +235,7 @@ class DiscoveryAgent:
                    "period": pool["period"], "focus_hint": pool["focus_hint"], "beneficiary_teams": teams,
                    "workload_note": WORKLOAD_NOTE, "record_facts_note": FACTS_NOTE,
                    "record_facts": record_facts(pool, self.data.scope.manager_id, len(pool["people"])),
+                   "hidden_units": hidden_units(pool, self.data.scope.manager_id),
                    "people": judgment_people(pool, teams),
                    "team_pattern_leads": pool["team_pattern_leads"]}
         try:
@@ -282,6 +286,29 @@ class DiscoveryAgent:
                              "rejected": [], "withheld": [], "redactions": 0},
                 "usage": {}}
 
+    def _repair(self, findings, checks, pool, index):
+        """One call with only the failed findings; {index: revised finding, or None when withdrawn}. It uses the schema retry's slot."""
+        failed = [n for n, check in enumerate(checks) if check]
+        if not failed or self.retry_used:
+            return {}
+        self.retry_used = self.repaired = True
+        record("discovery_repair", agent=self.name, findings=len(failed), checks=[checks[n] for n in failed])
+        payload = {"failed_findings": [{"index": n, "finding": findings[n], **repair_facts(findings[n], checks[n], pool, index)}
+                                       for n in failed], "note": "Everything else you returned is kept."}
+
+        def parse(output):
+            if not isinstance(output, dict) or set(output) != {"revised", "withdrawn"} or not isinstance(output["withdrawn"], list) \
+                    or not isinstance(output["revised"], list) or any(not isinstance(r, dict) or set(r) != {"index", "finding"} for r in output["revised"]):
+                raise SchemaFailure("repair_keys")
+            check_judgment_schema({"findings": [r["finding"] for r in output["revised"]], "rejected": []})
+            return output
+        try:
+            output = self._ask("repair", DISCOVERY_REPAIR, payload, repair_tool(), parse)
+        except (_BudgetFailure, _ProviderFailure, SchemaFailure):
+            return {}  # the failed findings stay withheld with their check
+        changes = {r["index"]: r["finding"] for r in output["revised"] if r["index"] in failed}
+        return {**changes, **{n: None for n in output["withdrawn"] if n in failed and n not in changes}}
+
     def _checked(self, result, pool, output, selection):
         index = pool_index(pool)
         home = self.data.scope.manager_id
@@ -290,8 +317,18 @@ class DiscoveryAgent:
         dates = {r["record_id"]: r.get("event_date") for r in self.data.evidence().get("OP_contributions", [])}
         teams = self._team_names(pool)
         passed = []
-        for number, finding in enumerate(output["findings"], 1):
-            check = check_finding(finding, pool, index, home)
+        findings = list(output["findings"])
+        checks = [check_finding(f, pool, index, home) for f in findings]
+        withdrawn = 0
+        for n, new in self._repair(findings, checks, pool, index).items():
+            if new is None:
+                result["internal"].setdefault("withdrawn", []).append({"finding_id": f"DISC-W{n + 1}", "check": checks[n]})
+                findings[n], checks[n], withdrawn = None, None, withdrawn + 1
+            else:
+                findings[n], checks[n] = new, check_finding(new, pool, index, home)
+        for number, (finding, check) in enumerate(zip(findings, checks), 1):
+            if finding is None:
+                continue
             if check:
                 result["internal"]["withheld"].append({"finding_id": f"DISC-W{number}", "check": check})
                 continue
@@ -351,7 +388,7 @@ class DiscoveryAgent:
         for lead in result["team_pattern_leads"]:
             lead["judged"] = "supported" if lead["beneficiary_team"] in supported else "not_supported"
         withheld = [w for w in result["internal"]["withheld"] if "action_type" not in w]
-        if not output["findings"]:
+        if len(findings) == withdrawn:
             status = "no_findings"
         elif not passed:
             status = "all_withheld"
@@ -365,7 +402,8 @@ class DiscoveryAgent:
         result["status"] = status
         result["internal"]["failure_reason"] = reason
         result["usage"] = {"calls": self.calls, "selection_calls": self.kinds.count("selection"),
-                           "schema_retries": int(self.retry_used), **self.usage}
+                           "schema_retries": int(self.retry_used and not self.repaired),
+                           "repair_calls": int(self.repaired), **self.usage}
         names = {p["Employee_ID"]: p["Employee_Name"] for p in self.data.roster()}
         result["section"] = provenance(result, render(result, names, reason))
         record("agent_finished", agent=self.name, status=status, calls=self.calls,

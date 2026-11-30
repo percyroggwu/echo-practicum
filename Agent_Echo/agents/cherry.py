@@ -18,8 +18,9 @@ chart, graph, plot or trend. Lime can only chart the rows of ONE result exactly 
 - Totals, subtotals and other-grain rows go in a separate query. x and the group label are never NULL.
 - Time x is a first-of-month date YYYY-MM-01 (date(col,'start of month')) or a quarter YYYY-Qn.
   Use one grain per result. Category x is a text label.
-- Put measures that share a unit in one result. An average or rate comes with its numeric
-  denominator column (e.g. people, responses).
+- Put measures that share a unit in one result. Different units (counts and hours) need one
+  query and one result each, never one Value column; an average or rate comes with its numeric
+  denominator column (e.g. people, responses) in its own result.
 - At most {MAX_ROWS} rows and {MAX_SERIES} series, and at most {KINDS['line']} points per line or
   {KINDS['bar']} bars. Aggregate if larger.
 - Distribution/histogram: bin the raw values with execute_sql using CASE over the per-record
