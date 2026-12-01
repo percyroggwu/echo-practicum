@@ -5,7 +5,7 @@ import json
 import math
 import re
 
-from .chart_export import CHART_REQUEST, HEATMAP_ROWS, HEATMAP_SERIES, KINDS, LINE_X, MAX_ROWS, MAX_SERIES, export_charts, time_key
+from .chart_export import CHART_REQUEST, HEATMAP_ROWS, HEATMAP_SERIES, KINDS, LINE_X, MAX_ROWS, MAX_SERIES, ChartError, apply_prep, export_charts, source_rows, time_key
 from .runtime import RunBudget, function_tool, reject_calls, decline_tool, parse_decline
 from .execution_log import record, error_summary
 from .capture import checkpoint, checkpoint_progress
@@ -26,6 +26,7 @@ external images. A deterministic exporter will draw the referenced rows after re
 Choose the chart kind from the Chart rules below. Split metrics with DIFFERENT units into
 separate charts; series that share one unit and value column go in one chart. Preserve the exact
 team/period, denominators and units. Use series only for a real column, such as Team.
+Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a roster, count or average built from it covers the team, never the whole company.
 Do not turn retrieved comments or cosine similarity into sentiment percentages or business
 indicators. Never chart a truncated result, identify anonymous respondents, rank employee
 value, or imply causal impact without supporting evidence. Missing values remain missing.
@@ -59,9 +60,14 @@ chart with series. Do not repeat a chart or submit it with swapped axes. Never r
 chart was requested: use decline_task with reason_code out_of_role for an unsupported chart type, or
 insufficient_evidence when the rows cannot be charted (name the missing columns or rows). A histogram is
 never declined as unsupported; if the bins are missing, use insufficient_evidence and say that Cherry
-must bin the values. If the source mixes row types (e.g. monthly rows plus NULL-month total rows), say
-so in the reason and decline with insufficient_evidence; do not guess. A NULL denominator means not
+must bin the values. A NULL denominator means not
 applicable; only a non-null denominator that is negative, non-numeric or 0 where y is present is invalid.
+Before declining, fix the rows with prep (code applies it before validation; row caps apply after it). Each op is {{"op":..}}, at most 4, in order:
+where {{"op":"where","column":"X_Label","not_in":["2026-Q2"]}} drops total rows; {{"op":"where","column":"X_Label","in":["Hours"]}} keeps one unit per chart (submit one chart per unit)
+pivot {{"op":"pivot","label":"Group_Label","value":"Value"}} long to wide (e.g. bubble x=Hours, y=Contributions, size=People)
+unpivot {{"op":"unpivot","columns":["A","B"],"label":"Label","value":"Value"}} wide to long
+select / sort {{"op":"sort","column":"Value","desc":true,"limit":10}}
+Facts list each text column's distinct values and unit kind; copy values exactly. Labels of the same unit kind (e.g. a person's count and a team's count per person) may share one axis. Decline only when no prep yields a valid chart; then state in data_needed which rows Cherry must supply.
 Limits, checked by code (the facts block in your input holds the real row, column and distinct-value counts: compare them with these numbers, do not estimate):
 A source has at most {MAX_ROWS} rows; a heatmap source has at most {HEATMAP_ROWS} rows because each row is one cell.
 A non-heatmap chart has at most {MAX_SERIES} series.
@@ -80,20 +86,23 @@ def unit_kinds(text):
     return {next((k for k, word in UNIT_WORDS.items() if re.search(word, part, re.I)), None) for part in parts} - {None}
 
 
-CHART_FIELDS = {"source_id", "kind", "x", "y", "series", "title", "x_label", "y_label", "unit", "denominator", "size"}
+CHART_FIELDS = {"source_id", "kind", "x", "y", "series", "title", "x_label", "y_label", "unit", "denominator", "size", "prep"}
 chart_schema = {"type": "object", "properties": {
     "source_id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
     "x": {"type": "string"}, "y": {"type": "string"},
     "series": {"type": ["string", "null"]}, "title": {"type": "string"},
     "x_label": {"type": "string"}, "y_label": {"type": "string"},
-    "unit": {"type": "string"}, "denominator": {"type": ["string", "null"]}, "size": {"type": ["string", "null"]}},
+    "unit": {"type": "string"}, "denominator": {"type": ["string", "null"]}, "size": {"type": ["string", "null"]},
+    "prep": {"type": ["array", "null"], "maxItems": 4, "items": {"type": "object", "properties": {
+        "op": {"type": "string", "enum": ["where", "pivot", "unpivot", "select", "sort"]},
+        "column": {"type": ["string", "null"]}, "in": {"type": ["array", "null"], "items": {"type": "string"}},
+        "not_in": {"type": ["array", "null"], "items": {"type": "string"}},
+        "label": {"type": ["string", "null"]}, "value": {"type": ["string", "null"]},
+        "keep": {"type": ["array", "null"], "items": {"type": "string"}},
+        "columns": {"type": ["array", "null"], "items": {"type": "string"}},
+        "desc": {"type": ["boolean", "null"]}, "limit": {"type": ["integer", "null"]}},
+        "required": ["op", "column", "in", "not_in", "label", "value", "keep", "columns", "desc", "limit"], "additionalProperties": False}}},
     "required": sorted(CHART_FIELDS), "additionalProperties": False}
-
-
-class ChartError(ValueError):
-    def __init__(self, message, owner):
-        super().__init__(message)
-        self.owner = owner
 
 
 class ChartPlanError(RuntimeError):
@@ -123,15 +132,15 @@ def validate_visuals(plan, evidence, scope, failed=None):
         raise ValueError("Explain the chart choice or missing evidence in 1-1,200 characters.")
     if not isinstance(plan["charts"], list) or len(plan["charts"]) > 3:
         raise ValueError("Choose at most three charts.")
-    # Stored artifacts predate the size field: a missing size is None.
-    plan = {**plan, "charts": [{"size": None, **chart} if isinstance(chart, dict) else chart for chart in plan["charts"]]}
+    # Stored artifacts predate the size and prep fields: a missing one is None.
+    plan = {**plan, "charts": [{"size": None, "prep": None, **chart} if isinstance(chart, dict) else chart for chart in plan["charts"]]}
     sources = {item.get("citation_id"): item for item in evidence}
     def check(index, chart):
         if not isinstance(chart, dict) or set(chart) != CHART_FIELDS:
             raise ValueError("Chart fields differ from the required schema.")
         if chart["kind"] not in KINDS:
             raise ChartError(f"charts[{index}].kind={chart['kind']!r} is unsupported; supported kinds: {', '.join(KINDS)}.", "Lime")
-        for key in CHART_FIELDS - {"series", "denominator", "size"}:
+        for key in CHART_FIELDS - {"series", "denominator", "size", "prep"}:
             if not isinstance(chart[key], str) or not 1 <= len(chart[key].strip()) <= 160:
                 raise ValueError("Chart references and labels must be nonempty bounded strings.")
         for key in ("series", "denominator", "size"):
@@ -148,15 +157,18 @@ def validate_visuals(plan, evidence, scope, failed=None):
         source = sources.get(chart["source_id"])
         if source is None or "sql" not in source or source.get("producer") != "Cherry" or source.get("scope") != scope.__dict__:
             raise ValidationError("visual_source", f"charts[{index}].source_id", "Select existing SQL evidence produced by Cherry in the authorized scope.", item_index=index)
-        rows = source.get("rows")
-        cap = HEATMAP_ROWS if kind == "heatmap" else MAX_ROWS  # a heatmap is one row per cell
-        if source.get("truncated") or not isinstance(rows, list) or not 1 <= len(rows) <= cap:
-            raise ChartError(f"charts[{index}]: {chart['source_id']} must have 1-{cap} complete rows (truncated={bool(source.get('truncated'))}, "
-                             f"rows={len(rows) if isinstance(rows, list) else 'invalid'}); ask Cherry to aggregate larger results.", "Cherry")
+        rows = source_rows(source)
+        if source.get("truncated_chart") or (source.get("truncated") and "chart_rows" not in source) or not isinstance(rows, list) or not rows:
+            raise ChartError(f"charts[{index}]: {chart['source_id']} must have complete rows (truncated={bool(source.get('truncated_chart') or source.get('truncated'))}, "
+                             f"rows={len(rows) if isinstance(rows, list) else 'invalid'}); ask Cherry to aggregate or filter larger results.", "Cherry")
         if any(not isinstance(row, dict) for row in rows):
             raise ValueError(f"charts[{index}]: every source row must be an object.")
-        if kind == "heatmap" and all(chart[k] in rows[0] for k in ("x", "series")) and \
-                len({str(r.get(chart["x"])) for r in rows}) < len({str(r.get(chart["series"])) for r in rows}):
+        rows = apply_prep(rows, chart["prep"])
+        cap = HEATMAP_ROWS if kind == "heatmap" else MAX_ROWS  # a heatmap is one row per cell; the cap applies to the prepared rows
+        if len(rows) > cap:
+            raise ChartError(f"charts[{index}]: {chart['source_id']} must have 1-{cap} complete rows after prep (rows={len(rows)}, truncated=False). "
+                             "Filter or aggregate with prep (where, sort with limit), or ask Cherry to aggregate larger results.", "Cherry")
+        if kind == "heatmap" and all(chart[k] in rows[0] for k in ("x", "series")) and                 len({str(r.get(chart["x"])) for r in rows}) < len({str(r.get(chart["series"])) for r in rows}):
             # Orientation is presentation, not data: the larger category goes on x (live run 2026-11-28 declined 31 teams as series).
             chart["x"], chart["series"] = chart["series"], chart["x"]
             chart["x_label"] = chart["x"].replace("_", " ")  # the model's x_label described the old x
@@ -179,7 +191,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
         for key in fields:
             flag(f"column {chart[key]!r} ({key}) is absent", [i for i, row in enumerate(rows) if chart[key] not in row])
         if problems:
-            problems.append("a column present in only some rows usually means mixed row types (e.g. monthly rows plus total rows)")
+            problems.append("a column present in only some rows usually means mixed row types (e.g. monthly rows plus total rows); filter them with prep where, or re-query")
             raise ChartError(f"charts[{index}]: " + "; ".join(problems) + ".", "Cherry")
         values, keys, groups, categories, formats, bad = [], set(), set(), set(), set(), {}
         dup, bad_x, bad_y, bad_den, bad_neg, bad_size, long_label, plotted = [], [], [], [], [], [], [], 0
@@ -242,7 +254,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
         for field_name in ("unit", "y_label"):  # Lime's own declaration of what the y axis measures
             if len(unit_kinds(chart[field_name])) > 1:
                 problems.append(f"{field_name} {chart[field_name]!r} names more than one unit, so one y axis would mix units; "
-                                "re-query one query per unit (one measure per chart)")
+                                "split it with prep (where on a unit column, one chart per unit) or re-query one query per unit")
         for key in () if xy else ("x", "series"):
             column = chart[key]
             names = {str(row[column]) for row in rows} if column else set()
@@ -256,7 +268,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
             if len(names) > 1 and (len(kinds) > 1 or measure_column):
                 labels = ", ".join(f"{name!r} ({unit_of[name] or 'no unit word'})" for name in sorted(names)[:12])
                 problems.append(f"{key} column {column!r} holds {len(names)} distinct measures, so one y axis would mix units: {labels}; "
-                                "one query per unit is needed (one measure per chart)")
+                                "filter or split with prep (where, one chart per unit), or re-query one query per unit")
         if xy and plotted < 2:
             problems.append(f"{kind} needs at least 2 points with every plotted column present, found {plotted}")
         limit = HEATMAP_SERIES if kind == "heatmap" else MAX_SERIES
@@ -277,7 +289,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
             errors[index] = error
     for j, later in enumerate(plan["charts"]):
         for i, earlier in enumerate(plan["charts"][:j]):
-            if j not in errors and i not in errors and earlier["source_id"] == later["source_id"] and earlier["series"] == later["series"]:
+            if j not in errors and i not in errors and earlier["source_id"] == later["source_id"] and earlier["series"] == later["series"] and earlier["prep"] == later["prep"]:
                 if (earlier["y"], earlier["x"]) == (later["y"], later["x"]):
                     errors[j] = ChartError(f"charts[{j}] duplicates charts[{i}] (same source, y, x and series); submit distinct charts.", "Lime")
                 elif (earlier["y"], earlier["x"]) == (later["x"], later["y"]):
@@ -304,13 +316,19 @@ def source_facts(evidence, roster_size=None):
     """Code-computed counts per SQL source and the limits the charts are checked against (information for Lime, not a verdict)."""
     sources = []
     for item in evidence:
-        rows = [row for row in item.get("rows") or [] if isinstance(row, dict)]
+        rows = [row for row in (item.get("chart_rows") if "chart_rows" in item else item.get("rows")) or [] if isinstance(row, dict)]
         columns = {}
         for name in dict.fromkeys(key for row in rows for key in row):
             values = [row[name] for row in rows if row.get(name) is not None]
             numeric = bool(values) and all(type(v) in (int, float) for v in values)
             columns[name] = {"type": "numeric" if numeric else "text", "distinct": len({str(v) for v in values})}
-        entry = {"citation_id": item.get("citation_id"), "rows": len(rows), "truncated": bool(item.get("truncated")), "columns": columns}
+            if not numeric:  # Lime copies these values into prep ops; code names each value's unit kind (information, not a verdict)
+                found = list(dict.fromkeys(str(v) for v in values))
+                columns[name]["values"] = found[:20]
+                kinds = {v: next((k for k, word in UNIT_WORDS.items() if re.search(word, v, re.I)), None) for v in found[:20]}
+                if any(kinds.values()):
+                    columns[name]["unit_kinds"] = kinds
+        entry = {"citation_id": item.get("citation_id"), "rows": len(rows), "truncated": bool(item.get("truncated_chart") if "chart_rows" in item else item.get("truncated")), "columns": columns}
         for name in columns:
             if "denom" in name.lower():
                 found = sorted({row[name] for row in rows if type(row.get(name)) in (int, float)})

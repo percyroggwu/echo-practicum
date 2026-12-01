@@ -12,7 +12,7 @@ from .cherry import CherryAgent
 from .vanilla import VanillaAgent
 from .zero_sugar import ReviewRepairNeeded, candidate_id, ZeroSugarAgent
 from .lime import LimeAgent
-from .chart_export import CHART_REQUEST
+from .chart_export import CHART_REQUEST, drawn_facts
 from .runtime import RunBudget, Specialist, function_tool, AgentResult, AgentRunError, reject_calls, without_rows
 from .execution_log import record, error_summary, explain_failure
 from .findings import safe_follow_up, clarification_question, unresolved_follow_up
@@ -71,6 +71,9 @@ HOW TO FILL submit_answer (the workspace message lists every ID you may use)
 - correction_responses (repairs only): one entry per open correction. fixed = you changed
   the answer for it; disputed = it is wrong, and the note says why against the question,
   the visible answer or the evidence. Never change correct content just to comply.
+  Every SQL table is already restricted to the manager's authorized team: the employees table
+  holds only that team, so a roster, count or average built from it covers the team, never the
+  whole company.
   raised_count above 1 means earlier drafts left that correction open: rewrite or remove
   the flagged content itself (a moved or hedged copy stays open), or dispute it. Finding
   numbers (F1, F2, ...) in a correction refer to the draft it was raised on; locate the
@@ -113,7 +116,7 @@ PLANNING_INSTRUCTIONS = """Plan Echo's scoped analysis. Return exactly one submi
 - """ + DISCOVERY_PLANNING_RULE
 REVIEW_RESERVE_CALLS = 8  # model calls kept for the final review, so a repair draft never starves it
 REPAIR_NOTE = ("REPAIR ROUND. The independent review requested changes; open_corrections in the workspace lists them. "
-    "For each one: change the answer, delegate it if its owner is Cherry or Vanilla, or dispute it with a reason in "
+    "For each one: change the answer, delegate it if the data it needs comes from Cherry or Vanilla (its owner or the facts say so), or dispute it with a reason in "
     "correction_responses. Keep everything else. The complete answer is reviewed again.")
 COMPACT_REPAIR = ("\nThe previous response was cut off by the output limit. Submit only the edits: reuse or keep "
                   "unaffected blocks, remove only what you replace, keep notes short.")
@@ -171,7 +174,8 @@ class OriginalAgent(Specialist):
             **({"task_type": {"type": "string", "enum": ["numeric"] if name == "ask_cherry" else ["text", "sentiment"]}}
                if mode == "live" else {})}) for name, description in (
             ("ask_cherry", "Ask Cherry a bounded question about structured evidence and calculations. Name each measure with its unit "
-             "and the comparison wanted; Cherry shapes the result rows, so do not specify columns or a combined table."),
+             "and the comparison wanted; Cherry shapes the result rows, so do not specify columns or a combined table. "
+             "A requested chart's source should come back complete; keep total rows out of large chart queries."),
             ("ask_vanilla", "Ask Vanilla for relevant textual evidence and a cited interpretation."))]
         super().__init__("Original", INSTRUCTIONS, model_factory("Original"), scope, definitions,
             {"ask_cherry": lambda question, task_type=None: self.delegate("Cherry", question, task_type),
@@ -179,6 +183,8 @@ class OriginalAgent(Specialist):
         self.all_definitions = definitions
         self.allowed_delegations = {"Cherry", "Vanilla"}
         self.declined_requests, self.asked_rounds, self.chart_failure_drafts = {}, set(), {}
+        self.last_cherry_task = None
+        self.prior_charts, self.drawn_line, self.charts_unchanged_since = None, "", None
         self.open_corrections, self.correction_responses = [], {}
         # Discovery runs only on a discovery_v1 import, whose whole range is fixed (plan 3.2).
         self.discovery_database = is_discovery_database(database)
@@ -401,6 +407,8 @@ class OriginalAgent(Specialist):
         if self.mode == "live" and task_type not in ({"numeric"} if name == "Cherry" else {"text", "sentiment"}):
             raise ValueError("Delegation task_type must match the specialist: Cherry=numeric, Vanilla=text/sentiment.")
         self.asked_rounds.add((name, getattr(self, "repair_round", 0)))
+        if name == "Cherry":
+            self.last_cherry_task = question
         declined_key = (name, question.strip(), task_type)
         if declined_key in getattr(self, "declined_requests", {}):
             stored = self.declined_requests[declined_key]
@@ -426,6 +434,7 @@ class OriginalAgent(Specialist):
                             record("prepared_metric", agent="Cherry", metric_id=request["metric"], remaining=self.budget.remaining())
                 prepared = list(self.prepared_metrics.values())
             previous = next((item for item in reversed(self.child_results) if item["agent"] == name), None)
+            known = {(e["citation_id"], e.get("sql")) for e in (previous or {}).get("evidence", []) + prepared}
             if previous and previous.get("scope") == self.scope.__dict__:
                 # Context reuse within this workflow, not a claim that the new task is done.
                 retained = {item["citation_id"]: item for item in previous.get("evidence", [])}
@@ -473,6 +482,9 @@ class OriginalAgent(Specialist):
                 self.set_delegations({"Cherry", "Vanilla"})
         elif result.status == "incomplete":
             self.declined_requests[declined_key] = {**response, "draft": getattr(self, "repair_round", 0) + 1}
+        returned = [e["citation_id"] for e in result.evidence]
+        if name == "Cherry" and returned and all((e["citation_id"], e.get("sql")) in known for e in result.evidence):
+            response["no_new_evidence"] = f"Cherry returned no new evidence for this task: {', '.join(returned)} were already retained."
         return response
 
     def run(self, question, clarification=None):
@@ -495,8 +507,9 @@ class OriginalAgent(Specialist):
         self.reviewed_candidate = None
         self.review_history = []
         self.planned_metrics, self.prepared_metrics, self.repair_round = [], {}, 0
-        self.chart_failure_drafts, self.asked_rounds = {}, set()  # (fingerprint, message) -> first draft; (specialist, round) asked
-        self.lime_reason = None  # Lime's own reason when some chart was built, kept for the note
+        self.chart_failure_drafts, self.asked_rounds = {}, set()  # (fingerprint, reason_code) -> first draft; (specialist, round) asked
+        self.lime_reason, self.last_cherry_task = None, None  # Lime's own reason when some chart was built, kept for the note
+        self.prior_charts, self.drawn_line, self.charts_unchanged_since = None, "", None
         self.chart_reuse = ""  # why the last draft reused the prior chart, told to Original
         self.coordinator_diagnostics = {}
         self.planning_diagnostics = []
@@ -1271,7 +1284,8 @@ class OriginalAgent(Specialist):
                 # the code chart correction supersedes a reviewer one with the same id (duplicate ids make submit_answer's schema invalid)
                 verdict.corrections[:] = [c for c in verdict.corrections if c.get("correction_id") != chart_id]
                 verdict.repair_targets = sorted(set(verdict.repair_targets) | {owner})
-                verdict.issues.append("The requested chart could not be built: " + chart_failure.get("message", "no detail"))
+                needs = f" Lime says it needs from Cherry: {chart_failure['data_needed']}" if chart_failure.get("data_needed") else ""
+                verdict.issues.append("The requested chart could not be built: " + chart_failure.get("message", "no detail") + needs)
                 verdict.corrections.append({"correction_id": chart_id,
                     "issue_index": len(verdict.issues) - 1, "issue": verdict.issues[-1], "kind": "coverage", "owner": owner,
                     "requested_change": verdict.issues[-1], "citation_ids": [], "request_excerpt": None})
@@ -1370,17 +1384,25 @@ class OriginalAgent(Specialist):
                      f"{' (' + failure['reason_code'] + ')' if failure.get('reason_code') else ''}. "
                      f"Message: {failure.get('message')} Owner named by Lime or the validator: {failure.get('owner')}.")
             if failure.get("same_rows_as_draft"):
-                note += f" Lime returned the same result on identical rows in draft {failure['same_rows_as_draft']}."
+                note += f" Lime gave the same reason_code on identical rows in draft {failure['same_rows_as_draft']}."
+            if failure.get("data_needed"):
+                note += f" Lime says it needs from Cherry: {failure['data_needed']}."
+            if self.last_cherry_task:
+                note += f" Your last ask_cherry task: {self.last_cherry_task[:300]}"
+            note += f" Drafts remaining: {MAX_DRAFTS - getattr(self, 'repair_round', 0) - 1}."
             if ("Cherry", getattr(self, "repair_round", 0)) not in self.asked_rounds:
                 note += " Cherry was not asked in the last round."
         if self.chart_reuse:
             note += " " + self.chart_reuse
+        if self.drawn_line and (failure or self.chart_correction_open(corrections)):
+            since = self.charts_unchanged_since
+            note += (f" Lime's chart is unchanged since draft {since}: " if since else " What Lime's charts draw: ") + self.drawn_line
         if self.lime_reason and (failure or self.chart_correction_open(corrections)):
             note += f" Lime's reason for the charts it built or left out: {self.lime_reason}"
         return note
 
     def plan_chart(self, plan, candidate, question, reviews, prior_visuals, prior_fingerprint, targets):
-        self.chart_reuse, self.lime_reason = "", None
+        self.chart_reuse, self.lime_reason, self.drawn_line, self.charts_unchanged_since = "", None, "", None
         if not plan["include_chart"]:
             candidate.visualization = {"charts": [], "reason": "No chart needed by the analysis plan.", "mode": self.mode, "tool_trace": []}
             return None
@@ -1407,7 +1429,9 @@ class OriginalAgent(Specialist):
         else:
             outcome = candidate.visualization.get("task_outcome") or {}
             failure = {"error_category": "task_declined", "message": outcome.get("reason") or "the chart task was declined",
-                       "reason_code": outcome.get("reason_code"), "owner": "Lime"} if outcome.get("status") == "declined" else None
+                       "reason_code": outcome.get("reason_code"), "data_needed": outcome.get("data_needed"),
+                       # Lime declared what it lacks: that is Cherry's to supply; otherwise Lime can fix it with prep
+                       "owner": "Cherry" if outcome.get("data_needed") else "Lime"} if outcome.get("status") == "declined" else None
             # Live 20261129_112018: Cherry was re-asked with Lime's prose, not the code's exact diagnosis, and repeated the shape.
             code_error = next((r for r in reversed(lime.diagnostics.get("rejected_attempts", [])) if r.get("message")), None)
             if failure and code_error:
@@ -1422,11 +1446,17 @@ class OriginalAgent(Specialist):
         failure = failure and self.chart_blocks(question, candidate, failure)
         if failure:  # a fact for Original's note; it never skips Lime
             draft = getattr(self, "repair_round", 0) + 1
-            first = self.chart_failure_drafts.setdefault((fingerprint, failure.get("message")), draft)
+            first = self.chart_failure_drafts.setdefault((fingerprint, failure.get("reason_code")), draft)
             if first != draft:
                 failure["same_rows_as_draft"] = first
         if candidate.visualization.get("charts"):  # Lime may have left a requested chart out and said why
             self.lime_reason = (candidate.visualization.get("reason") or "")[:400] or None
+        charts, draft = candidate.visualization.get("charts") or [], getattr(self, "repair_round", 0) + 1
+        self.drawn_line = " | ".join(f for f in (drawn_facts(c, candidate.evidence) for c in charts) if f)
+        if charts and self.prior_charts and self.prior_charts[1] == charts:
+            self.charts_unchanged_since = self.prior_charts[0]
+        if charts:
+            self.prior_charts = (draft, charts) if not self.charts_unchanged_since else self.prior_charts
         return failure
 
     def chart_blocks(self, question, candidate, failure):

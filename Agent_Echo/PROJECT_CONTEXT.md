@@ -222,6 +222,18 @@ a stored Lime decline, the stop on a specialist decline, the chart-only skip, ow
 from all period records and shows whole units with the partners' thread messages as context. See §13 of the round 4
 report.
 
+**Round 11 (2026-11-30).** Charts fell to 30% delivered because a Lime decline was owned by Lime and Original stopped
+re-asking Cherry. Now Lime declares `prep` ops (`where`, `pivot`, `unpivot`, `select`, `sort`) that code applies
+before validation and export, reads up to 300 `chart_rows`, and may state `data_needed`, which makes Cherry the
+correction's owner. Cherry always returns long rows. See §14 of the round 4 report.
+
+**Round 12 (2026-11-30).** 75% complete and 86% of charts delivered (16 runs), but the correct chart was visible to the
+user in 9 of 14 chart runs. Bubbles rendered empty because the web and the CSV/Tableau export drew un-prepped rows; now
+they draw the post-prep rows Lime validated (`chart_export.drawn_rows`; restart the server). Code also tells ZeroSugar
+and Original what a chart draws (`drawn_facts`), all three reviewers are told every SQL table is already limited to the
+authorized team, Cherry's prepared-evidence note is reference only, and ZeroSugar's support schema requires an
+assertion per finding. Discovery selection change not applied (pending). Not Live-tested. See §15 of the round 4 report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

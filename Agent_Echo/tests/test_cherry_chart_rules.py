@@ -16,9 +16,12 @@ class CherryChartRulesTests(unittest.TestCase):
     def test_new_chart_shapes_and_sql_rules(self):
         text = cherry.INSTRUCTIONS
         for needle in ("one numeric Value column", "Group_Label", "SELECT * FROM (...) ORDER BY", "using CASE over the per-record",
-                       "prepared aggregate metric", "scatter is one row per entity", "bubble is the same plus a numeric size",
-                       "pie is one row per category", "at most 8 categories", "heatmap", "One execute_sql query per unit", f"up to {HEATMAP_ROWS} rows"):
+                       "prepared aggregate metric", "heatmap", f"up to {HEATMAP_ROWS} rows",
+                       "employees roster", "at most 24 equal-width bins", "Keep total rows out"):
             self.assertIn(needle, text)
+        for gone in ("One execute_sql query per unit", "Never pivot groups or measures", "separate query",
+                     "scatter is one row per entity", "Shapes:"):
+            self.assertNotIn(gone, text)
         self.assertNotIn("not supported by Lime", text)
 
     def test_old_case_specific_patterns_removed(self):

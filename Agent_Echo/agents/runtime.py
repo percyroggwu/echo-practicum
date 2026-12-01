@@ -28,12 +28,22 @@ def function_tool(name, description, properties):
             "required": list(properties), "additionalProperties": False}}
 
 
+def without_chart_rows(value):
+    """Lime-only chart_rows must never reach a model prompt."""
+    if isinstance(value, list):
+        return [without_chart_rows(item) for item in value]
+    if isinstance(value, dict):
+        return {k: without_chart_rows(v) for k, v in value.items() if k != "chart_rows"}
+    return value
+
+
 def without_rows(value):
     """Model history copy of evidence whose rows FactCatalog already lists as table facts; stored evidence keeps them."""
     if isinstance(value, list):
         return [without_rows(item) for item in value]
     if not isinstance(value, dict):
         return value
+    value = {k: v for k, v in value.items() if k != "chart_rows"}
     rows = value.get("rows")
     if (isinstance(rows, list) and rows and all(isinstance(r, dict) for r in rows) and not value.get("truncated")
             and (value.get("producer") == "Cherry" or value.get("kind") == "survey_sentiment")):
@@ -62,12 +72,14 @@ def reject_calls(history, turn, message):
 def decline_tool():
     return function_tool("decline_task", "Return an incompatible task to Original without unrelated queries.", {
         "reason_code": {"type": "string", "enum": ["out_of_role", "missing_input", "insufficient_evidence"]},
-        "reason": {"type": "string", "minLength": 1, "maxLength": 400}})
+        "reason": {"type": "string", "minLength": 1, "maxLength": 400},
+        "data_needed": {"type": ["string", "null"], "maxLength": 300}})
 
 
 def parse_decline(arguments):
     result = json.loads(arguments)
-    if not isinstance(result, dict) or set(result) != {"reason_code", "reason"} \
+    if not isinstance(result, dict) or not {"reason_code", "reason"} <= set(result) <= {"reason_code", "reason", "data_needed"} \
+            or not (result.get("data_needed") is None or isinstance(result["data_needed"], str) and len(result["data_needed"]) <= 300) \
             or not isinstance(result["reason_code"], str) or result["reason_code"] not in {"out_of_role", "missing_input", "insufficient_evidence"} \
             or not isinstance(result["reason"], str) or not result["reason"].strip() or len(result["reason"]) > 400:
         raise ValidationError("decline_fields", "decline_task", "Provide a declared reason_code and a bounded explanation.")
@@ -284,9 +296,10 @@ class Specialist:
         if evidence:
             history.append({"role": "user", "content":
                 "The application has already retrieved the following evidence for this task. "
-                "Use its exact rows, scope, definitions and citation IDs in your answer. "
-                "Do not repeat a prepared calculation unless additional evidence is needed.\n" +
-                json.dumps({"evidence": without_rows(evidence) if grounded else evidence}, ensure_ascii=False)})
+                "Use its exact rows, scope, definitions and citation IDs where it answers the task. "
+                "It is a reference: if the task asks for a shape, measure, grouping or combination it does not contain, "
+                "run new SQL for that part; do not rerun a calculation it already contains.\n" +
+                json.dumps({"evidence": without_rows(evidence) if grounded else without_chart_rows(evidence)}, ensure_ascii=False)})
         known = {item["citation_id"] for item in evidence}
         def remember(item):
             identity = item["citation_id"]
@@ -684,7 +697,7 @@ class Specialist:
                     trace[-1]["source_passages"] = passages
                 # The catalog is rebuilt from evidence before the next model call, so it already lists these rows.
                 history.append({"type": "function_call_output", "call_id": call.call_id,
-                                "output": json.dumps(without_rows(model_result) if grounded else model_result, ensure_ascii=False)})
+                                "output": json.dumps(without_rows(model_result) if grounded else without_chart_rows(model_result), ensure_ascii=False)})
                 remaining_calls = turn.calls[turn.calls.index(call) + 1:]
                 continuation.update(history=history, evidence=evidence, tool_trace=trace, tool_cache=cache,
                     pending_turn={"text": "", "calls": [asdict(item) for item in remaining_calls], "output_items": []}

@@ -217,3 +217,32 @@ Ronda 10 (15 preguntas, sobre `e1acfc3`): números correctos y denominador 35 en
 | Discovery: evidencia recortada, conteos sobre ítems recortados, sin mensajes del socio | Conteo sobre todos los registros; unidades completas con los mensajes del socio como contexto | A+B |
 
 Pruebas de los módulos tocados: 196 + 79, todas pasan. Sin prueba Live.
+
+## 9. Ronda Live 11 y rediseño de los datos del gráfico (2026-11-30)
+
+Métricas con el mismo script (ronda 10 → ronda 11): completas 60% → 20%; gráficos entregados 79% → 30%; corridas al tope de 4 borradores 3 → 8; llamadas a Cherry 80 → 24; tokens de salida por corrida 5,7k → 9,5k (2,8k de razonamiento); 429 189 s → 73 s; Jonah como sujeto 38% → 100%. Detalle: §14 del reporte de rondas.
+
+| Causa | Arreglo | Tipo |
+|---|---|---|
+| Original dejó de volver a pedir datos a Cherry (0 de 21): el rechazo de Lime quedó con dueño "Lime" | Lime declara `data_needed`; el código lo copia y el dueño pasa a Cherry; la nota dice "delega si los datos vienen de Cherry o Vanilla" | B |
+| Lime solo podía graficar las filas tal como llegaban; 10 de 11 fallos tenían las filas correctas dentro | Operaciones `where`, `pivot`, `unpivot`, `select`, `sort` declaradas por Lime y ejecutadas por código antes de validar | A |
+| Resultado cortado en 100 filas | `chart_rows` hasta 300, solo para Lime | A |
+| Reglas de forma de Cherry contradictorias | Siempre filas largas; reglas de unidad, pivot y totales borradas | B |
+
+Pruebas de los módulos tocados: 204, todas pasan. Sin prueba Live. Estimación sobre 33 corridas: 2-3 fallos (6-9%).
+
+## 10. Ronda Live 12 y arreglos de lo que el usuario ve (2026-11-30)
+
+Métricas con el mismo script (ronda 11, 10 corridas → ronda 12, 16 corridas, M14): completas 20% → 75%; gráficos entregados 30% → 86%; corridas al tope de borradores 8/10 → 4/16; tiempo medio 124 s → 87 s; llamadas por corrida 21,8 → 16,3; tokens de salida 9,5k → 6,7k; espera por 429 73 s (16) → 124 s (27). Pero el gráfico correcto fue visible para el usuario en 9 de 14 (5 fallos = 36%). Detalle: §15 del reporte de rondas.
+
+| Causa | Arreglo | Tipo |
+|---|---|---|
+| 3 de 3 burbujas vacías: datos, spec de Lime y SVG del servidor eran correctos, pero la web (`Charts.tsx`) y el export CSV/Tableau (`chart_table` en `app.py`) dibujaban las filas sin `prep` | La web y los exports dibujan las filas posteriores al prep que Lime validó (`chart_export.drawn_rows`; el backend las adjunta a los gráficos que sirve a la UI). Requiere reiniciar el servidor | A |
+| Heatmaps correctos (31×3, 84 celdas, suma 174) pero al tope de borradores: ZeroSugar leía y (color de celda) como un eje y solo veía metadatos de etiquetas; Original reformulaba el texto en vez de discutir | `chart_export.drawn_facts`: línea calculada por código de lo que dibuja cada gráfico (roles, conteos, suma), para el inventario de ZeroSugar y para Original cuando hay una corrección de Lime abierta y el gráfico no cambió desde un borrador previo | B |
+| Línea mensual de Jonah (1 de 4 falló): ZeroSugar, Original y Lime creían que `FROM employees` era toda la empresa (la tabla solo tiene el equipo de 35) | Frase de alcance para ZeroSugar, Original y Lime: toda tabla SQL ya está restringida al equipo autorizado | B |
+| Recognition (1 de 2 falló): al repetir la pregunta, Cherry reenviaba los mismos hechos sin SQL por la nota "Do not repeat a prepared calculation" | La nota de evidencia preparada pasa a ser referencia (ejecutar SQL si falta una forma o medida); a Original se le dice como hecho que Cherry no devolvió evidencia nueva | B+A |
+| La llamada de apoyo de ZeroSugar omitía hallazgos en cerca de la mitad de los borradores (llamada `finding_missing` extra, ~6 s, ~3k tokens) | El esquema de apoyo exige una aserción por cada hallazgo | A |
+
+Discovery no falló: Luca 9/9 y Zoe 9/9 (equipo); Jonah 7/7 (persona) y 5/9 (equipo; los 4 fallos son la selección: 5 plazas del modelo para ~7 candidatos de una sola señal); Cameron 7/9; el señuelo E1254 nunca; ~3 dudosos de ~30 reportados. El cambio de selección de Discovery NO se aplicó (decisión pendiente del usuario).
+
+Esperado: 0 a 2 fallos de 14 gráficos; riesgo residual: que el revisor siga malinterpretando heatmaps. Cambios sin confirmar (commit) al escribir esto. Sin prueba Live.

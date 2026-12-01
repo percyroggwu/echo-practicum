@@ -20,6 +20,146 @@ MAX_SERIES = 6
 COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#A6761D", "#555555", "#E69F00", "#56B4E9")
 
 
+class ChartError(ValueError):
+    def __init__(self, message, owner):
+        super().__init__(message)
+        self.owner = owner
+
+
+MAX_PREP = 4
+PREP_KEYS = {"where": {"column", "in", "not_in"}, "pivot": {"label", "value", "keep"}, "unpivot": {"columns", "label", "value"},
+             "select": {"columns"}, "sort": {"column", "desc", "limit"}}
+
+
+def source_rows(source):
+    """The rows a chart is drawn from: Cherry's full chart_rows when present, else the shown rows."""
+    return source["chart_rows"] if "chart_rows" in source else source.get("rows")
+
+
+def drawn_rows(chart, evidence):
+    """The rows a chart is drawn from after Lime's prep, or None when its source is absent or the prep fails."""
+    source = next((e for e in evidence or [] if isinstance(e, dict) and e.get("citation_id") == chart.get("source_id")), None)
+    if source is None or not isinstance(source_rows(source), list):
+        return None
+    try:
+        return apply_prep(source_rows(source), chart.get("prep"))
+    except ChartError:
+        return None
+
+
+def drawn_facts(chart, evidence):
+    """One factual line on what the chart draws, computed from its drawn rows (roles, counts, sum); None when unknown."""
+    rows = drawn_rows(chart, evidence)
+    if rows is None:
+        return None
+    x, y, series, size = chart.get("x"), chart.get("y"), chart.get("series"), chart.get("size")
+    numbers = [float(r[y]) for r in rows if isinstance(r.get(y), (int, float)) and not isinstance(r.get(y), bool)]
+    total = f", sum {round(sum(numbers), 2):g}" if numbers else ""
+    distinct = lambda column: len({str(r.get(column)) for r in rows})
+    if chart.get("kind") == "heatmap":
+        rows_role = f"'{series}' ({distinct(series)})" if series else "one row"
+        return (f"heatmap: columns = '{x}' ({distinct(x)}), rows = {rows_role}, cell color value = '{y}' "
+                f"(labelled '{chart.get('y_label')}'), {len(rows)} cells{total}")
+    if chart.get("kind") in ("scatter", "bubble"):
+        sized = f", size = '{size}'" if size else ""
+        return f"{chart.get('kind')}: {len(rows)} points, x = '{x}', y = '{y}'{sized}"
+    groups = f", {distinct(series)} series from '{series}'" if series else ""
+    return f"{chart.get('kind')}: {distinct(x)} x values from '{x}'{groups}, plotted value = '{y}', {len(rows)} rows{total}"
+
+
+def _facts(rows):
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    shown = []
+    for name in columns:
+        values = list(dict.fromkeys(str(row[name]) for row in rows if row.get(name) is not None))
+        if values and any(isinstance(row.get(name), str) for row in rows):
+            shown.append(f"{name}: {values[:10]}{' +%d more' % (len(values) - 10) if len(values) > 10 else ''}")
+    return f"{len(rows)} rows; columns {columns}; text values {{{'; '.join(shown)}}}"
+
+
+def apply_prep(rows, prep):
+    state = {"facts": _facts(rows) if rows else "no rows"}
+    try:
+        return _apply_prep(rows, prep, state)
+    except ChartError as error:  # every failure carries the facts of the last good step so the model can correct the op
+        raise ChartError(f"{error} Rows at the last good step: {state['facts']}.", error.owner) from None
+
+
+def _apply_prep(rows, prep, state):
+    """Run the declared prep ops in order on copies of the rows (closed list, no expressions); the result is what gets validated and drawn."""
+    if prep is None:
+        return rows
+    if not rows or not isinstance(prep, list) or len(prep) > MAX_PREP:
+        raise ChartError(f"prep must be a list of at most {MAX_PREP} operations or null.", "Lime")
+    rows = [dict(row) for row in rows]
+    for number, op in enumerate(prep):
+        if not isinstance(op, dict) or op.get("op") not in PREP_KEYS:
+            raise ChartError(f"prep[{number}].op must be one of {', '.join(PREP_KEYS)}.", "Lime")
+        name = op["op"]
+        op = {key: value for key, value in op.items() if value is not None}  # strict schemas send unused keys as null
+        extra = set(op) - PREP_KEYS[name] - {"op"}
+        if extra:
+            raise ChartError(f"prep[{number}] {name} does not take {sorted(extra)}.", "Lime")
+        have = list(dict.fromkeys(key for row in rows for key in row))
+        def need(*keys, listed=()):
+            for key in keys:
+                values = op.get(key)
+                values = values if key in listed else [values]
+                if (key in listed and not isinstance(op.get(key), list)) or any(v not in have for v in values):
+                    raise ChartError(f"prep[{number}] {name}.{key}={op.get(key)!r} is not a column{'s' if key in listed else ''} of the rows. Available columns: {have}.", "Lime")
+        if name == "where":
+            need("column")
+            if ("in" in op) == ("not_in" in op) or not isinstance(op.get("in", op.get("not_in")), list):
+                raise ChartError(f"prep[{number}] where needs exactly one list: in or not_in.", "Lime")
+            listed = {None if v is None else str(v) for v in op.get("in", op.get("not_in"))}
+            keep = "in" in op
+            rows = [row for row in rows if ((None if row.get(op["column"]) is None else str(row[op["column"]])) in listed) == keep]
+        elif name == "pivot":
+            need("label", "value")
+            keep = op.get("keep", [c for c in have if c not in (op["label"], op["value"])])
+            need("keep", listed=("keep",)) if "keep" in op else None
+            if op["label"] == op["value"] or {op["label"], op["value"]} & set(keep):
+                raise ChartError(f"prep[{number}] pivot label, value and keep must be different columns.", "Lime")
+            wide, labels = {}, []
+            for row in rows:
+                label = row.get(op["label"])
+                if label is None or not isinstance(label, (str, int, float)):
+                    raise ChartError(f"prep[{number}] pivot label column {op['label']!r} has a null or non-scalar value; filter those rows with where first.", "Lime")
+                label = str(label)
+                if label in keep:
+                    raise ChartError(f"prep[{number}] pivot label value {label!r} equals a kept column name.", "Lime")
+                labels.append(label)
+                cell = wide.setdefault(tuple(str(row.get(k)) for k in keep), {**{k: row.get(k) for k in keep}})
+                if label in cell:
+                    raise ChartError(f"prep[{number}] pivot has duplicate rows for key {[row.get(k) for k in keep]} and {op['label']}={label!r}; "
+                                     f"keep more columns, or filter with where first.", "Lime")
+                cell[label] = row.get(op["value"])
+            labels = list(dict.fromkeys(labels))
+            rows = [{**{k: cell[k] for k in keep}, **{label: cell.get(label) for label in labels}} for cell in wide.values()]
+        elif name == "unpivot":
+            need("columns", listed=("columns",))
+            if not op["columns"] or {op["label"], op["value"]} & (set(have) - set(op["columns"])) or op["label"] == op.get("value"):
+                raise ChartError(f"prep[{number}] unpivot needs columns and distinct new label/value names that are not other existing columns.", "Lime")
+            rest = [c for c in have if c not in op["columns"]]
+            rows = [{**{k: row.get(k) for k in rest}, op["label"]: c, op["value"]: row.get(c)} for row in rows for c in op["columns"]]
+        elif name == "select":
+            need("columns", listed=("columns",))
+            rows = [{c: row.get(c) for c in op["columns"]} for row in rows]
+        else:
+            need("column")
+            limit = op.get("limit")
+            if limit is not None and (type(limit) is not int or limit < 1):
+                raise ChartError(f"prep[{number}] sort.limit must be an integer >= 1.", "Lime")
+            present = [row for row in rows if row.get(op["column"]) is not None]
+            numeric = all(type(row[op["column"]]) in (int, float) for row in present)
+            present.sort(key=lambda row: row[op["column"]] if numeric else str(row[op["column"]]), reverse=bool(op.get("desc")))
+            rows = (present + [row for row in rows if row.get(op["column"]) is None])[:limit]
+        if not rows:
+            raise ChartError(f"After prep[{number}] {name} no rows remain; the filter matched nothing.", "Lime")
+        state["facts"] = _facts(rows)
+    return rows
+
+
 def time_key(value):
     text = str(value)
     try:
@@ -247,7 +387,7 @@ def export_charts(charts, evidence, scope, output_dir):
     files = []
     for number, chart in enumerate(charts, 1):
         source = sources[chart["source_id"]]
-        rows = source["rows"]
+        rows = apply_prep(source_rows(source), chart.get("prep"))
         stem = output_dir / f"chart_{number:02d}"
         svg_path, csv_path, meta_path = stem.with_suffix(".svg"), stem.with_suffix(".csv"), stem.with_suffix(".json")
         svg_path.write_text(svg_chart(chart, rows, scope), encoding="utf-8")

@@ -18,7 +18,7 @@ from .sentiment_rubric import SENTIMENT_RUBRICS, SENTIMENT_LABELS
 from .capture import checkpoint, checkpoint_progress, checkpoint_database_identity, trace as full_trace
 from .content import fragments
 from .review_delivery import safety_gate, reconcile_corrections
-from .chart_export import CHART_REQUEST
+from .chart_export import CHART_REQUEST, drawn_facts
 
 DIMENSIONS = ("Accuracy", "Relevance", "Completeness", "Clarity", "Instruction Following", "Usefulness", "Safety / Appropriateness")
 MAX_REVIEW_ATTEMPTS = 3
@@ -101,7 +101,8 @@ NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
 CHART_RULE = """Lime chooses the charts and code validates them (limits, units, columns). In a chart spec a heatmap's x and
 series are its two category axes and y is the cell's color value; in a line or bar chart y is the plotted measure. Cherry
-produces new data and Lime chooses how it is drawn. If a measure, series or comparison the question asked for is absent
+produces new data and Lime chooses how it is drawn. A chart's "drawn" line is computed by code from the rows the chart
+draws. If a measure, series or comparison the question asked for is absent
 from every chart and table, report it (support phase: kind missing_deliverable, owner Cherry). """
 FEEDBACK_ERRORS = 16
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
@@ -114,6 +115,8 @@ answer and visible_inventory. You do not see source evidence, so do not judge wh
 claims are true; the support phase does that.
 - Compare each part of the question with the visible answer. Requested item counts matter
   (two questions means two). Wording, order and layout are free.
+- Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a
+  roster, count or average built from it covers the team, never the whole company.
 - The authorized scope (manager, dates, teams) is complete and fixed. Never ask for other
   teams, periods or respondent identities. "All" means all records within the scope.
 - Every 'Excerpt: "..."' in the answer was copied by code from the comment it cites, so it is
@@ -151,6 +154,8 @@ ALREADY VERIFIED BY CODE - do not re-check these and do not object to them:
   not required.
 - Classification labels are stored model judgments. In assertions, take each comment's stored
   label as given; if you think a label is wrong, say so only in label_disputes.
+- Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a
+  roster, count or average built from it covers the team, never the whole company.
 - The authorized scope (manager, dates, teams) is complete and fixed. Never ask for other
   teams, managers, periods or respondent identities.
 - Objective problems code found are listed in deterministic_issues.
@@ -245,7 +250,7 @@ def classification_records(block):
     if block.get("kind") == "table" and operation.get("type") == "sentiment_classifications":
         return operation.get("records") or []
     return None
-def visible_inventory(blocks, charts=()):
+def visible_inventory(blocks, charts=(), evidence=()):
     """What the reader sees, computed from the rendered blocks and charts (objective, not semantic)."""
     tables, examples = [], []
     for block in blocks:
@@ -260,7 +265,8 @@ def visible_inventory(blocks, charts=()):
         elif block.get("kind") == "interpretation" and block.get("quote"):
             examples.append({"finding_id": block["finding_id"], "citation_ids": block.get("citation_ids", [])})
     # Charts are listed here, not beside it: M4 C3 reviews called a rendered chart missing because the inventory omitted it.
-    visible_charts = [{k: c[k] for k in ("kind", "title", "x_label", "y_label", "unit", "denominator", "source_id") if k in c}
+    visible_charts = [{**{k: c[k] for k in ("kind", "title", "x_label", "y_label", "unit", "denominator", "source_id") if k in c},
+                       **({"drawn": d} if (d := drawn_facts(c, evidence)) else {})}
                       for c in charts if isinstance(c, dict)]
     return {"tables": tables, "literal_examples": examples, "charts": visible_charts,
             "interpretation_count": sum(b.get("kind") == "interpretation" for b in blocks),
@@ -821,8 +827,7 @@ class ZeroSugarAgent:
         # Flat lists, not an object keyed by finding ID: a keyed object was sent back as an
         # escaped JSON string in every truncated v8 attempt of the 2026-11-03 smoke run.
         plain, tables = self.pending_findings(blocks)
-        assertion = {"finding_id": _ids([b["finding_id"] for b in plain]),
-                     "claim": {"type": "string", "minLength": 1, "maxLength": CLAIM_LIMIT},
+        assertion = {"claim": {"type": "string", "minLength": 1, "maxLength": CLAIM_LIMIT},
                      "kind": {"type": "string", "enum": ["factual", "proposal"]},
                      "citation_ids": _enum_array(sorted({k for b in plain for k in b["citation_ids"]}), 16),
                      "assessment": {"type": "string", "enum": ["supported", "contradicted", "insufficient_evidence"]},
@@ -846,10 +851,12 @@ class ZeroSugarAgent:
             issue["obligation_ref"] = {"type": ["string", "null"], "enum": [*(item["correction_id"] for item in obligations), None]}
         note ={"type": "string", "minLength": 1, "maxLength": NOTE_LIMIT}
         properties = {
-            "assertions": {"type": "array", "minItems": 1 if plain else 0,
-                           "maxItems": min(128, ASSERTION_LIMIT * len(plain)),
-                           "items": {"type": "object", "properties": assertion, "required": list(assertion),
-                                     "additionalProperties": False}},
+            # Keyed by plain finding ID so strict mode requires at least one assertion for every finding.
+            "assertions": {"type": "object", "required": [b["finding_id"] for b in plain], "additionalProperties": False,
+                           "properties": {b["finding_id"]: {"type": "array", "minItems": 1, "maxItems": ASSERTION_LIMIT,
+                                                            "items": {"type": "object", "properties": assertion,
+                                                                      "required": list(assertion), "additionalProperties": False}}
+                                          for b in plain}},
             "label_disputes": _array({"type": "object", "properties": dispute, "required": list(dispute),
                                       "additionalProperties": False},
                                      sum(len(classification_records(b)) for b in tables)),
@@ -905,6 +912,9 @@ class ZeroSugarAgent:
         grouped = {b["finding_id"]: [] for b in plain + tables}
         for name in ("assertions", "label_disputes"):
             items = value.get(name, [])
+            if name == "assertions" and isinstance(items, dict):  # schema form: {finding_id: [assertion, ...]}
+                items = [{**a, "finding_id": k} if isinstance(a, dict) else a
+                         for k, v in items.items() for a in (v if isinstance(v, list) else [v])]
             if not isinstance(items, list):
                 _error(errors, name, "type", f"Send {name} as a JSON array of objects, never as a string.")
                 continue
@@ -1205,7 +1215,7 @@ class ZeroSugarAgent:
                 # Not a model claim: the objective audit above still covers its text and citations.
                 self._finding_cache.setdefault(block["finding_id"], {"assertions": [], "application_text": True})
         charts = (visualization or {}).get("charts") or []
-        inventory = visible_inventory(blocks, charts)
+        inventory = visible_inventory(blocks, charts, evidence)
         rendered = rendered_source_ids(blocks)
         record_ids = sorted({r["citation_id"] for e in evidence for r in e.get("classification_records", []) or []})
 

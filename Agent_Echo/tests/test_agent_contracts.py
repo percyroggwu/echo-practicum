@@ -45,6 +45,8 @@ def accept_completeness(context, tool):
 
 def pending(tool, name):
     """Finding IDs the support tool still asks for under assertions or label_disputes."""
+    if name == "assertions":
+        return list(tool["parameters"]["properties"][name]["properties"])
     return tool["parameters"]["properties"][name]["items"]["properties"]["finding_id"].get("enum", [])
 
 
@@ -192,7 +194,7 @@ class ZeroSugarContractTests(unittest.TestCase):
         agent, result = self.review(model)
         properties = model.calls[1]["tool"]["parameters"]["properties"]
         self.assertNotIn("findings", properties)
-        self.assertEqual(properties["assertions"]["type"], "array")
+        self.assertEqual(properties["assertions"]["type"], "object")
         self.assertIn("type", agent.diagnostics["rejected_attempts"][0]["codes"])
         self.assertEqual(result.decision, "accept")
 

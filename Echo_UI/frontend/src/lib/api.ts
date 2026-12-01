@@ -155,6 +155,7 @@ export type ChartSpec = {
   y_label: string
   unit?: string
   denominator?: string
+  rows?: Record<string, unknown>[] // drawn rows after Lime's prep, when they differ from the evidence rows (set by the API)
 }
 
 export type Artifact = {

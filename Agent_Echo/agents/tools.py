@@ -110,15 +110,18 @@ class SQLReader:
             cursor = self.connection.execute(sql, parameters)
             if cursor.description is None:
                 raise ValueError("Only read-only result queries are allowed.")
-            rows = [dict(row) for row in cursor.fetchmany(101)]
+            rows = [dict(row) for row in cursor.fetchmany(301)]
         except sqlite3.Error as error:
             raise ValueError(f"Query rejected or failed: {error}") from None
         finally:
             self.connection.set_progress_handler(None, 0)
         self.counter += 1
-        return {"citation_id": f"SQL{self.counter}", "producer": "Cherry", "sql": sql,
-                "rows": rows[:100], "truncated": len(rows) > 100,
-                "scope": self.scope.__dict__, "parameters": list(parameters)}
+        result = {"citation_id": f"SQL{self.counter}", "producer": "Cherry", "sql": sql,
+                  "rows": rows[:100], "truncated": len(rows) > 100,
+                  "scope": self.scope.__dict__, "parameters": list(parameters)}
+        if len(rows) > 100:  # chart_rows is for Lime only; runtime.without_chart_rows keeps it out of model prompts
+            result.update(chart_rows=rows[:300], truncated_chart=len(rows) > 300)
+        return result
 
     def close(self):
         self.connection.close()

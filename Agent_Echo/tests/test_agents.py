@@ -12,7 +12,7 @@ from unittest.mock import patch
 from agents import AccessScope, CherryAgent, VanillaAgent
 from agents.data_access import ScopedData, open_source
 from agents.model import ConfigurationError, ModelTurn, ResponsesModel, ScriptedDemoModel, ToolCall
-from agents.runtime import Specialist, function_tool
+from agents.runtime import Specialist, function_tool, parse_decline, without_chart_rows, without_rows
 from agents.tools import SQLReader, TextSearch
 
 DATABASE = Path(__file__).resolve().parents[1] / "data" / "echo.db"
@@ -350,6 +350,34 @@ class RuntimeTests(unittest.TestCase):
              self.assertRaises(ConfigurationError) as raised:
             ResponsesModel.from_environment()
         self.assertIn("No API connection was attempted", str(raised.exception))
+
+    def test_chart_rows_split_and_never_reach_model_history(self):
+        def run(count):
+            reader = SQLReader({"t": (["n"], [(i,) for i in range(count)])}, AccessScope("M14"))
+            try:
+                return reader.execute("SELECT * FROM t")
+            finally:
+                reader.close()
+        big = run(150)
+        self.assertEqual((len(big["rows"]), big["truncated"], len(big["chart_rows"]), big["truncated_chart"]), (100, True, 150, False))
+        huge = run(350)
+        self.assertEqual((len(huge["chart_rows"]), huge["truncated_chart"]), (300, True))
+        self.assertNotIn("chart_rows", run(50))
+        bare = {k: v for k, v in big.items() if k not in {"chart_rows", "truncated_chart"}}
+        for strip in (without_chart_rows, without_rows):
+            self.assertNotIn("chart_rows", json.dumps(strip([big])))
+        self.assertEqual(len(json.dumps(without_chart_rows([big]))), len(json.dumps([{**bare, "truncated_chart": False}])))
+        self.assertEqual(len(json.dumps(without_rows([big]))), len(json.dumps(without_rows([{**bare, "truncated_chart": False}]))))
+
+    def test_decline_data_needed_is_optional_and_bounded(self):
+        base = {"reason_code": "missing_input", "reason": "No source."}
+        self.assertEqual(parse_decline(json.dumps(base)), base)
+        for value in ("monthly cells by team", None):
+            self.assertEqual(parse_decline(json.dumps({**base, "data_needed": value}))["data_needed"], value)
+        with self.assertRaises(Exception):
+            parse_decline(json.dumps({**base, "data_needed": "x" * 301}))
+        with self.assertRaises(Exception):
+            parse_decline(json.dumps({**base, "extra": 1}))
 
     def test_title_filter_by_team_name_is_rejected(self):
         table = {"contributions": (["Project_Name", "Home_Team", "Beneficiary_Team"],

@@ -305,7 +305,8 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual((result.charts, result.task_outcome["status"], len(model.histories)), ([], "declined", 1))
         facts = json.loads(model.histories[0][0]["content"])["facts"]
         self.assertEqual(facts["sources"], [{"citation_id": "SQL1", "rows": 3, "truncated": False, "columns": {
-            "Team": {"type": "text", "distinct": 1}, "Survey_Date": {"type": "text", "distinct": 3},
+            "Team": {"type": "text", "distinct": 1, "values": ["A"]},
+            "Survey_Date": {"type": "text", "distinct": 3, "values": ["2026-07-01", "2026-08-01", "2026-09-01"]},
             "Mean_Score": {"type": "numeric", "distinct": 2}, "Responses": {"type": "numeric", "distinct": 3}},
             "heatmap": {"x": "Survey_Date", "x_categories": 3, "series": "Team", "series_count": 1, "cells": 3, "fits": True, "exceeded": []}}])
         self.assertEqual((facts["limits"]["max_rows"], facts["limits"]["heatmap_max_rows"], facts["limits"]["max_series"],

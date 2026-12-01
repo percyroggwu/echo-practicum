@@ -284,11 +284,11 @@ class ScriptedDemoModel:
                 payload = json.loads(history[0]["content"])
                 blocks = {b["finding_id"]: b for b in payload.get("findings", [])}
                 known = {item.get("citation_id") for item in payload.get("evidence", [])}
-                pending = properties["assertions"]["items"]["properties"]["finding_id"].get("enum", [])
-                value = {"assertions": [{"finding_id": key, "claim": "Scripted assessment of " + key,
+                pending = list(properties["assertions"]["properties"])
+                value = {"assertions": {key: [{"claim": "Scripted assessment of " + key,
                     "kind": "proposal" if blocks[key].get("kind") == "proposal" else "factual",
                     "citation_ids": [ref for ref in blocks[key]["citation_ids"] if ref in known],
-                    "assessment": "supported", "problem": None} for key in pending],
+                    "assessment": "supported", "problem": None}] for key in pending},
                     "label_disputes": [], "new_issues": [], "safety_issue_index": None, "clarification_question": None,
                     "ratings": {name: {"score": 3, "note": "Scripted fixture score; no LLM judgment."} for name in
                         ("Accuracy", "Relevance", "Completeness", "Clarity", "Instruction Following", "Usefulness",

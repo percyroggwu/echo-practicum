@@ -26,7 +26,7 @@ QUESTION = "Show quarterly recognition survey metrics and anonymous comment exam
 
 def contradict_first(value):
     """A support review that fails the first assertion, so the draft must be revised."""
-    first = value["assertions"][0]
+    first = next(iter(value["assertions"].values()))[0]
     first.update(assessment="contradicted", problem="The cited source does not state this.")
     return value
 
@@ -100,7 +100,7 @@ class WorkflowScenarios(unittest.TestCase):
         failing = {}
 
         def support(value, n):
-            failing["id"] = value["assertions"][0]["finding_id"]
+            failing["id"] = next(iter(value["assertions"]))
             return contradict_first(value)
         result, _ = self.run_workflow(support=support)
         self.assertEqual(result.status, "partial")
@@ -163,7 +163,7 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertEqual(plans, MAX_DRAFTS)  # Lime runs every draft; nothing is reused
         self.assertEqual(result.verification["drafts_checked"], MAX_DRAFTS)
         self.assertNotEqual(result.status, "complete")
-        self.assertIn("Lime returned the same result on identical rows in draft 1", " ".join(notes))
+        self.assertIn("Lime gave the same reason_code on identical rows in draft 1", " ".join(notes))
 
     def lime_partial(self, failed, reason="Counts charted; hours left out: no monthly source."):
         """Real scripted Lime plan, then a partial result: valid charts plus failed_charts and Lime's reason."""
@@ -213,6 +213,50 @@ class WorkflowScenarios(unittest.TestCase):
         finally:
             agent.close()
 
+    def test_unchanged_chart_is_reported_with_what_it_draws(self):
+        agent = OriginalAgent(DATABASE, SCOPE, lambda name: None, "offline-scripted-demo")
+        try:
+            chart = {"kind": "bar", "source_id": "S1", "x": "g", "y": "v", "series": None, "prep": None}
+            evidence = [{"citation_id": "S1", "rows": [{"g": "a", "v": 2}, {"g": "b", "v": 3}]}]
+            agent.numeric_fingerprint = lambda candidate: "f"
+            agent.open_corrections = [{"issue": "The chart is wrong."}]
+            notes = []
+            for _ in range(2):
+                candidate = type("C", (), {"visualization": {}, "evidence": evidence, "diagnostics": {}, "answer": "a"})()
+                with patch.object(LimeAgent, "plan", return_value=VisualizationResult(charts=[dict(chart)], reason="r", mode="m", tool_trace=[])):
+                    agent.plan_chart({"include_chart": True}, candidate, "Show a chart", [], None, "f", set())
+                notes.append(agent.chart_note(None, agent.open_corrections))
+            self.assertNotIn("unchanged", notes[0])
+            self.assertIn("unchanged since draft 1", notes[1])
+            self.assertIn("2 x values from 'g'", notes[1])
+        finally:
+            agent.close()
+
+    def test_cherry_repeat_is_reported_as_no_new_evidence(self):
+        agent = OriginalAgent(DATABASE, SCOPE, lambda name: None, "offline-scripted-demo")
+        try:
+            item = {"citation_id": "S1", "sql": "select 1"}
+            child = type("Child", (), {"required_metrics": None, "team_metric_blocked": None, "handlers": {},
+                                       "draft_blocks": {}, "draft_texts": {}})()
+            child.run = lambda *a, **k: type("R", (), {"scope": agent.scope.__dict__, "evidence": [item], "status": "complete",
+                                                       "task_outcome": {}, "answer": "", "claims": []})()
+            child.numeric_coverage = lambda evidence: []
+            child.close = lambda: None
+            agent.specialists["Cherry"] = child
+            agent.planned_metrics, agent.resolved_people, agent.prepared_metrics = [], [], {}
+            agent.repair_round = 1
+            agent.child_results.append({"agent": "Cherry", "scope": agent.scope.__dict__, "evidence": [item]})
+            with patch("agents.original.asdict", lambda r: {"agent": "Cherry", "scope": r.scope, "evidence": r.evidence}),                     patch("agents.original.FactCatalog"):
+                same = agent.delegate("Cherry", "again", "numeric")
+                item2 = {"citation_id": "S2", "sql": "select 2"}
+                child.run = lambda *a, **k: type("R", (), {"scope": agent.scope.__dict__, "evidence": [item, item2], "status": "complete",
+                                                           "task_outcome": {}, "answer": "", "claims": []})()
+                new = agent.delegate("Cherry", "different", "numeric")
+            self.assertIn("no new evidence", same["no_new_evidence"])
+            self.assertNotIn("no_new_evidence", new)
+        finally:
+            agent.close()
+
     def test_reviewer_correction_with_the_chart_id_is_superseded_not_duplicated(self):
         import agents.original as original_module
         bind, real_id = original_module.bind_corrections, original_module.candidate_id
@@ -239,6 +283,27 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertEqual(chart[0]["owner"], "Lime")  # code no longer reassigns the owner from the reason code
         self.assertIn("the rows cannot be charted", chart[0]["requested_change"])
         self.assertNotIn("no detail", chart[0]["requested_change"])
+
+    def test_decline_with_data_needed_makes_cherry_the_owner_and_reaches_the_note(self):
+        decline = {**self.DECLINE, "data_needed": "monthly hours per team"}
+        result, _, notes = self.notes_of(forced=False, declined=decline)
+        chart = [c for r in result.verification["reviews"] for c in r["corrections"] if c["correction_id"].endswith("_chart")]
+        self.assertEqual(chart[0]["owner"], "Cherry")
+        self.assertIn("Lime says it needs from Cherry: monthly hours per team", chart[0]["requested_change"])
+        self.assertIn("Lime says it needs from Cherry: monthly hours per team", notes[0])
+        self.assertIn(f"Drafts remaining: {MAX_DRAFTS - 1}", notes[0])
+
+    def test_repeat_fact_keys_on_reason_code_when_lime_rewords(self):
+        calls = []
+        def lime_plan(self, *a, **k):
+            calls.append(1)
+            reason = f"reworded {len(calls)}"
+            return VisualizationResult([], "Task declined: " + reason, "m", [], {"status": "declined", "reason_code": "insufficient_evidence", "reason": reason})
+        notes = []
+        real = OriginalAgent.chart_note
+        with patch.object(LimeAgent, "plan", lime_plan),                 patch.object(OriginalAgent, "chart_note", lambda self, *a: notes.append(real(self, *a)) or notes[-1]):
+            self.run_workflow(support=lambda value, n: contradict_first(value) if n < 2 else value, question="Show a line chart of " + QUESTION)
+        self.assertIn("same reason_code on identical rows in draft 1", " ".join(notes))
 
     def test_decline_after_a_code_rejection_keeps_the_code_error_as_the_chart_message(self):
         code = "series column 'Group_Label' holds 4 distinct measures, so one y axis would mix units; re-query one query per unit"
@@ -270,7 +335,7 @@ class WorkflowScenarios(unittest.TestCase):
         self.assertGreater(plans, 1)  # Lime ran again; the decline did not end the run
         self.assertGreater(result.verification["drafts_checked"], 1)
         text = " ".join(notes)
-        for fact in ("CHART FACTS", "insufficient_evidence", "the rows cannot be charted", "Lime returned the same result on identical rows in draft 1"):
+        for fact in ("CHART FACTS", "insufficient_evidence", "the rows cannot be charted", "Lime gave the same reason_code on identical rows in draft 1"):
             self.assertIn(fact, text)
 
     def test_chart_request_matches_new_kinds(self):
