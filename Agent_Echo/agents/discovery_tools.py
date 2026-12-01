@@ -394,6 +394,37 @@ def signal_records(data, focus_hint=None, period=None):
     return records
 
 
+TEAM_SELECTION_COUNT = 5  # model-chosen people for a team pool, beside the 5 code-chosen lowest-satisfaction people
+
+
+def _thread_authors(data, thread_ids, period=None):
+    """Thread id -> (author id, sent at) of its in-period messages; ids and times only, for counts (no text reaches a model)."""
+    source = getattr(data, '_source', None)
+    if source is None or not thread_ids:
+        return {}
+    start, end = _signal_window(data, period)
+    ids, found = sorted(thread_ids), {}
+    for n in range(0, len(ids), 500):
+        chunk = ids[n:n + 500]
+        query = ('SELECT Thread_ID, Author_Employee_ID, Sent_At FROM OP_collab_messages WHERE Thread_ID IN (' +
+                 ','.join('?' for _ in chunk) + ') AND substr(Sent_At,1,10) BETWEEN ? AND ?')
+        for raw in source.execute(query, [*chunk, start, end]):
+            found.setdefault(raw['Thread_ID'], []).append((raw['Author_Employee_ID'], raw['Sent_At'] or ''))
+    return found
+
+
+def _informal_threads_replied(employee, help_rows, authors, roster):
+    """Informal help threads (no work request) where someone outside the home team wrote after the person's first message."""
+    count = 0
+    for r in help_rows.values():
+        if r['source'] != 'OP_collab_threads' or r.get('Work_Request_ID'):
+            continue
+        messages = authors.get(r['record_id'], [])
+        first = min((sent for author, sent in messages if author == employee and sent), default=None)
+        count += first is not None and any(author not in roster and sent > first for author, sent in messages)
+    return count
+
+
 def team_summary(data, focus_hint=None, period=None):
     """Factual selection lines only; slot metadata must never enter a model prompt."""
     roster = sorted(p['Employee_ID'] for p in data.roster())
@@ -406,6 +437,8 @@ def team_summary(data, focus_hint=None, period=None):
     records = signal_records(data, focus_hint, period)
     rows = _signal_rows(data, period)
     baselines = workload_baseline(data, period) if not focus else {}
+    authors = _thread_authors(data, {r['record_id'] for leads in records.values() for r in leads
+                                     if r['source'] == 'OP_collab_threads' and not r['evidence'].get('Work_Request_ID')}, period)
     lines = []
     kinds = {'OP_contributions': 'contribution', 'OP_collab_threads': 'thread_answered',
              'OP_dependency_blockers': 'blocker_resolved', 'OP_incident_handoffs': 'incident_handoff'}
@@ -447,6 +480,7 @@ def team_summary(data, focus_hint=None, period=None):
                        if r.get('Employee_ID') == employee and (not focus or refs &
                            {(ref['type'], ref['id']) for ref in r.get('work_refs', [])})}
         lines.append({'employee_id': employee, 'beneficiaries': beneficiaries,
+                      'informal_threads_replied': _informal_threads_replied(employee, help_rows, authors, roster),
                       'help_records': len(help_rows), 'recognition_events': len(recognition),
                       'quarters_with_help': len({r['quarter'] for r in help_rows.values()}),
                       'self_review_cross_team': cross_reviews,
@@ -454,7 +488,7 @@ def team_summary(data, focus_hint=None, period=None):
                       'above_baseline_weeks': len(weeks)})
     whole = [line['employee_id'] for line in lines] if focus and len(lines) <= 10 else []
     return {'lines': lines, 'lowest': lowest, 'whole_team': whole,
-            'selection_count': 0 if whole else min(10 if focus else 5, len(lines))}
+            'selection_count': 0 if whole else min(10 if focus else TEAM_SELECTION_COUNT, len(lines))}
 
 
 PREFILTER_VERSION = 'discovery-prefilter-v2'

@@ -96,7 +96,7 @@ function Dial({ score, company }: { score: Score; company?: number | null }) {
 
 /** The iceberg: help that reached the manager sits above the water, help that didn't sits below. */
 /** What a Ping found: Discovery's latest code-checked findings, shown as blips below the surface. */
-type PingState = { state: 'idle' | 'sweeping' | 'done' | 'error'; source?: 'live' | 'demo' | 'none'; asOf?: string | null; findings: DiscoveryFinding[] }
+type PingState = { state: 'idle' | 'sweeping' | 'done' | 'error'; source?: 'live' | 'demo' | 'none'; asOf?: string | null; question?: string | null; findings: DiscoveryFinding[] }
 
 // Where the blips sit over the iceberg (wide screens), in percent of the band.
 const BLIPS = [
@@ -195,6 +195,7 @@ function Iceberg({ v, quarter, onAsk, onGaps, ping, onPing, picked, onPick }: { 
               {ping.findings.length
                 ? `Discovery found ${ping.findings.length} ${ping.findings.length === 1 ? 'person' : 'people'} below the surface`
                 : 'Discovery found no one new this time'}
+              {ping.question && ` · From your question: ${ping.question}`}
             </span>
           )}
           {ping.state === 'error' && <span className="text-xs text-white/85">The ping didn't come back. Try again.</span>}
@@ -304,7 +305,7 @@ export default function HomeDashboard({
       const found = await api.teamDiscovery(manager.Manager_ID)
       // Let the sweep finish before the blips appear, even when the answer comes back at once.
       pingTimer.current = window.setTimeout(
-        () => setPing({ state: 'done', source: found.source, asOf: found.as_of, findings: (found.discovery?.findings ?? []).slice(0, BLIPS.length) }),
+        () => setPing({ state: 'done', source: found.source, asOf: found.as_of, question: found.question, findings: (found.discovery?.findings ?? []).slice(0, BLIPS.length) }),
         Math.max(0, 1700 - (Date.now() - started)),
       )
     } catch {

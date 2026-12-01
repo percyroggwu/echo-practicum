@@ -344,7 +344,7 @@ class DiscoveryAgentTests(unittest.TestCase):
         self.assertEqual(result['status'], 'partial')
 
     def test_selection_timeout_still_judges_and_refunds(self):
-        result, _, budget = self.run_agent(DiscoveryTimeout('deadline'), judgment_for('E01'))
+        result, _, budget = self.run_agent(DiscoveryTimeout('deadline'), DiscoveryTimeout('deadline'), judgment_for('E01'))
         self.assertEqual(result['status'], 'partial')
         self.assertEqual(budget.remaining()['model_calls'], 10)
 
@@ -497,9 +497,14 @@ class DiscoveryAgentTests(unittest.TestCase):
         self.assertEqual(result['status'], 'failed_budget')
         self.assertEqual((model.requests, budget.models), ([], 1))
 
-    def test_judgment_timeout_gives_failed_budget_and_full_refund(self):
-        result, _, budget = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, DiscoveryTimeout('deadline'))
-        self.assertEqual(result['status'], 'failed_budget')
+    def test_judgment_timeout_retries_once(self):
+        result, model, _ = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, DiscoveryTimeout('deadline'), judgment_for('E07'))
+        self.assertEqual(result['status'], 'findings')
+        self.assertEqual([r['tool'] for r in model.requests], ['submit_selection', 'submit_findings', 'submit_findings'])
+
+    def test_judgment_timeout_twice_gives_failed_provider_and_full_refund(self):
+        result, _, budget = self.run_agent({'selected_employee_ids': ['E05', 'E06', 'E07', 'E08', 'E09']}, DiscoveryTimeout('deadline'), DiscoveryTimeout('deadline'))
+        self.assertEqual(result['status'], 'failed_provider')
         self.assertEqual(budget.remaining()['model_calls'], 10)
         self.assertIn('Discovery could not complete the analysis.', result['section']['rendered'])
 
