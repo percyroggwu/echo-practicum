@@ -265,7 +265,8 @@ function Heatmap({ spec, rows, height }: { spec: ChartSpec; rows: Record<string,
 
 export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: ChartSpec; evidence: SqlEvidence; height?: number; runId?: string }) {
   const { kind } = spec
-  const pivoted = pivot(spec, evidence.rows)
+  const rows = spec.rows ?? evidence.rows
+  const pivoted = pivot(spec, rows)
   const { series } = pivoted
   // ISO dates, YYYY-MM and YYYY-Qn sort correctly as strings.
   const data = kind === 'line' ? [...pivoted.data].sort((a, b) => String(a[spec.x]).localeCompare(String(b[spec.x]))) : pivoted.data
@@ -314,7 +315,7 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
       </Chart>
     )
   } else if (kind === 'scatter' || kind === 'bubble') {
-    const grouped = groups(spec, evidence.rows)
+    const grouped = groups(spec, rows)
     body = (
       <ScatterChart margin={margin}>
         <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} />
@@ -340,7 +341,7 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
       </ScatterChart>
     )
   } else if (kind === 'pie') {
-    const slices = evidence.rows.map((r) => ({ name: String(r[spec.x]), value: Number(r[spec.y]) }))
+    const slices = rows.map((r) => ({ name: String(r[spec.x]), value: Number(r[spec.y]) }))
     body = (
       <PieChart>
         <Pie data={slices} dataKey="value" nameKey="name" outerRadius="75%" label={(e: { name?: string; percent?: number }) => `${e.name} ${Math.round((e.percent ?? 0) * 100)}%`} fontSize={11}>
@@ -350,7 +351,7 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
       </PieChart>
     )
   } else if (kind === 'heatmap') {
-    body = <Heatmap spec={spec} rows={evidence.rows} height={height} />
+    body = <Heatmap spec={spec} rows={rows} height={height} />
   } else return <p className="text-sm text-slate-500">Chart type not supported: {String(kind)}</p>
   // With a run to export from, clicking the chart offers to open it in Power BI, Tableau or Excel.
   const clickable = runId
@@ -370,7 +371,7 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
           <ExternalLink className="size-3" /> Open in…
         </span>
       )}
-      {asking && runId && <ExportDialog spec={spec} runId={runId} rows={evidence.rows.length} onClose={() => setAsking(false)} />}
+      {asking && runId && <ExportDialog spec={spec} runId={runId} rows={rows.length} onClose={() => setAsking(false)} />}
       <div className="text-slate-400" style={kind === 'heatmap' ? undefined : { height }}>
         {kind === 'heatmap' ? body : <ResponsiveContainer>{body}</ResponsiveContainer>}
       </div>

@@ -18,7 +18,7 @@ from .sentiment_rubric import SENTIMENT_RUBRICS, SENTIMENT_LABELS
 from .capture import checkpoint, checkpoint_progress, checkpoint_database_identity, trace as full_trace
 from .content import fragments
 from .review_delivery import safety_gate, reconcile_corrections
-from .chart_export import CHART_REQUEST
+from .chart_export import CHART_REQUEST, drawn_facts
 
 DIMENSIONS = ("Accuracy", "Relevance", "Completeness", "Clarity", "Instruction Following", "Usefulness", "Safety / Appropriateness")
 MAX_REVIEW_ATTEMPTS = 3
@@ -99,8 +99,11 @@ NOTE_LIMIT = 200
 ASSERTION_LIMIT = 12
 NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
-CHART_RULE = """Charts are chosen by Lime and validated by code. Never report a chart as missing, and never ask to
-merge, split or change charts; one or several charts are both acceptable. """
+CHART_RULE = """Lime chooses the charts and code validates them (limits, units, columns). In a chart spec a heatmap's x and
+series are its two category axes and y is the cell's color value; in a line or bar chart y is the plotted measure. Cherry
+produces new data and Lime chooses how it is drawn. A chart's "drawn" line is computed by code from the rows the chart
+draws. If a measure, series or comparison the question asked for is absent
+from every chart and table, report it (support phase: kind missing_deliverable, owner Cherry). """
 FEEDBACK_ERRORS = 16
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
 OWNERS = ["Original", "Cherry", "Vanilla", "Lime", "clarify"]
@@ -112,6 +115,8 @@ answer and visible_inventory. You do not see source evidence, so do not judge wh
 claims are true; the support phase does that.
 - Compare each part of the question with the visible answer. Requested item counts matter
   (two questions means two). Wording, order and layout are free.
+- Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a
+  roster, count or average built from it covers the team, never the whole company.
 - The authorized scope (manager, dates, teams) is complete and fixed. Never ask for other
   teams, periods or respondent identities. "All" means all records within the scope.
 - Every 'Excerpt: "..."' in the answer was copied by code from the comment it cites, so it is
@@ -149,6 +154,8 @@ ALREADY VERIFIED BY CODE - do not re-check these and do not object to them:
   not required.
 - Classification labels are stored model judgments. In assertions, take each comment's stored
   label as given; if you think a label is wrong, say so only in label_disputes.
+- Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a
+  roster, count or average built from it covers the team, never the whole company.
 - The authorized scope (manager, dates, teams) is complete and fixed. Never ask for other
   teams, managers, periods or respondent identities.
 - Objective problems code found are listed in deterministic_issues.
@@ -195,7 +202,7 @@ WHAT YOU JUDGE
 
 Do not require preferred formats, wording, extra examples or content the user did not ask
 for. Selected examples need not cover a whole category.
-""" + CHART_RULE + """An issue about a chart may only say its metric is absent from the evidence, mislabeled or a
+""" + CHART_RULE + """Chart issues so far concern a metric that is absent from the evidence, mislabeled or a
 duplicate of another chart (kind unsupported_claim, owner Lime). If the answer text promises a chart that
 visualization does not show, report that as a contradiction in the answer text.
 OUTPUT: exactly one submit_support_review call, no text before it. assertions,
@@ -243,7 +250,7 @@ def classification_records(block):
     if block.get("kind") == "table" and operation.get("type") == "sentiment_classifications":
         return operation.get("records") or []
     return None
-def visible_inventory(blocks, charts=()):
+def visible_inventory(blocks, charts=(), evidence=()):
     """What the reader sees, computed from the rendered blocks and charts (objective, not semantic)."""
     tables, examples = [], []
     for block in blocks:
@@ -258,7 +265,8 @@ def visible_inventory(blocks, charts=()):
         elif block.get("kind") == "interpretation" and block.get("quote"):
             examples.append({"finding_id": block["finding_id"], "citation_ids": block.get("citation_ids", [])})
     # Charts are listed here, not beside it: M4 C3 reviews called a rendered chart missing because the inventory omitted it.
-    visible_charts = [{k: c[k] for k in ("kind", "title", "x_label", "y_label", "unit", "denominator", "source_id") if k in c}
+    visible_charts = [{**{k: c[k] for k in ("kind", "title", "x_label", "y_label", "unit", "denominator", "source_id") if k in c},
+                       **({"drawn": d} if (d := drawn_facts(c, evidence)) else {})}
                       for c in charts if isinstance(c, dict)]
     return {"tables": tables, "literal_examples": examples, "charts": visible_charts,
             "interpretation_count": sum(b.get("kind") == "interpretation" for b in blocks),
@@ -268,6 +276,7 @@ def rendered_source_ids(blocks):
 
 
 class ZeroSugarAgent:
+    _draft_change = ""  # empty: no earlier draft to compare
     name = "ZeroSugar"
 
     def __init__(self, scope, model, mode="live", budget=None, sql_reader=None, document_lookup=None, database=None, sentiment_reports=None, sentiment_documents=None, authorized_teams=None):
@@ -689,7 +698,7 @@ class ZeroSugarAgent:
                                "additionalProperties": False}, MISSING_LIMIT),
             "suggestions": _array({"type": "string", "minLength": 1, "maxLength": NOTE_LIMIT}, 4)})
 
-    def validate_completeness(self, value, question, answer, rendered, record_ids, earlier=()):
+    def validate_completeness(self, value, question, answer, rendered, record_ids, earlier=(), charts=False):
         errors, earlier = [], {c["correction_id"]: c for c in earlier}
         expected = {"decision", "score", "rationale", "missing", "suggestions"}
         if not isinstance(value, dict) or set(value) != expected:
@@ -743,15 +752,15 @@ class ZeroSugarAgent:
             issue, ref = item["issue"], item.get("obligation_ref")
             excerpt = excerpts[item["request_ref"]]["text"]
             # Match the issue only: a whole-question excerpt names the chart even when the omission is something else.
-            if CHART_REQUEST.search(issue) and "contradict" not in issue.lower():
-                # Lime and code decide charts; Original cannot draw, so a chart omission only loops (raised_count 4 live).
-                self._normalized("chart_omission_dropped", item_index=index)
-                continue
+            about_chart = CHART_REQUEST.search(issue) and "contradict" not in issue.lower()
+            # Completeness items carry no owner: with a chart delivered, an item naming a chart is absent data (Cherry).
+            content = charts and about_chart
+            count = earlier[ref].get("raised_count", 1) + 1 if ref else None
             corrections.append({"correction_id": ref or f"C_{candidate_id(answer + issue)}_visible_{len(corrections) + 1}",
-                                **({"obligation_ref": ref, "raised_count": earlier[ref].get("raised_count", 1) + 1} if ref else {}),
+                                **({"obligation_ref": ref, "raised_count": count, "reviewer_note": self._repeat_note(count)} if ref else {}),
                                 "issue": issue, "requested_change": item["requested_change"],
                                 "request_excerpt": excerpt,
-                                "kind": "missing_deliverable", "owner": "Original", "citation_ids": [],
+                                "kind": "missing_deliverable", "owner": "Cherry" if content else "Original", "citation_ids": [],
                                 "detected_phases": ["completeness"], "missing_source_ids": named,
                                 **self._code_note("completeness", index, named, rendered)})
         decision = "revise" if corrections else "accept"
@@ -763,6 +772,11 @@ class ZeroSugarAgent:
         return {"decision": decision, "score": value["score"] if corrections or value["score"] > 1 else 2,
                 "rationale": value["rationale"], "corrections": corrections,
                 "issues": [c["issue"] for c in corrections], "suggestions": suggestions[:6]}, []
+
+    def _repeat_note(self, count, note=None):
+        # Information for the reviewer and Original; the reviewer still decides whether the item stays open.
+        since = f"; since the last draft: {self._draft_change}" if self._draft_change else ""
+        return " | ".join(filter(None, [note, f"raised {count} times{since}"]))
 
     def _named_ids(self, ids, record_ids, errors, path):
         if not isinstance(ids, list) or any(key not in record_ids for key in ids):
@@ -813,8 +827,7 @@ class ZeroSugarAgent:
         # Flat lists, not an object keyed by finding ID: a keyed object was sent back as an
         # escaped JSON string in every truncated v8 attempt of the 2026-11-03 smoke run.
         plain, tables = self.pending_findings(blocks)
-        assertion = {"finding_id": _ids([b["finding_id"] for b in plain]),
-                     "claim": {"type": "string", "minLength": 1, "maxLength": CLAIM_LIMIT},
+        assertion = {"claim": {"type": "string", "minLength": 1, "maxLength": CLAIM_LIMIT},
                      "kind": {"type": "string", "enum": ["factual", "proposal"]},
                      "citation_ids": _enum_array(sorted({k for b in plain for k in b["citation_ids"]}), 16),
                      "assessment": {"type": "string", "enum": ["supported", "contradicted", "insufficient_evidence"]},
@@ -838,10 +851,12 @@ class ZeroSugarAgent:
             issue["obligation_ref"] = {"type": ["string", "null"], "enum": [*(item["correction_id"] for item in obligations), None]}
         note ={"type": "string", "minLength": 1, "maxLength": NOTE_LIMIT}
         properties = {
-            "assertions": {"type": "array", "minItems": 1 if plain else 0,
-                           "maxItems": min(128, ASSERTION_LIMIT * len(plain)),
-                           "items": {"type": "object", "properties": assertion, "required": list(assertion),
-                                     "additionalProperties": False}},
+            # Keyed by plain finding ID so strict mode requires at least one assertion for every finding.
+            "assertions": {"type": "object", "required": [b["finding_id"] for b in plain], "additionalProperties": False,
+                           "properties": {b["finding_id"]: {"type": "array", "minItems": 1, "maxItems": ASSERTION_LIMIT,
+                                                            "items": {"type": "object", "properties": assertion,
+                                                                      "required": list(assertion), "additionalProperties": False}}
+                                          for b in plain}},
             "label_disputes": _array({"type": "object", "properties": dispute, "required": list(dispute),
                                       "additionalProperties": False},
                                      sum(len(classification_records(b)) for b in tables)),
@@ -897,6 +912,9 @@ class ZeroSugarAgent:
         grouped = {b["finding_id"]: [] for b in plain + tables}
         for name in ("assertions", "label_disputes"):
             items = value.get(name, [])
+            if name == "assertions" and isinstance(items, dict):  # schema form: {finding_id: [assertion, ...]}
+                items = [{**a, "finding_id": k} if isinstance(a, dict) else a
+                         for k, v in items.items() for a in (v if isinstance(v, list) else [v])]
             if not isinstance(items, list):
                 _error(errors, name, "type", f"Send {name} as a JSON array of objects, never as a string.")
                 continue
@@ -951,9 +969,6 @@ class ZeroSugarAgent:
                 # Labels are disputed only in label_disputes, where a defensible one is dropped. Luna 67 raised
                 # a label it called defensible here instead; no role can relabel it, and the repair truncated.
                 self._normalized("label_issue_outside_disputes_dropped", item_index=index)
-            elif issue is not None and issue["owner"] == "Lime" and issue["kind"] != "unsupported_claim":
-                # Lime chose the charts and code validated them; only a wrong metric is a chart objection.
-                self._normalized("chart_layout_issue_dropped", item_index=index)
             elif issue is not None:
                 issues.append(issue)
         for issue in issues:
@@ -1200,9 +1215,18 @@ class ZeroSugarAgent:
                 # Not a model claim: the objective audit above still covers its text and citations.
                 self._finding_cache.setdefault(block["finding_id"], {"assertions": [], "application_text": True})
         charts = (visualization or {}).get("charts") or []
-        inventory = visible_inventory(blocks, charts)
+        inventory = visible_inventory(blocks, charts, evidence)
         rendered = rendered_source_ids(blocks)
         record_ids = sorted({r["citation_id"] for e in evidence for r in e.get("classification_records", []) or []})
+
+        now = {"evidence": sorted(str(e.get("citation_id")) for e in evidence),
+               "charts": sorted(json.dumps(c, sort_keys=True, default=str) for c in charts)}
+        last = getattr(self, "_last_draft", None)
+        self._draft_change = "" if last is None else (
+            f"evidence {'changed' if last['evidence'] != now['evidence'] else 'unchanged'} "
+            f"({len(now['evidence'])} items), charts {'changed' if last['charts'] != now['charts'] else 'unchanged'} "
+            f"({len(now['charts'])})")
+        self._last_draft = now
 
         # Phase 1: visible completeness, without evidence.
         checkpoint_progress(getattr(self, "review_checkpoint", None), phase="completeness")
@@ -1213,10 +1237,11 @@ class ZeroSugarAgent:
         earlier = [c for c in previous_corrections or [] if c.get("kind") == "missing_deliverable"]
         if earlier:
             visible["earlier_corrections"] = [{k: c.get(k) for k in ("correction_id", "issue", "requested_change", "request_excerpt")}
+                                              | {"raised_count": c.get("raised_count", 1), "since_last_draft": self._draft_change}
                                               for c in earlier]
         completeness = self.deliver("completeness", COMPLETENESS_INSTRUCTIONS, visible,
             lambda: self.completeness_tool(question, record_ids, earlier),
-            lambda value: self.validate_completeness(value, question, answer, rendered, record_ids, earlier), budget, identity)
+            lambda value: self.validate_completeness(value, question, answer, rendered, record_ids, earlier, bool(charts)), budget, identity)
         if completeness is None:
             self._protocol_stop("completeness", identity)
             raise RuntimeError("Completeness verifier did not return a valid structured verdict (review delivery protocol exhausted).")
@@ -1251,6 +1276,8 @@ class ZeroSugarAgent:
             "obligations": [{**{k: item.get(k) for k in ("correction_id", "kind", "owner", "issue", "requested_change",
                                                           "request_excerpt", "origin_finding_id", "code_note")},
                              "detected_phases": item.get("detected_phases", []),
+                             **({"raised_count": item["raised_count"], "since_last_draft": self._draft_change}
+                                if item.get("raised_count") else {}),
                              "original_response": responses.get(item["correction_id"])} for item in obligations],
             "pending_numeric_requests": numeric, "computed_comparisons": comparisons,
             "task_outcomes": task_outcomes or [], "require_actionable": require_actionable,
@@ -1264,7 +1291,7 @@ class ZeroSugarAgent:
             "pending_numeric_count": len(numeric), "require_actionable": require_actionable,
             "finding_count": len(blocks), "classification_findings": sum(classification_records(b) is not None for b in blocks)}
         ctx = {"question": question, "blocks": blocks, "evidence": evidence, "obligations": obligations, "numeric": numeric,
-               "record_ids": record_ids, "rendered": rendered, "require_actionable": require_actionable,
+               "record_ids": record_ids, "rendered": rendered, "require_actionable": require_actionable, "charts": bool(charts),
                "ask_actions": self.asks_actions(blocks, require_actionable)}
         checkpoint_progress(getattr(self, "review_checkpoint", None), phase="support")
         support = self.deliver("support", instructions, payload,
@@ -1299,7 +1326,7 @@ class ZeroSugarAgent:
         for item in support["issues"]:
             ref = item.get("obligation_ref")
             corrections.append({"correction_id": ref or f"C_{candidate_id(answer + item['issue'])}_support_{item['index'] + 1}",
-                **({"obligation_ref": ref, "raised_count": raised(ref), "reviewer_note": support["obligations"][ref]["note"]}
+                **({"obligation_ref": ref, "raised_count": raised(ref), "reviewer_note": self._repeat_note(raised(ref), support["obligations"][ref]["note"])}
                    if ref else {}),
                 "issue": item["issue"], "kind": item["kind"], "owner": item["owner"],
                 "requested_change": item["requested_change"], "citation_ids": item["citation_ids"],
@@ -1380,7 +1407,8 @@ class ZeroSugarAgent:
             status = STATUS_MAP[judged["status"]]
             reviews.append({"correction_id": item["correction_id"], "status": status, "reason": judged["note"], "replacement_id": None})
             if status == "unresolved" and not any(c["correction_id"] == item["correction_id"] for c in corrections):
-                corrections.append({**deepcopy(item), "reviewer_note": judged["note"], "raised_count": raised(item["correction_id"])})
+                corrections.append({**deepcopy(item), "reviewer_note": self._repeat_note(raised(item["correction_id"]), judged["note"]),
+                                    "raised_count": raised(item["correction_id"])})
         for request in support["numeric_reviews"]:
             if request["decision"] != "not_required":
                 corrections.append({"correction_id": f"C_{candidate_id(answer)}_{request['request_id']}", "issue":

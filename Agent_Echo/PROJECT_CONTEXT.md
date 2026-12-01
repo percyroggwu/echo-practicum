@@ -194,6 +194,46 @@ Lime's model declined before code checked any spec. G1: on a requested chart wit
 a code rejection is refused once, and Lime must submit a spec for code to check (`lime.py` `_plan`). See §8 of the round 4
 report.
 
+**Round 6 fixes (H1, H3, H4, D1-D3).** Heatmap axis swap relabels x; Original must re-ask Cherry for a Cherry-owned chart
+failure; Cherry compares sides with the same filters; Discovery follows the shared 429 cooldown, gets one deadline-bounded
+429 retry and sees code record facts in its judgment. See §9 of the round 4 report.
+
+**Round 7 fixes.** Cherry receives the code's ChartError text (not Lime's decline prose) on every repair path. A review
+item saying a requested measure or series is absent from the delivered charts is kept as a Cherry correction. A chart
+whose unit names two unit kinds is rejected. Discovery's dispute check and `record_facts.hidden_items` follow the
+judgment rule: unrecognized work counts as hidden only when it was not formally requested, or when its partner praise
+was not shared. Open: `check_finding` does not enforce the formal-request rule. See §10 of the round 4 report.
+Round 8 (same day): `hidden_items` also counts informal cross-team units (threads, blockers, incidents), the
+work planted as hidden; 0 is not proof of recognition. ZeroSugar reads a heatmap's y as the cell value, not an axis.
+
+**Design rule (round 9).** Code checks facts and format or gives the model information; it never forces, blocks,
+drops or rewrites a model's judgment, and retries are deltas. Applied: Discovery gets per-person `hidden_units` and a
+delta repair of only the findings that failed a check (the forced dispute retry is gone); Lime gets code-computed
+source facts and limits instead of the G1 override, and validates each chart separately; Original publishes valid
+charts, keeps Lime's reason and gets notes instead of the H3 block and `chart_unfixable` stop; ZeroSugar keeps every
+reviewer item with its owner, states chart facts without prohibitions, and marks repeats. See §12 of the round 4
+report and `AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md`.
+
+**Round 10 (2026-11-30).** All model calls ran without reasoning since the move to the Azure Responses path; Discovery,
+Original and Lime now send `reasoning.effort` low (`AGENT_OVERRIDES`). Heatmap orientation and limits come from one
+`heatmap_fit` helper shared by validation and Lime's facts. Original coordinates chart repairs from facts: the reuse of
+a stored Lime decline, the stop on a specialist decline, the chart-only skip, owner routing and `CHART_SHAPES` /
+`chart_data_task` are gone, and Cherry's chart rules are the single place for result shapes. Discovery counts units
+from all period records and shows whole units with the partners' thread messages as context. See §13 of the round 4
+report.
+
+**Round 11 (2026-11-30).** Charts fell to 30% delivered because a Lime decline was owned by Lime and Original stopped
+re-asking Cherry. Now Lime declares `prep` ops (`where`, `pivot`, `unpivot`, `select`, `sort`) that code applies
+before validation and export, reads up to 300 `chart_rows`, and may state `data_needed`, which makes Cherry the
+correction's owner. Cherry always returns long rows. See §14 of the round 4 report.
+
+**Round 12 (2026-11-30).** 75% complete and 86% of charts delivered (16 runs), but the correct chart was visible to the
+user in 9 of 14 chart runs. Bubbles rendered empty because the web and the CSV/Tableau export drew un-prepped rows; now
+they draw the post-prep rows Lime validated (`chart_export.drawn_rows`; restart the server). Code also tells ZeroSugar
+and Original what a chart draws (`drawn_facts`), all three reviewers are told every SQL table is already limited to the
+authorized team, Cherry's prepared-evidence note is reference only, and ZeroSugar's support schema requires an
+assertion per finding. Discovery selection change not applied (pending). Not Live-tested. See §15 of the round 4 report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from agents.connections import DEFAULT_CONFIG, ModelRegistry
-from agents.model import ChatModel, ConfigurationError
+from agents.model import ChatModel, ConfigurationError, ResponsesModel
 from agents.request_pacing import RequestPacer, request_deadline, retry_after_seconds, shared_pacer
 from agents.runtime import RunBudget
 
@@ -97,6 +97,19 @@ class RequestPacingTests(unittest.TestCase):
         second.acquire()
         self.assertEqual(self.clock.now, 130)
 
+    def test_interval_zero_profile_waits_for_shared_deferral_without_spacing_others(self):
+        paced = shared_pacer("https://offline.invalid/v1", "offline-key", 20)
+        follower = shared_pacer("https://offline.invalid/v1", "offline-key", 0)
+        self.assertEqual(paced.interval, 20)  # interval 0 cannot weaken the paced profiles
+        follower.acquire()
+        follower.acquire()
+        self.assertEqual(self.clock.waits, [])  # no spacing of its own
+        paced.defer(40)  # another profile met HTTP 429
+        follower.acquire()
+        self.assertEqual(self.clock.now, 140)
+        paced.acquire()
+        self.assertEqual(self.clock.now, 140)  # the follower did not push the paced profile's slot
+
     def test_429_retry_after_delays_retry_and_counts_actual_requests(self):
         starts = []
         def create(**kwargs):
@@ -110,6 +123,31 @@ class RequestPacingTests(unittest.TestCase):
         self.assertEqual(starts, [100, 165.5])
         self.assertEqual(model.request_count, 2)
         self.assertEqual(model.successful_requests, 1)
+
+    def test_discovery_retries_one_429_inside_its_deadline_and_not_past_it(self):
+        from agents.connections import DISCOVERY_OVERRIDES
+        from agents.request_pacing import call_deadline
+        self.assertEqual(DISCOVERY_OVERRIDES["rate_limit_retries"], 1)
+        for retry_after, ok in (("5", True), ("500", False)):
+            calls = []
+            def create(**kwargs):
+                calls.append(self.clock.now)
+                if len(calls) == 1:
+                    raise RateError(retry_after=retry_after)
+                return response()
+            client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+            model = ChatModel(client, "offline-model", request_pacer=RequestPacer(0), rate_limit_retries=1)
+            tokens = (request_deadline.set(self.clock.now + 135), call_deadline.set(self.clock.now + 135))
+            try:
+                if ok:
+                    self.assertEqual(model.respond("Instructions", [], []).text, "ok")
+                    self.assertEqual(len(calls), 2)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        model.respond("Instructions", [], [])
+                    self.assertEqual(len(calls), 1)
+            finally:
+                call_deadline.reset(tokens[1]); request_deadline.reset(tokens[0])
 
     def test_responses_profile_is_paced_and_retries_429(self):
         starts, options = [], []
@@ -254,15 +292,53 @@ class RequestPacingTests(unittest.TestCase):
             self.assertEqual(fields["seconds"], waited)
             self.assertEqual(fields["retry_after_header_seconds"], None if header is None else float(header))
 
+    def test_later_retry_wait_is_not_multiplied(self):
+        starts = []
+        def create(**kwargs):
+            starts.append(self.clock.now)
+            if len(starts) < 3:
+                raise RateError(retry_after="2")
+            return response()
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        ChatModel(client, "offline-model", request_pacer=RequestPacer(1), rate_limit_retries=2).respond("Instructions", [], [])
+        self.assertEqual(starts[2] - starts[1], 2.5)
+
     def test_invalid_pacing_is_rejected_before_credentials_are_read(self):
         for values in ({"request_interval_seconds": -1}, {"request_interval_seconds": float("nan")},
-                       {"request_interval_seconds": True}, {"request_interval_seconds": 0},
+                       {"request_interval_seconds": True},
                        {"rate_limit_retries": 4}, {"rate_limit_retries": True}, {"max_retries": 1}):
             with self.subTest(values=values), patch.object(ModelRegistry, "_key", side_effect=AssertionError("No key read")):
                 registry = ModelRegistry(force_profile="apinex_test", env_file=None)
                 registry.config["profiles"]["apinex_test"].update(values)
                 with self.assertRaises(ConfigurationError):
                     registry.get("Original")
+
+
+class ResponsesReasoningTests(unittest.TestCase):
+    def test_reasoning_effort_is_sent_validated_and_rejection_is_explicit(self):
+        sent = []
+        done = SimpleNamespace(status="completed", output=[], output_text="ok", usage=None)
+        client = SimpleNamespace(responses=SimpleNamespace(create=lambda **kw: sent.append(kw) or done))
+        ResponsesModel(client, "m", reasoning_effort="low").respond("i", [], [])
+        ResponsesModel(client, "m").respond("i", [], [])
+        self.assertEqual(sent[0]["reasoning"], {"effort": "low"})
+        self.assertNotIn("reasoning", sent[1])
+        with self.assertRaises(ConfigurationError):
+            ResponsesModel(client, "m", reasoning_effort="max")
+
+        class BadRequestError(Exception):
+            param = "reasoning.effort"
+        def reject(**kw):
+            raise BadRequestError("unsupported")
+        model = ResponsesModel(SimpleNamespace(responses=SimpleNamespace(create=reject)), "m", reasoning_effort="low")
+        with self.assertRaisesRegex(ConfigurationError, "reasoning.effort"):
+            model.respond("i", [], [])
+
+    def test_registry_gives_reasoning_to_discovery_original_and_lime_only(self):
+        registry = ModelRegistry(force_profile="gw_azure", env_file=None)
+        got = {a: registry.config["profiles"][registry.profile_for(a)] for a in ("Discovery", "Original", "Lime", "Cherry")}
+        self.assertEqual([(p.get("reasoning_effort"), p.get("max_output_tokens")) for p in got.values()],
+                         [("low", 6000), ("low", 5000), ("low", 5000), (None, got["Cherry"].get("max_output_tokens"))])
 
 
 if __name__ == "__main__":

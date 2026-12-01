@@ -343,3 +343,267 @@ Tests: 5 new in `test_visuals_rag` (47 OK). These modules also pass:
 - `test_agents`, `test_cherry_chart_rules`, `test_ui_chart_exports` (76 OK).
 
 Not verified in Live.
+
+## 9. Live round 6 and fixes H1, H3, H4, D1, D2, D3 (2026-11-29)
+
+Round 6 ran 13 questions from 05:03 to 05:28 local, on commit `fd0ff30`. Three Sonnet agents analysed the runs.
+
+**Charts.** G1 worked:
+- **Heatmap:** all 3 runs show all 31 partner teams, with no top 12.
+- **Bubble:** both runs complete in about 51 s, with all 31 teams labelled.
+- **Jonah count:** all 3 runs return 8 contributions and 117 hours.
+
+**Discovery.** It failed in 3 of 12 Live runs, each on an HTTP 429 at about 20 s:
+- **Back-to-back questions.** The previous question's tokens were still inside the per-minute window.
+- **No shared cooldown.** Discovery had no pacer, so it ignored the cooldown that other agents' 429s set.
+- **Systematic retry.** Every first judgment contradicted the records and forced a full schema retry, and that
+  retry was the call that failed.
+
+**New chart problems.**
+- **Heatmap axis label.** The heatmap axis swap kept the model's x label ("Month" over partner teams).
+- **Mixed-unit tables.** Cherry kept merging units into one table, and Original redrafted without re-asking Cherry.
+- **Unequal filters.** One team average used all contributions against Jonah's other-team ones (5.74 instead of
+  4.97).
+
+**Applied (general, no extra Lime calls):**
+
+| # | Change | Files |
+|---|---|---|
+| H1 | When code swaps heatmap axes, `x_label` becomes the new x column made readable. The heatmap data shape asks for descriptive category column names | `lime.py`, `original.py` `CHART_SHAPES` |
+| H3 | While a chart failure owned by Cherry is pending in a repair round, `submit_answer` is rejected (`chart_data_required`) until `ask_cherry` runs with the code's failure text. A repeated chart failure on unchanged numbers ends repairs (`chart_unfixable`) | `original.py` |
+| H4 | Cherry's instructions: when comparing a person or group with others, apply the same filters to every side | `cherry.py` |
+| D1 | Every model shares its credential's pacer. An interval-0 profile (Discovery) follows the 429 cooldown (`CooldownFollower`) without spacing or delaying others | `connections.py`, `request_pacing.py` |
+| D2 | Discovery gets one 429 retry at Retry-After + 0.5 s, refused when the wait would pass its call deadline | `connections.py` `DISCOVERY_OVERRIDES`, `model.py` |
+| D3 | Discovery's judgment input carries `record_facts` for every person in the pool (about 1.7k chars for 10 people), with a note that unrecognized items rule out `already_recognized` and `no_hidden_work` unless the evidence says otherwise | `discovery.py` |
+
+**Not applied.** A shared token-per-minute budget across agents and runs, the root fix for 429s.
+
+**Advice for Live testing.** Leave 30-60 s between questions, so the per-minute window empties.
+
+**Tests.** 13 modules, 230 tests, OK. One validation test was updated, because interval 0 with retries is now
+valid. Not verified in Live.
+
+## 10. Live round 7 and fixes (2026-11-29, branch `live-round6-fixes`)
+
+Round 7 ran 11 Live questions from 05:59 to 06:29 local, on commit `35bd974`.
+
+| Area | Result |
+|---|---|
+| Overall | 10 runs complete |
+| Heatmap | Both runs show 31 teams with the right x label, in about 51 s |
+| Numbers | Match ground truth in every run |
+| Discovery | Answered in all 11 runs; no 429 hit it |
+| Charts | Three runs lost a requested chart or series without a warning (see below) |
+
+The three chart losses:
+- **`860eaa`.** The hours chart was missing. ZeroSugar flagged it, and `chart_omission_dropped` removed the flag.
+- **`830bf9`.** One chart mixed counts and a percent, with unit "Count or percent".
+- **`712410`.** The team-average line was missing, and `chart_layout_issue_dropped` removed the flag.
+
+One run (`c3cdef`) was partial on `workflow_call_limit`. Cherry had received Lime's decline prose instead of the
+code's "one query per unit", and spent two repair rounds on it.
+
+**Discovery check corrected.** The model's team-run rejections of Amira and Maya were correct under its own rules:
+- All their cross-team work was under a formal work request.
+- The partner praise had been shared with the manager.
+
+The code check (`disputed_rejections`) and the D3 note judged "hidden" only by a missing recognition event. That
+forced a false retry in every team run.
+
+Code now uses the judgment rule. A contribution is hidden when:
+- it has no recognition event, **and**
+- it was either not formally requested, or its partner praise was not shared.
+
+`record_facts` reports `hidden_items` instead of `unrecognized_items`. The replay of the logged pools gives 0
+disputes, including Jonah, whose Q2 work was all formally requested.
+
+**Applied:**
+
+| # | Change | Files |
+|---|---|---|
+| 1 | When Lime declines after a code rejection, Cherry gets the code's ChartError text and owner on every repair path. Lime stores the message and owner in `rejected_attempts` | `original.py` `plan_chart`, `lime.py` |
+| 2 | With a chart delivered, a review item saying a requested measure, series or comparison is absent is kept as a correction owned by Cherry. Layout complaints, and missing-chart items when no chart exists, are still dropped. A layout-word regex is marked `shortcut:` | `zero_sugar.py` |
+| 3 | A chart whose `unit` or `y_label` names more than one unit kind (for example "Count or percent") is rejected, owner Cherry. Checked against every unit string in past artifacts | `lime.py` `unit_kinds` |
+| 4 | Discovery's hidden-work rule, as above. The UI line reads "{h} the manager may not see", with a fallback for old artifacts | `discovery_checks.py`, `discovery.py`, UI `DiscoverySection.tsx`, `api.ts` |
+
+**Tests.** 13 modules, 271 tests, OK. The frontend build passes. Not verified in Live.
+
+**Open point.** Discovery's Jonah finding (`CON059438`, Order Fulfillment, praise shared) is formally requested
+work with shared praise, which its own rules say not to report. `check_finding` does not enforce that rule.
+
+## 11. Live round 8 (on `ca24431`) and fixes (commit `01d31cd`) (2026-11-29)
+
+Round 8 ran 8 questions from 07:59 to 08:12 local, on commit `ca24431` (8 execution logs in that window; the fixes below became commit `01d31cd`). Two Sonnet agents analysed the runs.
+
+- **Jonah.** Discovery said "no findings" in all 4 Jonah runs. The §10 rule counted only formal contributions, and
+  Jonah's planted hidden work is informal (threads with Customer Renewals). So `hidden_items` was 0 for everyone, and
+  the model read 0 as "already recognized".
+- **Team runs.** Luca and Zoe were found; Jonah was not.
+- **Heatmaps.** Both ended partial. ZeroSugar flagged the valid mapping "y = Value, series = Month" on every draft
+  until the draft limit.
+
+**Applied:**
+- `hidden_items` also counts informal cross-team units (threads, blockers, incidents), judged with the same rule.
+- FACTS_NOTE says 0 is not proof of recognition.
+- The team lead count is labelled `work_items`, not `hidden_items`.
+- The UI line adds contributions and help threads.
+- ZeroSugar is told how a heatmap spec reads.
+
+Replay on M14 Q2: Jonah 4, Luca 1, Zoe 1, the decoy E1254 0; 18 of 35 people above 0.
+
+## 12. Live round 9 and the A/B/C design rule (2026-11-29)
+
+Round 9 ran 10 questions from 19:44 to 20:09 local, on commit `01d31cd`.
+
+| Area | Result |
+|---|---|
+| Heatmap | 2 of 2 complete: 84 cells, sum 174, 45-50 s. No ZeroSugar mapping item |
+| Bubble | Complete, 31 teams |
+| Numbers | Correct in 9 of 10 runs. In run `200855_5496e4` (log `20261130_010855_0269cffe86de`) the line chart used team-average denominators 29/30/27 (values 1.862 / 2.167 / 2.037) instead of 35 |
+| Discovery, Jonah runs | 7 runs. Jonah has a finding in 5 (`194826`, `195331`, `195931`, `200350`, `200855`), but `200855` ended Discovery status `partial`; 4 ended with status `findings`. Only 1 had all expected actions |
+| Discovery, team runs | Luca and Zoe in 3 of 3, Cameron in 2 of 3, Jonah in none; the decoy never |
+
+**Run counts.** Questions launched in the UI per round (rounds 5-9): 8, 13, 11, 8, 10. Runs with an execution log, counted by the logs in each round's time window: 8, 12, 11, 8, 10 (round 6 has one UI question without a log). The auditor counted 7 for round 8; I count 8.
+
+**Line chart, run `200855` (M1 of the auditor).** The team average was not solved in every run. SQL1 had 35 (1.543 / 1.857 / 1.571), but Lime chose SQL2, which divides by the active people of each month. The run still ended `complete`. Cause: F6 is a prompt instruction, not a code check, and Lime had no roster size. **Applied 2026-11-30 (B):** Lime's facts block carries `roster_size` and, per source whose Denominator differs from it, a note such as "Denominator 27/29/30; roster in scope 35. An average per person over the roster divides by 35." Nothing is rejected; Lime chooses the source. No Live test yet. For demos, use the line charts of `194826`, `195526` or `200350` (denominator 35), not `200855`.
+
+**Cost, input tokens only** (from the logs; waits are the 429 retries):
+
+| Run | Calls | Input | 429 | 429 wait | Wall |
+|---|---|---|---|---|---|
+| Round 4 heatmap `032433` | 25 | 267,619 | 12 | 106.6 s | 204.8 s |
+| Heatmap `194458` | 13 | 99,720 | 2 | 8.9 s | 45.1 s |
+| Heatmap `195226` | 14 | 109,382 | 3 | 12.9 s | 50.4 s |
+| Bubble `194606` | 16 | 111,129 | 2 | 41.1 s | 93.5 s |
+
+The earlier "~259k" for the round 4 heatmap was wrong; the log says 267,619. The C1 wait is (Retry-After + 0.5) x (retry number): bubble `194606` retry 2 waited 35.0 s on a 17.0 s header; round 5 heatmap `092116` retry 3 waited 46.3 s on a 14.9 s header. Changed 2026-11-30 to a flat Retry-After + 0.5 s on every retry: in the logs, 1 of 66 retries after a header under 2 s got another 429, so no floor was added.
+
+**Design rule set by the owner.** Code checks facts and format (A) or informs the model (B). It never forces,
+blocks, drops or rewrites the model's judgment (C). Retries are deltas. Every mechanism and fix was labelled; C
+mechanisms were removed or converted, including G1 (§8) and H3 (§9).
+
+**Applied** (failure, then fix and type):
+- **Discovery's first judgment rejected Jonah** despite 4 hidden units; it got counts only. Fix: per-person
+  `hidden_units` (id, partner, record ids, why) in the judgment input (B).
+- **The forced dispute retry** led the model to switch to an unchecked reason. Fix: removed; the dispute is recorded
+  only (C removed).
+- **The retry rewrote everything** and lost a valid finding. Withheld findings got no feedback. Fix: a delta repair
+  in the existing retry slot. Only the failed findings are sent, each with its failed check and the relevant records.
+  The model revises or withdraws, and code replaces only those (B).
+- **Lime declined every chart before trying** (80 cells counted, 84 real, limit 100). Fix: G1 removed; Lime gets
+  code-computed rows, columns, distinct counts and limits (C to B).
+- **One invalid chart dropped a valid one.** Fix: per-chart validation; valid charts publish and failed ones reach
+  their owner (A+B).
+- **Counts and hours were mixed in one column.** Fix: "one query per unit" for Cherry; the error lists each series
+  with its unit (B).
+- **The requested hours chart was never built.** Lime's reason was lost and old evidence was reused. Fix: the reason
+  is kept; no reuse while a requested chart is open; the repair note says what was reused (A+B).
+- **The reviewer repeated the same item.** Fix: the item carries its raise count and what changed since the last
+  draft (B).
+- **Other C mechanisms removed or converted:**
+  - H3 block, now a note.
+  - `chart_unfixable` stop, now a note.
+  - ZeroSugar regex drops and the owner reassignment.
+  - CHART_RULE prohibitions, rewritten as facts.
+
+**Tests.** From `Agent_Echo/tests`: `PYTHONPATH=.. ../.venv/Scripts/python.exe -m unittest test_discovery_phase3 test_discovery_phase4 test_discovery_phase6 test_ui_live_story test_visuals_rag test_workflow_scenarios test_cherry_chart_rules test_sentiment_workflow_repairs test_zero_sugar_charts test_agent_contracts test_discovery_t65_runners`. Result: 237 tests, 235 pass. The 2 failures are in `test_agent_contracts` (`ZeroSugarContractTests`) and expect the old reviewer note text; not updated. Two small fixes came first: `getattr` in `repair_round` (`original.py`) and an expectation in `test_discovery_phase4`. Not verified in Live. Details for the auditor:
+[AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md](AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md).
+
+## 13. Live round 10 (on `e1acfc3`) and root-cause fixes (2026-11-30)
+
+Round 10 ran 15 questions from 09:24 to 11:05 local. No team question ("Who on my team helped...") was run.
+
+| Area | Result |
+|---|---|
+| Numbers | Correct in every run; the team average used 35 everywhere (1.543 / 1.857 / 1.571) |
+| Bubble | Complete and correct |
+| 429 wait | Header + 0.5 s on every retry; no run failed on a 429 |
+| Heatmap | 1 of 5 complete, and that one merged teams into 11 + "Other". Lime declined "31 series > 12"; Cherry then cut to 12 partner teams |
+| Jonah bar | 2 of 4 complete. Cherry mixed contributions and hours in one Value column in 3 of 4 runs |
+| Discovery, Jonah subject | Jonah found in 4 of 9 runs; on identical input, 1 of 4 bar runs found him, the other 3 said `workload_only` in ~37 output tokens |
+
+**Root causes** (4 analysis agents, then a challenge round on every proposal):
+- **No reasoning.** All 606 model calls had `reasoning_tokens` 0. Logs up to 2026-11-13 had reasoning (another provider). `ModelRegistry.get` passed `reasoning_effort` only on the Chat path, never to `ResponsesModel`. Every agent decided in one pass.
+- **Heatmap.** Lime compared the raw 31 partner teams with the 12-series limit. Code would have put the 31 on x (limit 36) and accepted 84 cells. G1 had hidden this by forcing a submission; its removal in round 9 exposed it. The limit 12 was a literal in 3 places, and Cherry's prompt said "aggregate if larger" (48 rows) with no heatmap exception.
+- **Coordination.** The round 9 reuse guard covered one of two paths: `same_evidence_same_failure` still returned a stored Lime decline without calling Lime. Code also stopped the run on a specialist decline with drafts left (`3bb392`, after ZeroSugar had accepted the findings), skipped Original's turn on chart-only repairs, routed owners and wrote instructions to Cherry.
+- **Mixed units.** Cherry followed Original's task ("a single bar chart ... Category, Group_Label, Value ... UNION ALL"). Original copied the code-appended `CHART_SHAPES` text and the "one query per chart" correction; Cherry's prompt had both "one query per chart" and "one query per unit".
+- **Discovery.** Besides reasoning: the item cap kept one record per thread and spent slots on empty rows; `hidden_units` and `record_facts` were counted from the capped items (team mode told the model a wrong count); partner messages in the person's threads (the request and the impact reply) never reached the model; `workload_only` was chosen at 0 weeks above range. No ids are hardcoded, but earlier fixes were each checked on Jonah in one run.
+
+**Applied** (type):
+- Reasoning `low` on the Responses path for Discovery (max output 6000), Original and Lime (5000) through `AGENT_OVERRIDES` in `connections.py`; a provider rejection of `reasoning` raises a clear `ConfigurationError`, with no silent fallback. Cherry and ZeroSugar are unchanged (TPM).
+- One `heatmap_fit` helper (orientation and limits) used by both `validate_visuals` and `source_facts`; each two-category source shows "x = Partner_Team (31), series = Month (3), 84 cells, fits". The limit sentences left Lime's prompt; `HEATMAP_SERIES` replaces the literal 12. Cherry: "a heatmap is one row per cell, up to 100 rows; do not drop or merge categories" (B).
+- Removed C paths in `original.py`: the `same_evidence_same_failure` reuse, the `requested_specialist_declined` stop, the `chart_only_repair` skip, owner routing by reason code, the "Re-query ..." instruction, `CHART_SHAPES` / `chart_data_task`, and the per-round delegation narrowing. Code still runs Lime when evidence changed or a chart correction is open. Original gets CHART FACTS: Lime's outcome and reason, the validator message, the owner Lime or the validator named, "same result on identical rows in draft N", "Cherry was not asked in the last round". The declined-call cache now tells Original it is the stored result. Stops: draft limit, budget reserve, missing reviewer explanation, clarification (B).
+- Cherry: one rule, "one execute_sql query per unit ... X_Label, Group_Label, Value of a single unit"; the roster denominator and histogram rules moved from the deleted code text into Cherry's prompt; `ask_cherry` says "name each measure with its unit; Cherry shapes the result rows" (B).
+- Discovery: units and facts are counted from all period records; whole units (up to 4 records, 10 units, recognized and hidden alike) are reserved before other items; empty rows no longer compete; thread units include the partners' in-period messages as context (masked like all evidence, never counted as the person's records); `units_not_shown` per person; a plain hidden definition; `workload_only` needs weeks above range > 0. Team payload +2.6% (53,588 to 54,972 chars) (A+B).
+- ZeroSugar: the repeat note drops "since the last draft" when there was no earlier draft.
+
+**Tests.** Touched modules only: `test_cherry_chart_rules test_workflow_scenarios test_agent_contracts test_discovery_t65_runners test_zero_sugar_charts test_visuals_rag test_request_pacing test_provider_connections` (196 OK) and `test_discovery_units test_discovery_phase3 test_discovery_phase4 test_discovery_judgment_items test_discovery_prefilter test_discovery_phase6` (79 OK).
+
+**What only Live shows.** Whether Azure accepts `reasoning.effort` on this deployment, the TPM and latency cost of reasoning, whether Lime follows the `heatmap` fit entry, whether Original re-asks Cherry from facts alone, and the Discovery find rate over repeats (Luca and Zoe have one unit each; a "not hidden" judgment for them can be legitimate). Suggested check: 5 repeats per subject.
+
+## 14. Live round 11 (on `8b555ea`), metrics and the chart redesign (2026-11-30)
+
+Round 11 ran 10 questions from 15:21 to 17:21 local. Both rounds were measured with one script (same definitions; `request_cost` events as calls, `provider_usage` tokens, `request_rate_limit_retry` waits):
+
+| Metric | Round 10 (`e1acfc3`, 15 runs, no reasoning) | Round 11 (`8b555ea`, 10 runs, reasoning) |
+|---|---|---|
+| Complete | 9/15 (60%) | 2/10 (20%) |
+| Requested charts delivered | 11/14 (79%) | 3/10 (30%) |
+| Runs ending at the 4-draft limit | 3 | 8 |
+| Lime declines | 15 | 28 |
+| Wall time mean / median | 114 / 105 s | 124 / 122 s |
+| Calls per run | 20.2 | 21.8 |
+| Cherry calls (total) | 80 | 24 |
+| Input / output / reasoning tokens per run | 137k / 5.7k / 0 | 139k / 9.5k / 2.8k |
+| 429 retries (wait) | 26 (189 s) | 16 (73 s) |
+| Jonah found, person subject / team | 3/8, 6/7 | 4/4, 4/6 |
+
+Numbers were correct in every run (denominator 35). Azure accepted `reasoning.effort`; no call hit its output cap.
+
+**Why charts got worse.** `8b555ea` set a Lime decline's owner to "Lime" while REPAIR_NOTE said "delegate it if its owner is Cherry or Vanilla". Original re-asked Cherry in 0 of 21 repair rounds (8 of 9 runs before), Lime declined the same rows each draft and 8 of 10 runs hit the draft limit. The old mapping (insufficient_evidence -> Cherry) read a code Lime itself declared; calling it C was a mistake.
+
+**Census of 33 chart runs (rounds 9-11): 11 failed.** In 10 of the 11 the needed rows were already inside a Cherry source: 5 needed a row filter or a split by label (total rows mixed with monthly cells; counts and hours in one Value column), 2 a pivot or unpivot (bubble in long rows; one wide `run_metric` row), 3 were valid and Lime misjudged them; 1 was truncated at 100 rows. Lime could only chart a source "exactly as returned", so every fix had been a new prompt rule for Cherry or Original.
+
+**Applied** (type):
+- **Lime prep (A: code executes what Lime declared).** A chart spec may carry up to 4 ops: `where` (in / not_in), `pivot`, `unpivot`, `select`, `sort`. `apply_prep` (chart_export.py) runs them before validation and before export, so the exported rows are the validated rows. Every existing check runs on the post-prep rows; row caps apply after prep. Facts list each text column's values and unit kind. The prompt: "before declining, fix the rows with prep".
+- **Truncation (A).** SQL results over 100 rows also carry `chart_rows` (up to 300) and `truncated_chart`; only Lime reads them. Cherry's and Original's prompts strip them, so their tokens do not change.
+- **Coordination (B).** A decline may carry `data_needed` (what rows Cherry must supply). Code copies it: the correction owner becomes Cherry and the note says "Lime says it needs from Cherry: ...". REPAIR_NOTE: "delegate it if the data it needs comes from Cherry or Vanilla". CHART FACTS add the last ask_cherry text and drafts remaining; the repeat fact keys on reason_code.
+- **Cherry (B).** Always long rows (X_Label, Group_Label naming the group or measure with its unit, Value). Removed: one query per unit, never pivot, totals in a separate query, the shapes list. Kept: roster denominator, NULL only in denominators, time grain, caps, heatmap rows, histogram bins.
+
+**Tests.** `test_chart_prep test_visuals_rag test_cherry_chart_rules test_workflow_scenarios test_agent_contracts test_agents test_zero_sugar_charts test_discovery_t65_runners test_request_pacing`: 204 OK.
+
+**Expected.** Case by case on the 33 runs, 2-3 would still fail (6-9%): the >300-row source and one or two Lime misjudgments. Not Live-tested.
+
+## 15. Round 12 (2026-11-30)
+
+Round 12 (16 runs, M14) against round 11 (10 runs), measured with the same script:
+
+| Metric | Round 11 (10 runs) | Round 12 (16 runs) |
+|---|---|---|
+| Complete | 20% | 75% |
+| Requested charts delivered | 30% | 86% |
+| Runs ending at the draft limit | 8/10 | 4/16 |
+| Wall time mean | 124 s | 87 s |
+| Calls per run | 21.8 | 16.3 |
+| Output tokens per run | 9.5k | 6.7k |
+| 429 retries (wait) | 16 (73 s) | 27 (124 s) |
+
+The headline hides a gap: "delivered" counts a chart that reached the screen, and the correct chart was visible to the user in 9 of 14 chart runs; 5 failed (36%).
+
+**Findings.**
+1. **Bubble charts (3 of 3) rendered empty.** The data, Lime's spec (pivot prep) and the server SVG were right, but the web (`Charts.tsx`) and the CSV/Tableau export (`app.py` `chart_table`) drew the raw, un-prepped rows.
+2. **Heatmaps: 2 of 3 correct** (31x3, 84 cells, sum 174) but they ended at the draft limit. ZeroSugar repeatedly misread y (the cell color) as an axis because it only saw label metadata, and Original reworded the text instead of disputing it.
+3. **Jonah monthly line: 1 of 4 failed.** ZeroSugar, Original and Lime believed `FROM employees` was the whole company; the table holds only the manager's team of 35.
+4. **Recognition: 1 of 2 failed.** On re-ask, Cherry resubmitted the same facts without SQL because the injected note said "Do not repeat a prepared calculation".
+5. **ZeroSugar support call** omitted findings in about half the drafts, which cost an extra `finding_missing` call (about 6 s, about 3k tokens).
+
+**Discovery did not fail.** Luca 9/9 and Zoe 9/9 team runs; Jonah 7/7 person runs and 5/9 team runs (all 4 misses are the selection step: 5 model slots for about 7 single-signal candidates; judgment finds him 100% when he is in the pool); Cameron 7/9; decoy E1254 never reported; about 3 doubtful of about 30 reported (E1148, E0301, E1183 borderline). The Discovery selection change is NOT applied (user decision pending).
+
+**Applied** (type; uncommitted at the time of writing):
+- **(1, A)** The web and the exports draw the post-prep rows Lime validated: `chart_export.drawn_rows`; the backend attaches them to the chart specs served to the UI and `chart_table` uses them. Needs a server restart.
+- **(2, B)** `chart_export.drawn_facts`: a code-computed line of what each chart draws (roles, counts, sum), shown to ZeroSugar's inventory and to Original when a Lime-owned correction is open and the chart is unchanged since a previous draft.
+- **(3, B)** A scope fact sentence for ZeroSugar, Original and Lime. In Lime's prompt: "Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a roster, count or average built from it covers the team, never the whole company."
+- **(4, B+A)** Cherry's prepared-evidence note is reworded as reference (run SQL for a missing shape or measure), and Original is told as a fact when Cherry returns no new evidence.
+- **(5, A)** ZeroSugar's support schema requires an assertion for every finding at schema level.
+
+**Expected.** 0 to 2 of 14 chart failures; residual risk: the reviewer still misreading heatmaps. Not Live-tested.

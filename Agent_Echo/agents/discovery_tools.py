@@ -3,6 +3,8 @@ from difflib import get_close_matches
 import re
 import unicodedata
 
+from .discovery_checks import unit_list, unit_pick, units_not_shown
+
 
 def _key(value):
     return ''.join(c for c in unicodedata.normalize('NFKD', str(value or '').casefold()) if not unicodedata.combining(c)).strip()
@@ -548,8 +550,40 @@ def _compact(row, person):
     return item
 
 
-def _person_items(data, employee, person, rows, all_rows, cap, focus=None, leads=None):
-    """Bounded work records with their contradicting closing context before source text."""
+UNIT_RECORDS, UNIT_LIMIT = 4, 10  # records per cross-team unit and units per person reserved inside the item cap
+
+
+def _row_text(row):
+    return ' '.join(str(row[field]) for field in _TEXT_FIELDS if row.get(field))
+
+
+def _partner_messages(data, rows, period=None):
+    """Thread id -> in-period messages of the threads in `rows`, projected like all evidence (names replaced), marked
+    as partner context: they are never a person's records. Empty when the data has no source connection."""
+    source = getattr(data, '_source', None)
+    if source is None:
+        return {}
+    start, end = _signal_window(data, period)
+    ids = sorted({ref_id for values in rows.values() for r in values for kind, ref_id in _refs(r) if kind == 'thread'})
+    requesting = {r['record_id']: r.get('beneficiary_manager_id') for r in rows.get('OP_collab_threads', [])}
+    found = {}
+    for n in range(0, len(ids), 500):
+        chunk = ids[n:n + 500]
+        query = ('SELECT * FROM OP_collab_messages WHERE Thread_ID IN (' + ','.join('?' for _ in chunk) +
+                 ') AND substr(Sent_At,1,10) BETWEEN ? AND ? ORDER BY Sent_At, Message_ID')
+        for raw in source.execute(query, [*chunk, start, end]):
+            row = data._project('OP_collab_messages', raw, 'Sent_At', set(), requesting.get(raw['Thread_ID']))
+            row['partner_message'] = True
+            found.setdefault(raw['Thread_ID'], []).append(row)
+    return found
+
+
+def _person_items(data, employee, person, rows, all_rows, cap, focus=None, leads=None, keep_empty=False, partner=None):
+    """Bounded work records with their contradicting closing context before source text.
+
+    Rows with no text and no work anchor (empty work requests, goals, activity weeks) do not compete for the cap
+    unless `keep_empty`. Cross-team units come first as whole units (up to UNIT_RECORDS records and UNIT_LIMIT
+    units, within the cap), in the existing priority order; `keep_empty` returns every record, uncapped, for counts."""
     excluded = {'HR_employee_performance', 'OP_source_coverage', 'OP_activity_weekly', 'OP_capacity',
                 'OP_team_goals', 'OP_goal_outcomes', 'HR_recognition_events', 'OP_team_plans'}
     candidates = [r for table, values in rows.items() if table not in excluded
@@ -648,30 +682,27 @@ def _person_items(data, employee, person, rows, all_rows, cap, focus=None, leads
             first.append(row)
     seen_records = set(merged)
     candidates = first + remaining + [r for r in candidates if (r['source'], r['record_id']) not in seen_records] + late
+    if not keep_empty:
+        candidates = [r for r in candidates if _row_text(r) or _refs(r)]
     review_leads = [lead['evidence'] for lead in leads if lead['signal_type'] == 'self_review']
-    if review_leads:
-        review = max(review_leads, key=lambda r: (r['event_date'], r['record_id']))
-        review_key = (review['source'], review['record_id'])
-        candidates = [r for r in candidates if (r['source'], r['record_id']) != review_key]
-        candidates.insert(min(cap - 1, len(candidates)), review)
     # Workload facts must reach judgment even when ordinary work fills the cap.
     # One source row occupies an existing slot; aggregate context is added below.
     activity = [r for r in rows.get('OP_activity_weekly', []) if r.get('Employee_ID') == employee]
+    activity_row = None
     if activity and not focus:
         workload_leads = [lead['evidence'] for lead in leads if lead['signal_type'] == 'workload']
         activity_row = max(workload_leads or activity, key=lambda r: (r['event_date'], r['record_id']))
-        candidates.insert(min(cap - 2, len(candidates)), activity_row)
-        if review_leads:
-            candidates.remove(review)
-            candidates.insert(min(cap - 1, len(candidates)), review)
     coverage = all_rows.get('OP_source_coverage', [])
     as_of_by_ref = {}
     for values in all_rows.values():
         for record in values:
             for ref in _refs(record):
                 as_of_by_ref.setdefault(ref, {})[(record['source'], record['record_id'])] = record
-    output = []
-    for row in candidates[:cap]:
+    made = {}
+    def make(row):
+        key = (row['source'], row['record_id'])
+        if key in made:
+            return made[key]
         refs = _refs(row)
         related = {(r['source'], r['record_id']): r for ref in refs
                    for r in as_of_by_ref.get(ref, {}).values()}.values()
@@ -693,7 +724,49 @@ def _person_items(data, employee, person, rows, all_rows, cap, focus=None, leads
             'Target_Value', 'Target_Direction', 'Baseline_Value', 'Metric_Name', 'Metric_Unit', 'Due_Date') if k in row}
         item['details'].update({k: row[k] for k in ('Week_Start', 'Cross_Team_Hours',
             'After_Hours_Minutes', 'Total_Hours', 'Work_Request_ID', 'Thread_ID', 'quarter') if k in row})
-        output.append(item)
+        if row.get('partner_message'):
+            item['partner_message'], item['author_team'] = True, row.get('Author_Team')
+        made[key] = item
+        return item
+    # Other authors' messages of the person's threads: context for a thread unit, never competing for slots alone.
+    have = {r['record_id'] for r in candidates}
+    context = [m for thread in {i for r in candidates for kind, i in _refs(r) if kind == 'thread'}
+               for m in (partner or {}).get(thread, []) if m['record_id'] not in have]
+    if not keep_empty:
+        # Whole cross-team units first (recognized and not, so both sides are visible), in priority order.
+        # Slots the review and activity rows take below are not reserved.
+        position = {make(r)['record_id']: n for n, r in enumerate(candidates)}
+        home = getattr(getattr(data, 'scope', None), 'manager_id', None)
+        budget = cap - bool(review_leads) - (activity_row is not None)
+        units = sorted(unit_list([make(r) for r in candidates + context], home),
+                       key=lambda u: min(position[r] for r in u['records']))
+        by_id = {r['record_id']: r for r in candidates + context}
+        reserved = []
+        for unit in units[:UNIT_LIMIT]:
+            members = unit_pick(unit, UNIT_RECORDS)
+            if unit['partner_records']:
+                members.sort(key=lambda m: made[(by_id[m]['source'], m)]['event_date'] or '')  # the thread in date order
+            # The person's recognition events on the unit's work come with it: they are its closing context.
+            member_refs = set().union(*(_refs(by_id[m]) for m in members))
+            members += [r['record_id'] for r in candidates if r['source'] == 'HR_recognition_events'
+                        and _refs(r) & member_refs and r['record_id'] not in members]
+            members = [m for m in members if m not in reserved]
+            if len(reserved) + len(members) > budget:
+                break
+            reserved += members
+        taken = set(reserved)
+        candidates = [by_id[m] for m in reserved] + [r for r in candidates if r['record_id'] not in taken]
+    if review_leads:
+        review = max(review_leads, key=lambda r: (r['event_date'], r['record_id']))
+        review_key = (review['source'], review['record_id'])
+        candidates = [r for r in candidates if (r['source'], r['record_id']) != review_key]
+        candidates.insert(min(cap - 1, len(candidates)), review)
+    if activity_row is not None:
+        candidates.insert(min(cap - 2, len(candidates)), activity_row)
+        if review_leads:
+            candidates.remove(review)
+            candidates.insert(min(cap - 1, len(candidates)), review)
+    output = [make(row) for row in candidates[:cap]] + ([make(row) for row in context] if keep_empty else [])
     return output, len(candidates) >= cap, sum(closing_priority(r) < 4 for r in candidates[cap:])
 
 
@@ -742,11 +815,18 @@ def prefilter(data, resolution, selected_employee_ids=None):
     focus = (resolution.get('focus_hint') or {}).get('manager_id')
     leads = signal_records(data, resolution.get('focus_hint'), resolution['period'])
     baselines = workload_baseline(data, resolution['period'])
+    partner = _partner_messages(data, rows, resolution['period'])
     people, caps = [], []
     for employee in slots['selected']:
-        items, reached, omitted_closing = _person_items(data, employee, roster[employee], rows, all_rows, cap, focus, leads.get(employee, []))
-        people.append({'employee_id': employee, 'name': roster[employee].get('Employee_Name', employee), 'items': items,
-                       'context': _person_context(employee, rows, leads.get(employee, []), baselines, resolution['period'])})
+        items, reached, omitted_closing = _person_items(data, employee, roster[employee], rows, all_rows, cap, focus, leads.get(employee, []), partner=partner)
+        # Unit counts come from all the person's period records, not from the capped items.
+        everything = _person_items(data, employee, roster[employee], rows, all_rows, 10 ** 9, focus, leads.get(employee, []), keep_empty=True, partner=partner)[0]
+        home = data.scope.manager_id
+        person = {'employee_id': employee, 'name': roster[employee].get('Employee_Name', employee), 'items': items,
+                  'units': unit_list(everything, home),
+                  'context': _person_context(employee, rows, leads.get(employee, []), baselines, resolution['period'])}
+        person['units_not_shown'] = units_not_shown(person, home, UNIT_RECORDS)
+        people.append(person)
         if reached:
             caps.append({'employee_id': employee, 'item_cap': cap, 'unselected_closing_records': omitted_closing})
     patterns = {}

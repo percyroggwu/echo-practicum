@@ -45,6 +45,8 @@ def accept_completeness(context, tool):
 
 def pending(tool, name):
     """Finding IDs the support tool still asks for under assertions or label_disputes."""
+    if name == "assertions":
+        return list(tool["parameters"]["properties"][name]["properties"])
     return tool["parameters"]["properties"][name]["items"]["properties"]["finding_id"].get("enum", [])
 
 
@@ -192,7 +194,7 @@ class ZeroSugarContractTests(unittest.TestCase):
         agent, result = self.review(model)
         properties = model.calls[1]["tool"]["parameters"]["properties"]
         self.assertNotIn("findings", properties)
-        self.assertEqual(properties["assertions"]["type"], "array")
+        self.assertEqual(properties["assertions"]["type"], "object")
         self.assertIn("type", agent.diagnostics["rejected_attempts"][0]["codes"])
         self.assertEqual(result.decision, "accept")
 
@@ -387,7 +389,7 @@ class ZeroSugarContractTests(unittest.TestCase):
         self.assertEqual(rejected, ["obligation_ref_status"])
         [kept] = result.corrections
         self.assertEqual((kept["correction_id"], kept["obligation_ref"], kept["raised_count"], kept["issue"], kept["reviewer_note"]),
-                         (cid, cid, 2, "Overstates the cause.", "Moved, not fixed."))
+                         (cid, cid, 2, "Overstates the cause.", "Moved, not fixed. | raised 2 times"))
 
     def test_obligations_take_one_status_and_see_original_disputes(self):
         prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Original",
@@ -403,7 +405,7 @@ class ZeroSugarContractTests(unittest.TestCase):
         sent = json.loads(model.calls[1]["history"][0]["content"])["obligations"][0]
         self.assertEqual(sent["original_response"]["response"], "disputed")
         self.assertEqual(result.correction_reviews[0]["status"], "unresolved")
-        self.assertEqual(result.corrections[0]["reviewer_note"], "Still absent from the visible answer.")
+        self.assertEqual(result.corrections[0]["reviewer_note"], "Still absent from the visible answer. | raised 2 times")
         self.assertEqual(result.decision, "revise")
 
     def test_completeness_restatement_keeps_the_earlier_correction_id(self):
@@ -736,7 +738,6 @@ class OriginalContractTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         agent = original_agent(Scripted())
-        agent.chart_outcomes = {}
         class Boom(RuntimeError): owner = "Cherry"
         candidate = SimpleNamespace(answer="a", evidence=[], diagnostics={}, visualization={})
         with patch("agents.original.LimeAgent.plan", side_effect=Boom("x column has NULL values")):

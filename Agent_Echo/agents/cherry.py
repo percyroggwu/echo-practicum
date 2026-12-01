@@ -4,31 +4,29 @@ from .data_access import ScopedData
 from .runtime import Specialist, function_tool
 from .tools import SQLReader
 from .metrics import MetricCatalog, METRICS
-from .chart_export import KINDS, MAX_ROWS, MAX_SERIES
+from .chart_export import KINDS, MAX_ROWS, MAX_SERIES, HEATMAP_ROWS
 
 CHART_DATA_RULES = f"""CHART-READY DATA. Applies when the context has chart_requested=true or the user asks for a
-chart, graph, plot or trend. Lime can only chart the rows of ONE result exactly as returned.
-- One execute_sql query per chart. Long format: one row per x value and series, a text label
-  column naming the group (e.g. Group_Label), and one numeric column per measure. Never pivot
-  groups into columns (e.g. A_Hours / B_Hours). To compare groups on a measure, put all groups'
-  values in ONE value column with a label column naming the group. NULL is allowed only in a
-  denominator column.
+chart, graph, plot or trend. Lime charts the rows of the result as returned.
+- Return long rows: an X_Label column, a group label column (e.g. Group_Label) whose values name the
+  group or the measure with its unit (e.g. "Hours", "Contributions (count)"), and
+  one numeric Value column. An average or rate comes with its numeric denominator column (e.g. people, responses).
+  NULL is allowed only in a denominator column. A team average per person divides by everyone on the
+  team in scope (the employees roster), counting people with zero.
+- Keep total rows out of large chart queries (they can push a result past the row cap); Lime can
+  filter rows, split measures into charts and pivot long rows itself.
 - Never alias a column as an SQL keyword (Group, Order); use names like Group_Label. To ORDER BY
   over a UNION, wrap it: SELECT * FROM (...) ORDER BY ...
-- Totals, subtotals and other-grain rows go in a separate query. x and the group label are never NULL.
+- x and the group label are never NULL.
 - Time x is a first-of-month date YYYY-MM-01 (date(col,'start of month')) or a quarter YYYY-Qn.
-  Use one grain per result. Category x is a text label.
-- Put measures that share a unit in one result. An average or rate comes with its numeric
-  denominator column (e.g. people, responses).
+  Use one grain per result. A category x is a text label in the X_Label column.
 - At most {MAX_ROWS} rows and {MAX_SERIES} series, and at most {KINDS['line']} points per line or
-  {KINDS['bar']} bars. Aggregate if larger.
+  {KINDS['bar']} bars; aggregate if larger. A heatmap is one row per cell, up to {HEATMAP_ROWS} rows;
+  do not drop or merge categories to fit {MAX_ROWS}.
 - Distribution/histogram: bin the raw values with execute_sql using CASE over the per-record
-  column, one row per bin (sortable Bin label, Count) in bin order. Never answer a histogram from
+  column, one row per bin (sortable Bin label, Count) in bin order: at most 24 equal-width bins with
+  closed edges covering all the data (no open-ended "20+" bin), empty bins with Count 0. Never answer a histogram from
   a prepared aggregate metric; a single summary row cannot be a histogram.
-- Shapes: scatter is one row per entity with two numeric columns (plus an optional label);
-  bubble is the same plus a numeric size column; pie is one row per category with a non-negative
-  value, at most 8 categories; stacked or grouped bar is x, a series label and a value; heatmap
-  is two category columns and a value, one row per pair.
 """
 
 
@@ -63,6 +61,7 @@ Worked patterns (use describe_schema to confirm exact columns first):
   employee/offering record denominators. Do not expose individual participation history.
 - "What caused low engagement?": describe associations and missing evidence, not causation.
 Return the metric, period, population, exact numeric result, [SQLn] reference and limits.
+When comparing a person or group with others, apply the same filters (period, cross-team, status) to every side; only the grouping differs.
 For cross-team contribution counts, prefer run_metric(metric="cross_team_contributions",
 dimension=null). It returns distinct totals and separate manager-recognition, partner-feedback
 and no-feedback counts, plus unnoticed work (no manager recognition and no praise or praise not

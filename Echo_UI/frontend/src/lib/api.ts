@@ -155,6 +155,7 @@ export type ChartSpec = {
   y_label: string
   unit?: string
   denominator?: string
+  rows?: Record<string, unknown>[] // drawn rows after Lime's prep, when they differ from the evidence rows (set by the API)
 }
 
 export type Artifact = {
@@ -320,7 +321,7 @@ export type DiscoveryView = {
   status: string
   period?: { start?: string; end?: string; as_of?: string; hint_not_applied?: boolean }
   coverage?: { team_size?: number; people_reviewed?: number }
-  record_facts?: { employee_id: string; name: string; cross_team_items: number; unrecognized_items: number; help_threads: number; partner_teams: number }[]
+  record_facts?: { employee_id: string; name: string; cross_team_items: number; hidden_items: number; unrecognized_items?: number; help_threads: number; partner_teams: number }[]
   findings: DiscoveryFinding[]
 }
 export type WorkRef = { type: string; id: string }

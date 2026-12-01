@@ -100,6 +100,18 @@ class ChartExportTests(unittest.TestCase):
         lines = ui.chart_csv(run_id, "S1").body.decode("utf-8").splitlines()
         self.assertEqual((lines[0], lines[1].split(",")[-1]), ("x,group,y,weight,Label", "Team 0"))
 
+    def test_chart_table_and_run_response_use_post_prep_rows(self):
+        run_id, artifact = build_run(ui.RUNS, "bubble")
+        long = [{"Team": f"T{i}", "Metric": m, "Value": i + k} for i in range(3) for k, m in enumerate(("Hours", "Score"))]
+        artifact["evidence"][0]["rows"] = long
+        artifact["visualization"]["charts"][0].update(x="Hours", y="Score", series=None, size=None, prep=[{"op": "pivot", "label": "Metric", "value": "Value"}])
+        (ui.RUNS / run_id / "artifact.json").write_text(json.dumps(artifact), encoding="utf-8")
+        _, columns, rows = ui.chart_table(run_id, "S1")
+        self.assertEqual((columns, rows[0]), (["Hours", "Score", "Team"], [0, 1, "T0"]))  # Team is the point label
+        spec = ui.get_run(run_id)["artifact"]["visualization"]["charts"][0]
+        self.assertEqual(spec["rows"][0], {"Team": "T0", "Hours": 0, "Score": 1})
+        self.assertNotIn("rows", json.loads((ui.RUNS / run_id / "artifact.json").read_text(encoding="utf-8"))["visualization"]["charts"][0])
+
     def test_powerpoint_charts(self):
         expected = {"bar": "COLUMN_CLUSTERED", "histogram": "COLUMN_CLUSTERED", "line": "LINE_MARKERS", "stacked_bar": "COLUMN_STACKED", "pie": "PIE", "scatter": "XY_SCATTER", "bubble": "BUBBLE"}
         for kind, name in expected.items():

@@ -40,6 +40,7 @@ class RequestPacer:
     def __init__(self, interval):
         self.interval = interval
         self.next_request = 0.0
+        self.cooldown = 0.0  # end of the latest deferral; unlike next_request it carries no interval spacing
         self.lock = threading.Lock()
 
     def acquire(self):
@@ -56,6 +57,30 @@ class RequestPacer:
     def defer(self, seconds):
         with self.lock:
             self.next_request = max(self.next_request, time.monotonic() + seconds)
+            self.cooldown = max(self.cooldown, time.monotonic() + seconds)
+
+
+class CooldownFollower:
+    """An unpaced profile (interval 0) on a shared credential: waits out deferrals, never spaces or delays others."""
+
+    def __init__(self, pacer):
+        self.pacer = pacer
+
+    @property
+    def interval(self):
+        return 0
+
+    def acquire(self):
+        with self.pacer.lock:
+            wait = self.pacer.cooldown - time.monotonic()
+            if wait > 0:
+                record("request_pacing_wait", seconds=round(wait, 3))
+            while wait > 0:
+                time.sleep(min(wait, 30))
+                wait = self.pacer.cooldown - time.monotonic()
+
+    def defer(self, seconds):
+        self.pacer.defer(seconds)
 
 
 _pacers = {}
@@ -67,6 +92,8 @@ def shared_pacer(endpoint, key, interval):
     identity = (endpoint.rstrip("/"), hashlib.sha256(key.encode()).digest())
     with _pool_lock:
         pacer = _pacers.setdefault(identity, RequestPacer(interval))
+        if not interval:
+            return CooldownFollower(pacer)
         # A second profile cannot weaken the spacing of the same credential.
         with pacer.lock:
             previous = pacer.interval

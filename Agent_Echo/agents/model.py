@@ -2,10 +2,11 @@
 
 from dataclasses import dataclass, field
 import json
+import time
 from contextvars import ContextVar
 from .execution_log import record
 from .capture import trace, exception_context
-from .request_pacing import check_request_deadline, retry_after_seconds, request_timeout
+from .request_pacing import call_deadline, check_request_deadline, request_deadline, retry_after_seconds, request_timeout
 from .validation import OutputTokenLimit
 
 
@@ -89,14 +90,22 @@ def send_request(model, adapter, create, options):
             trace('provider_error', adapter=adapter, attempt=attempt + 1, **exception_context(error),
                   body=getattr(error, 'body', None), http_status=getattr(error, 'status_code', None))
             # Provider errors can contain request data. Do not print their raw payload.
+            text = (str(getattr(error, "param", "")) + str(getattr(error, "message", "")) + str(error)).lower()
+            if type(error).__name__ == "BadRequestError" and "reasoning" in text and "reasoning" in options:
+                raise ConfigurationError("Profile '" + str(getattr(model, "profile_name", model.model)) +
+                    "': the provider rejected reasoning.effort='" + str(options["reasoning"].get("effort")) +
+                    "'. Not retried without it.") from None
             if getattr(error, "status_code", None) != 429 or not pacer:
                 raise request_failure(error) from None
-            # With a provider header wait header + 0.5 s, longer on each later attempt; without one keep the 20 s exponential fallback.
+            # With a provider header wait header + 0.5 s (Azure's header already reflects the token deficit, so no multiplier); without one keep the 20 s exponential fallback.
             header = retry_after_seconds(error)
-            delay = (header + 0.5) * (attempt + 1) if header is not None else max(20, pacer.interval) * 2 ** attempt
+            delay = header + 0.5 if header is not None else max(20, pacer.interval) * 2 ** attempt
             # Preserve the cooldown even when this call has no retries left.
             pacer.defer(delay)
             if attempt == model.rate_limit_retries:
+                raise request_failure(error) from None
+            # A call with its own deadline (Discovery) must not sleep past it: fail now as without retries.
+            if call_deadline.get() is not None and time.monotonic() + delay >= request_deadline.get():
                 raise request_failure(error) from None
             record("request_rate_limit_retry", retry=attempt + 1, seconds=round(delay, 3),
                    retry_after_header_seconds=None if header is None else round(header, 3), http_status=429)
@@ -119,10 +128,14 @@ class ModelTurn:
 class ResponsesModel:
     """Supports the GW Azure pattern and OpenAI through the same agent interface."""
 
-    def __init__(self, client, model, max_output_tokens=3500, request_pacer=None, rate_limit_retries=0):
+    def __init__(self, client, model, max_output_tokens=3500, request_pacer=None, rate_limit_retries=0,
+                 reasoning_effort=None):
         self.client, self.model = client, model
         self.request_pacer, self.rate_limit_retries = request_pacer, rate_limit_retries
         self.max_output_tokens = max_output_tokens
+        if reasoning_effort not in {None, "low", "medium", "high"}:
+            raise ConfigurationError("Unsupported Responses reasoning effort.")
+        self.reasoning_effort = reasoning_effort
         self.request_count, self.successful_requests = 0, 0
 
     @classmethod
@@ -136,6 +149,8 @@ class ResponsesModel:
         options = dict(model=self.model, instructions=instructions, input=history, tools=tools,
             tool_choice=("required" if require_tool else "auto") if tools else "none",
             parallel_tool_calls=False, max_output_tokens=self.max_output_tokens, store=False)
+        if self.reasoning_effort:
+            options["reasoning"] = {"effort": self.reasoning_effort}
         response = send_request(self, 'responses', self.client.responses.create, options)
         trace('provider_response', adapter='responses', body=response, request_id=getattr(response, '_request_id', None))
         record_response_usage(response, "responses", self.max_output_tokens)
@@ -269,11 +284,11 @@ class ScriptedDemoModel:
                 payload = json.loads(history[0]["content"])
                 blocks = {b["finding_id"]: b for b in payload.get("findings", [])}
                 known = {item.get("citation_id") for item in payload.get("evidence", [])}
-                pending = properties["assertions"]["items"]["properties"]["finding_id"].get("enum", [])
-                value = {"assertions": [{"finding_id": key, "claim": "Scripted assessment of " + key,
+                pending = list(properties["assertions"]["properties"])
+                value = {"assertions": {key: [{"claim": "Scripted assessment of " + key,
                     "kind": "proposal" if blocks[key].get("kind") == "proposal" else "factual",
                     "citation_ids": [ref for ref in blocks[key]["citation_ids"] if ref in known],
-                    "assessment": "supported", "problem": None} for key in pending],
+                    "assessment": "supported", "problem": None}] for key in pending},
                     "label_disputes": [], "new_issues": [], "safety_issue_index": None, "clarification_question": None,
                     "ratings": {name: {"score": 3, "note": "Scripted fixture score; no LLM judgment."} for name in
                         ("Accuracy", "Relevance", "Completeness", "Clarity", "Instruction Following", "Usefulness",

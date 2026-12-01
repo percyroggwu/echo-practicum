@@ -116,20 +116,15 @@ class NoDiscoverySwitchTests(unittest.TestCase):
         _, _, agent = self.run_original()
         self.assertEqual([m['metric'] for m in agent.planned_metrics], ['cross_team_contributions'])
 
-    def test_chart_shape_patterns_need_word_boundaries(self):
-        from agents.original import chart_data_task
-        self.assertIn('a bar chart', chart_data_task('chart the deadline misses by team'))
-        self.assertIn('a line chart', chart_data_task('show the trends as lines'))
-        self.assertIn('a bar chart', chart_data_task('chart the scattered teams'))
-
-    def test_declined_cache_key_includes_the_chart_data_task(self):
-        from agents.original import chart_data_task
+    def test_declined_cache_says_it_is_the_stored_result_and_logs(self):
+        from unittest.mock import patch
         _, _, agent = self.run_original()
-        agent.planned_roles, agent.allowed_delegations = {'Cherry', 'Lime'}, {'Cherry'}
-        agent.last_chart_failure = None
-        final = 'ask' + chart_data_task(agent.original_request)
-        agent.declined_requests = {('Cherry', final.strip(), 'numeric'): 'CACHED'}
-        self.assertEqual(agent.delegate('Cherry', 'ask', 'numeric'), 'CACHED')
+        agent.allowed_delegations = {'Cherry'}
+        agent.declined_requests = {('Cherry', 'ask', 'numeric'): {'status': 'declined', 'draft': 2}}
+        with patch('agents.original.record') as rec:
+            result = agent.delegate('Cherry', 'ask', 'numeric')
+        self.assertIn('stored result of the identical earlier call (draft 2)', result['stored_result'])
+        self.assertEqual(rec.call_args.args[0], 'declined_request_reused')
 
     def test_team_question_passes_no_resolved_people(self):
         _, _, agent = self.run_original()

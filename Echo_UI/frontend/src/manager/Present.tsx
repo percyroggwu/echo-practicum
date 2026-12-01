@@ -55,7 +55,7 @@ function chartsOf(artifact: Artifact | null) {
   const evidence = [...(artifact?.evidence ?? []), ...(artifact?.delegations ?? []).flatMap((d) => d.evidence ?? [])]
   return (artifact?.visualization?.charts ?? []).flatMap((spec) => {
     const source = evidence.find((e) => e.citation_id === spec.source_id && isSql(e)) as SqlEvidence | undefined
-    return source?.rows.some((row) => row[spec.y] != null) ? [{ spec, source }] : []
+    return source && (spec.rows ?? source.rows).some((row) => row[spec.y] != null) ? [{ spec, source }] : []
   })
 }
 

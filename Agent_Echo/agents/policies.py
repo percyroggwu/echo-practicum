@@ -91,7 +91,8 @@ another team that the home manager probably does not see. Report it with submit_
 - Credit the person who did the work. When texts credit someone other than the record holder,
   report the real contributor and reject the record holder (credited_to_someone_else).
 - Recognized work whose feedback was shared is not hidden (already_recognized).
-- High load alone is workload, not hidden cross-team work (workload_only).
+- High load alone is workload, not hidden cross-team work (workload_only). Use workload_only only
+  for a person whose workload shows weeks above the team range greater than 0.
 - A team-pattern lead is only a count; decide from its sample items. When several people show the
   same hidden help toward one team, report one team_pattern finding that lists them.
 - action_types come only from this catalog: A1 recognize (not already recognized), A2 request
@@ -99,6 +100,13 @@ another team that the home manager probably does not see. Report it with submit_
   A4 ask for visibility (praise not shared), A5 performance-review note, A6 team process change
   (team_pattern only).
 - Put every pool person you do not report in rejected with one reason code."""
+
+DISCOVERY_REPAIR = DISCOVERY_ROLE + """
+TASK: code checked your findings and the ones listed here failed a check. For each, either
+return a revised finding (the whole finding, same fields, in revised with its index) or withdraw
+it (its index in withdrawn) if the records do not support it. Everything else you returned is
+kept as it is and you do not see it again. The facts per finding are the pool records that bear
+on the failed check; use only them and the finding itself. Call submit_repairs."""
 
 # Planning rule for Original's plan() (wired with the plan fields in phase 4, T4.1).
 DISCOVERY_PLANNING_RULE = ("A team the question asks about or compares against goes in subject_names "

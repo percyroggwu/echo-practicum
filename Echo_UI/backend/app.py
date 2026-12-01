@@ -52,7 +52,7 @@ PANEL_START, PANEL_END = (FIXED_START, FIXED_END) if DISCOVERY else (SCOPE_MIN, 
 
 sys.path.insert(0, str(ECHO))
 from agents.data_access import AccessScope, DiscoveryData, DiscoveryScope, ScopedData  # noqa: E402
-from agents.chart_export import label_column  # noqa: E402
+from agents.chart_export import drawn_rows, label_column  # noqa: E402
 from agents.connections import AGENTS, ModelRegistry, load_connection_config  # noqa: E402
 from pulse import pulse as build_pulse  # noqa: E402
 import offline  # noqa: E402
@@ -699,6 +699,7 @@ def get_run(run_id: str, view: str = "technical"):
     path = run_dir(run_id)
     info = summarize(run_id)
     artifact = read_json(path / "artifact.json")
+    with_drawn_rows(artifact)
     if view == "manager":
         return {"meta": info, "artifact": without_comment_text(artifact), "console": ""}
     console = (path / "console.txt").read_text(encoding="utf-8", errors="replace") if (path / "console.txt").is_file() else ""
@@ -725,22 +726,37 @@ def cancel_run(run_id: str):
     return {"cancelling": run_id}
 
 
+def run_evidence(artifact):
+    return list(artifact.get("evidence") or []) + [e for d in artifact.get("delegations") or [] for e in d.get("evidence") or []]
+
+
+def with_drawn_rows(artifact):
+    """Response only (never saved): give each chart whose drawn rows differ from its source's rows (prep, chart_rows) a `rows` field."""
+    evidence = run_evidence(artifact or {})
+    for spec in ((artifact or {}).get("visualization") or {}).get("charts") or []:
+        rows = drawn_rows(spec, evidence)
+        source = next((e for e in evidence if e.get("citation_id") == spec.get("source_id")), {})
+        if rows is not None and rows != source.get("rows"):
+            spec["rows"] = rows
+
+
 def chart_table(run_id, source_id):
-    """The rows behind one of a run's charts, limited to the columns that chart plots (never other fields)."""
+    """The rows behind one of a run's charts (as drawn, after Lime's prep), limited to the columns that chart plots (never other fields)."""
     artifact = read_json(run_dir(run_id) / "artifact.json") or {}
     charts = (artifact.get("visualization") or {}).get("charts") or []
     spec = next((c for c in charts if c.get("source_id") == source_id), None)
     if spec is None:
         raise HTTPException(404, "This run has no chart for that source.")
-    evidence = list(artifact.get("evidence") or []) + [e for d in artifact.get("delegations") or [] for e in d.get("evidence") or []]
+    evidence = run_evidence(artifact)
     source = next((e for e in evidence if e.get("citation_id") == source_id and isinstance(e.get("sql"), str)), None)
-    if source is None or source.get("source") == "HR_survey_comments":
+    drawn = drawn_rows(spec, evidence)
+    if source is None or source.get("source") == "HR_survey_comments" or drawn is None:
         raise HTTPException(404, "The chart's source rows are not available.")
     columns = [c for c in (spec.get("x"), spec.get("series"), spec.get("y"), spec.get("size"), spec.get("denominator")) if c]
-    columns = list(dict.fromkeys(c for c in columns if any(c in row for row in source.get("rows") or [])))
-    label = label_column(spec, source.get("rows") or [])  # scatter/bubble point names (e.g. Label) stay in the CSV
+    columns = list(dict.fromkeys(c for c in columns if any(c in row for row in drawn)))
+    label = label_column(spec, drawn)  # scatter/bubble point names (e.g. Label) stay in the CSV
     columns += [label] if label else []
-    return spec, columns, [[row.get(c) for c in columns] for row in source.get("rows") or []]
+    return spec, columns, [[row.get(c) for c in columns] for row in drawn]
 
 
 def safe_filename(text):
@@ -810,9 +826,7 @@ def export_context(run_id, source_id):
             team = row[0] if row else team
     except HTTPException:
         pass
-    evidence = list(artifact.get("evidence") or []) + [e for d in artifact.get("delegations") or [] for e in d.get("evidence") or []]
-    source = next(e for e in evidence if e.get("citation_id") == source_id)
-    rows = [r for r in source.get("rows") or [] if r.get(spec["y"]) is not None]
+    rows = [r for r in drawn_rows(spec, run_evidence(artifact)) or [] if r.get(spec["y"]) is not None]
     return spec, artifact, info, team, rows
 
 
@@ -891,9 +905,7 @@ def column_field(table, column):
 
 def build_powerbi_project(run_id, spec, artifact, info, team):
     """Return (folder name, {relative path: text}) for a PBIP project that opens straight to the chart."""
-    evidence = list(artifact.get("evidence") or []) + [e for d in artifact.get("delegations") or [] for e in d.get("evidence") or []]
-    source = next(e for e in evidence if e.get("citation_id") == spec["source_id"])
-    rows = [r for r in source.get("rows") or [] if r.get(spec["y"]) is not None]
+    rows = [r for r in drawn_rows(spec, run_evidence(artifact)) or [] if r.get(spec["y"]) is not None]
     table = "Chart data"
     used = {"order", "colour", "bar colour"}
     x_col = pbi_label(spec.get("x_label") or spec["x"], used)
@@ -1677,7 +1689,7 @@ def build_presentation(manager, results, summary=None):
             spec = ((a.get("visualization") or {}).get("charts") or [None])[0]
             evidence = list(a.get("evidence") or []) + [e for d in a.get("delegations") or [] for e in d.get("evidence") or []]
             source = next((e for e in evidence if spec and e.get("citation_id") == spec.get("source_id") and isinstance(e.get("sql"), str)), None)
-            rows = [r for r in (source or {}).get("rows") or [] if spec and r.get(spec["y"]) is not None]
+            rows = [r for r in (drawn_rows(spec, [source]) if source else None) or [] if r.get(spec["y"]) is not None]
             # A kind PowerPoint cannot draw (heatmap) keeps the text slide; one chart must not fail the whole deck.
             has_chart = bool(spec and rows) and spec.get("kind") in EXPORT_KINDS
             left_w = 4.95 if has_chart else 12.0
