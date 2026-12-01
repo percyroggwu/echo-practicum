@@ -320,7 +320,8 @@ export type DiscoveryFinding = {
 export type DiscoveryView = {
   status: string
   period?: { start?: string; end?: string; as_of?: string; hint_not_applied?: boolean }
-  coverage?: { team_size?: number; people_reviewed?: number }
+  subject_kind?: 'team' | 'person' | 'people'
+  coverage?: { team_size?: number; people_reviewed?: number; selection?: string }
   record_facts?: { employee_id: string; name: string; cross_team_items: number; hidden_items: number; unrecognized_items?: number; help_threads: number; partner_teams: number }[]
   findings: DiscoveryFinding[]
 }
@@ -430,7 +431,7 @@ export const api = {
     request<Partner[]>(`/api/managers/${encodeURIComponent(id)}/partners?start=${start}&end=${end}`),
   /** The Ping on Home: Discovery's latest code-checked findings for the team ('live' = from the newest live answer). */
   teamDiscovery: (id: string) =>
-    request<{ source: 'live' | 'demo' | 'none'; as_of: string | null; discovery: DiscoveryView | null }>(`/api/managers/${encodeURIComponent(id)}/discovery`),
+    request<{ source: 'live' | 'demo' | 'none'; as_of: string | null; discovery: DiscoveryView | null; question?: string | null }>(`/api/managers/${encodeURIComponent(id)}/discovery`),
   recognitionQueue: (id: string, start: string, end: string) =>
     request<Example[]>(`/api/managers/${encodeURIComponent(id)}/recognition-queue?start=${start}&end=${end}`),
   trust: () => request<TrustResults>('/api/trust'),

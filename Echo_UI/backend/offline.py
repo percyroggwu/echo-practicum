@@ -1536,6 +1536,8 @@ class DiscoveryFixture:
         payload = json.loads(history[0]["content"])
         if tools[0]["name"] == "submit_selection":
             value = {"selected_employee_ids": [row.split("|")[0] for row in payload["summary"].splitlines()[1:]][:payload["count"]]}
+        elif tools[0]["name"] == "submit_repairs":  # a fixed rule cannot revise a finding, so it withdraws each failed one
+            value = {"revised": [], "withdrawn": [item["index"] for item in payload["failed_findings"]]}
         else:
             findings = []
             for person in payload["people"]:

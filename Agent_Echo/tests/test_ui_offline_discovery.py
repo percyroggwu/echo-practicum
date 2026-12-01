@@ -27,7 +27,8 @@ class OfflineDiscoveryTests(unittest.TestCase):
         artifact, log = build()
         started = [e for e in log if e["event"] == "agent_started" and e.get("agent") == "Discovery"]
         calls = [e["call"] for e in log if e["event"] == "agent_turn" and e.get("agent") == "Discovery"]
-        self.assertEqual((len(started), calls), (1, ["selection", "judgment"]))
+        # The fixed-rule fixture can write a finding a code check withholds; one repair call then withdraws it.
+        self.assertIn((len(started), calls), [(1, ["selection", "judgment"]), (1, ["selection", "judgment", "repair"])])
         self.assertTrue(any(e["event"] == "agent_finished" and e.get("agent") == "Discovery" for e in log))
         section, discovery = artifact["discovery_section"], artifact["discovery"]
         self.assertTrue(section["present"] and section["checked_by_code"] and not section["reviewed_by_zerosugar"])

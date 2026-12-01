@@ -246,3 +246,44 @@ Métricas con el mismo script (ronda 11, 10 corridas → ronda 12, 16 corridas, 
 Discovery no falló: Luca 9/9 y Zoe 9/9 (equipo); Jonah 7/7 (persona) y 5/9 (equipo; los 4 fallos son la selección: 5 plazas del modelo para ~7 candidatos de una sola señal); Cameron 7/9; el señuelo E1254 nunca; ~3 dudosos de ~30 reportados. El cambio de selección de Discovery NO se aplicó (decisión pendiente del usuario).
 
 Esperado: 0 a 2 fallos de 14 gráficos; riesgo residual: que el revisor siga malinterpretando heatmaps. Cambios sin confirmar (commit) al escribir esto. Sin prueba Live.
+
+## 11. Ronda Live 13 y bloqueos falsos del validador (2026-11-30)
+
+Métricas con el mismo script (ronda 12 → ronda 13, 16 corridas cada una, M14): completas 75% → 81%; gráficos entregados 86% → 85%; tiempo medio 87 s → 81 s; llamadas por corrida 16,3 → 15,3; tokens de salida 6,7k → 6,2k; espera por 429 124 s (27) → 96 s (12). Gráfico ausente o con datos malos: 3 de 13 (23%; antes 36%); contando los que se veían mal, 5 de 13. Detalle: §16 del reporte de rondas.
+
+| Causa | Arreglo | Tipo |
+|---|---|---|
+| El validador rechazaba una burbuja correcta porque su `unit` nombraba varias unidades (la corrida "que no terminaba", 226 s) | Scatter y burbuja no pasan el control de varias unidades sobre `unit` | A |
+| Una columna llamada `metric` se rechazaba aunque sus dos series fueran conteos | Una columna de medidas falla solo si sus etiquetas no comparten una unidad reconocida | A |
+| Lime rechazó 4 veces "total de Jonah vs promedio por persona" como unidades distintas | Frase para Lime: el total de una persona y el promedio por persona son la misma unidad | B |
+| El promedio del equipo incluía trabajo en el propio equipo (5,74 en vez de 4,97) | Cherry y ZeroSugar: la línea de comparación usa los mismos filtros que la medida | B |
+| Heatmap ilegible, "(n=null)", decimales largos, burbuja sin títulos de ejes, etiquetas encimadas | Ajustes de pantalla en `Charts.tsx` | A |
+| El aviso de inicio de Discovery mostraba solo la última corrida (una pregunta de Jonah) | El aviso usa la última corrida de equipo y nombra su pregunta; en preguntas de una persona se explica que solo se revisó a esa persona | A |
+| Jonah perdido en la selección de equipo (7 de 14 en dos rondas) | La tabla de selección suma `informal_threads_with_partner_reply`; la selección subió de 5 a 8 en la ronda 13 y el usuario la devolvió a 5 tras la ronda 14 (§12) | B |
+
+Discovery no falló: equipo Luca 5/5, Zoe 5/5, Jonah 2/5, Cameron 3/5, señuelo nunca, 3 dudosos de 18; persona Jonah 11/11.
+
+Esperado: 0 a 2 fallos de 13 gráficos. Cambios sin commit al escribir esto. Sin prueba Live; reiniciar el servidor.
+
+## 12. Ronda Live 14 (2026-12-01)
+
+Métricas con el mismo script (ronda 13, 16 corridas → ronda 14, 14 corridas, M14): completas 81% → 93%; gráficos entregados 85% → 100%; tiempo medio 81 s → 72 s; llamadas por corrida 15,3 → 14,1; tokens de salida 6,2k → 5,7k; espera por 429 por corrida 6,0 s → 2,7 s. Detalle: §17 del reporte de rondas.
+
+| Causa | Arreglo | Tipo |
+|---|---|---|
+| Heatmaps correctos que gastaban 4 borradores: ZeroSugar leía `y_label` como eje y Lime terminaba llamando "Month" a la leyenda de color | ZeroSugar ve los heatmaps con `column_title`, `row_category` y `color_legend`; el esquema de Lime describe cada campo por su papel | A |
+| Beneficios esperados de las propuestas calificados como sin evidencia (~6 borradores) | ZeroSugar: un beneficio esperado, dicho como esperado, es una suposición, no un hecho observado | B |
+| Un promedio correcto (4,97 / 57,89) cuestionado por no filtrar el equipo | La frase de comparación pide los mismos filtros de trabajo y aclara que el roster ya es el equipo | B |
+
+Burbujas: datos y dibujo correctos (31 puntos), pero difíciles de leer; no se cambió. Discovery no falló: Luca, Zoe y Jonah 6/6 en equipo, Cameron 5/6, señuelo nunca, Anya válida no plantada; Jonah 8/8 en preguntas personales. La selección vuelve a 5 personas por decisión del usuario; se mantiene la columna nueva. Cambios sin commit al escribir esto. Sin prueba Live.
+
+## 13. Ronda Live 15 (2026-12-01)
+
+Métricas con el mismo script, separadas por tipo de pregunta (ronda 14 → ronda 15): preguntas de Jonah 100% → 100% completas, 60 s → 37 s, 55k → 38k tokens de entrada; preguntas de equipo 83% → 90% completas, 87 s → 93 s (mediana 69 s), 131k → 100k tokens de entrada, 429: 11 → 1. Gráficos pedidos entregados: 100% en ambas. Detalle: §18 del reporte de rondas.
+
+| Causa | Arreglo | Tipo |
+|---|---|---|
+| Una llamada de Discovery esperó 120 s sin respuesta del proveedor y se marcó como presupuesto | Límite de 45 s por intento, un reintento si queda tiempo y llamadas; el segundo timeout queda como `failed_provider` | A |
+| ZeroSugar pedía un solo gráfico combinado cuando Lime había separado por unidad (3-4 borradores) | ZeroSugar ve `chart_reason` (la razón de Lime) y juzga si los gráficos juntos responden la pregunta | B |
+
+Heatmaps correctos en 1 borrador. Burbujas: datos correctos pero ilegibles (sin nombre de equipo en el tooltip); no se cambió. Discovery no falló: Jonah 9/10 en equipo con 5 elegidos, 5/5 en persona. Sin prueba Live.

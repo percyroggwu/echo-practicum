@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from agents.zero_sugar import CHART_RULE, COMPLETENESS_INSTRUCTIONS, SUPPORT_INSTRUCTIONS, DIMENSIONS
+from agents.zero_sugar import visible_inventory, CHART_RULE, COMPLETENESS_INSTRUCTIONS, SUPPORT_INSTRUCTIONS, DIMENSIONS
 from agents.content import fragments
 from fixtures import PhaseModel, reviewer
 
@@ -108,6 +108,21 @@ class ZeroSugarChartTests(unittest.TestCase):
             self.assertIn(CHART_RULE, text)
             self.assertIn("Lime chooses the charts", text)
             self.assertIn("contradiction in the answer text", text)
+
+    def test_inventory_presents_heatmap_labels_by_role_only(self):
+        heat = {"kind": "heatmap", "title": "T", "x_label": "Month", "y_label": "Hours", "series": "Person", "unit": "hours"}
+        line = {"kind": "line", "title": "L", "x_label": "Month", "y_label": "Hours"}
+        h, l = visible_inventory([], [heat, line])["charts"]
+        self.assertEqual((h["column_title"], h["row_category"], h["color_legend"]), ("Month", "Person", "Hours"))
+        self.assertNotIn("y_label", h)
+        self.assertEqual(l, {"kind": "line", "title": "L", "x_label": "Month", "y_label": "Hours"})
+        self.assertEqual(heat["y_label"], "Hours")
+
+    def test_inventory_shows_lime_reason_only_with_charts(self):
+        bar = {"kind": "bar", "title": "B", "x_label": "Category", "y_label": "Count"}
+        self.assertEqual(visible_inventory([], [bar], chart_reason="Split by unit")["chart_reason"], "Split by unit")
+        self.assertNotIn("chart_reason", visible_inventory([], [], chart_reason="Split by unit"))
+        self.assertIn("chart_reason", CHART_RULE)
 
 
 if __name__ == "__main__":

@@ -123,6 +123,16 @@ class VisualizationTests(unittest.TestCase):
         chart(same_unit, "Group_Label", None)
         teams = [{"Team": t, "Month": m, "Value": 1} for t in ("Alpha", "Beta") for m in ("Jan", "Feb")]
         chart(teams, "Team", "Month")
+        # a measure-named column passes when every label shares one known unit kind
+        chart([{"Metric": m, "Month": "2026-01", "Value": v} for m, v in (("Jonah contributions", 8), ("Team avg contributions per person", 5))],
+              "Month", "Metric", "line")
+        for labels in (("Contributions", "Effort hours"), ("Contributions", "Jonah")):
+            with self.assertRaises(ChartError):
+                chart([{"Metric": m, "Month": "2026-01", "Value": 1} for m in labels], "Month", "Metric", "line")
+        # scatter/bubble unit lists the x, y and size units: not a mixed y axis
+        bubble = {"source_id": "SQL1", "kind": "bubble", "x": "X", "y": "Y", "size": "S", "series": None, "title": "t",
+                  "x_label": "x", "y_label": "Contributions", "unit": "Hours, contributions, people", "denominator": None}
+        validate_visuals({"charts": [bubble], "reason": "r"}, [{**evidence()[0], "rows": [{"X": 1, "Y": 2, "S": 3}, {"X": 2, "Y": 3, "S": 4}]}], SCOPE)
         # One unit per label, and a category column that merely contains "unit" is not a measure column.
         hours = [{"Business_Unit": u, "Measure_Group": g, "Value": 1} for u in ("Community", "Sales")
                  for g in ("Contribution hours", "Team contribution hours")]

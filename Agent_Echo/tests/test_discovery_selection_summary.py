@@ -83,5 +83,36 @@ class SelectionSummaryTests(unittest.TestCase):
             self.assertEqual(len(line.split('|')), len(SUMMARY_COLUMNS))
 
 
+class ReplyData(Data):
+    """Fake source: thread T1 has a partner reply after E0001's message, T2 only E0001's own message."""
+    def __init__(self, rows):
+        super().__init__(rows)
+        messages = [
+            dict(Message_ID='M1', Thread_ID='T1', Author_Employee_ID='E0001', Sent_At='2026-06-01T09:00'),
+            dict(Message_ID='M2', Thread_ID='T1', Author_Employee_ID='X9', Sent_At='2026-06-01T10:00'),
+            dict(Message_ID='M3', Thread_ID='T2', Author_Employee_ID='E0001', Sent_At='2026-06-01T09:00'),
+            dict(Message_ID='M4', Thread_ID='T3', Author_Employee_ID='X9', Sent_At='2026-06-01T08:00'),
+            dict(Message_ID='M5', Thread_ID='T3', Author_Employee_ID='E0001', Sent_At='2026-06-01T09:00')]
+        self._source = SimpleNamespace(execute=lambda query, params: [m for m in messages if m['Thread_ID'] in params])
+
+    def _project(self, table, raw, event, people, beneficiary):
+        return dict(raw, record_id=raw['Message_ID'])
+
+
+class InformalReplyTests(unittest.TestCase):
+    def test_only_informal_threads_with_a_partner_message_after_the_help_count(self):
+        def thread(key, **extra):
+            return row('OP_collab_threads', key, 'E0001', work_refs=[{'type': 'thread', 'id': key}], **extra)
+        rows = {'OP_collab_threads': [thread('T1'), thread('T2'), thread('T3'), thread('T4', Work_Request_ID='W1')]}
+        table = summary_table(team_summary(ReplyData(rows))['lines'])
+        header, *lines = [r.split('|') for r in table.splitlines()]
+        person = dict(zip(header, next(l for l in lines if l[0] == 'E0001')))
+        self.assertEqual(person['threads_without_request'], '3')
+        self.assertEqual(person['informal_threads_with_partner_reply'], '1')
+
+    def test_selection_count_is_five_for_a_team_pool(self):
+        self.assertEqual(team_summary(Data({}))['selection_count'], 5)
+
+
 if __name__ == '__main__':
     unittest.main()

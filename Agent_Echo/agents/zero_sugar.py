@@ -99,10 +99,12 @@ NOTE_LIMIT = 200
 ASSERTION_LIMIT = 12
 NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
-CHART_RULE = """Lime chooses the charts and code validates them (limits, units, columns). In a chart spec a heatmap's x and
-series are its two category axes and y is the cell's color value; in a line or bar chart y is the plotted measure. Cherry
+CHART_RULE = """Lime chooses the charts and code validates them (limits, units, columns). For a heatmap the inventory lists
+column_title (the x axis), row_category (the series column, one row each) and color_legend (the cell's color value, not an axis);
+in a line or bar chart y is the plotted measure. Cherry
 produces new data and Lime chooses how it is drawn. A chart's "drawn" line is computed by code from the rows the chart
-draws. If a measure, series or comparison the question asked for is absent
+draws. chart_reason is Lime's own reason for how it drew the charts (for example separate charts per unit); judge whether
+those charts together still show what the question asked, rather than asking for a different layout. If a measure, series or comparison the question asked for is absent
 from every chart and table, report it (support phase: kind missing_deliverable, owner Cherry). """
 FEEDBACK_ERRORS = 16
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
@@ -117,6 +119,7 @@ claims are true; the support phase does that.
   (two questions means two). Wording, order and layout are free.
 - Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a
   roster, count or average built from it covers the team, never the whole company.
+- A comparison baseline must use the same work filters as the measure it is compared with (for example both count only work for other teams); the roster is already the manager's team, so do not ask for a team filter on it. If the SQL applies different work filters, report it.
 - The authorized scope (manager, dates, teams) is complete and fixed. Never ask for other
   teams, periods or respondent identities. "All" means all records within the scope.
 - Every 'Excerpt: "..."' in the answer was copied by code from the comment it cites, so it is
@@ -156,6 +159,7 @@ ALREADY VERIFIED BY CODE - do not re-check these and do not object to them:
   label as given; if you think a label is wrong, say so only in label_disputes.
 - Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a
   roster, count or average built from it covers the team, never the whole company.
+- A comparison baseline must use the same work filters as the measure it is compared with (for example both count only work for other teams); the roster is already the manager's team, so do not ask for a team filter on it. If the SQL applies different work filters, report it.
 - The authorized scope (manager, dates, teams) is complete and fixed. Never ask for other
   teams, managers, periods or respondent identities.
 - Objective problems code found are listed in deterministic_issues.
@@ -171,6 +175,8 @@ WHAT YOU JUDGE
    the full source texts, not only the excerpt. A claim about a whole group needs evidence
    for the whole group. For a proposal judge its factual premise and reasoning; the idea
    itself need not appear in a source.
+   A proposed action's expected benefit, stated as expected or assumed, is an assumption,
+   not an observed claim: rate it unsupported only if it is presented as an observed outcome.
    label_disputes: for classification table findings, one item per comment whose label is
    not a defensible reading of the full comment under the supplied rubric; [] when every
    label is defensible. A defensible label you would have chosen differently is not a dispute:
@@ -250,7 +256,13 @@ def classification_records(block):
     if block.get("kind") == "table" and operation.get("type") == "sentiment_classifications":
         return operation.get("records") or []
     return None
-def visible_inventory(blocks, charts=(), evidence=()):
+def heatmap_roles(c):
+    """Presentation only: name a heatmap's labels by role so y_label is not read as an axis."""
+    if not isinstance(c, dict) or c.get("kind") != "heatmap":
+        return c
+    out = {k: v for k, v in c.items() if k not in ("x_label", "y_label")}
+    return {**out, "column_title": c.get("x_label"), "row_category": c.get("series"), "color_legend": c.get("y_label")}
+def visible_inventory(blocks, charts=(), evidence=(), chart_reason=None):
     """What the reader sees, computed from the rendered blocks and charts (objective, not semantic)."""
     tables, examples = [], []
     for block in blocks:
@@ -265,10 +277,12 @@ def visible_inventory(blocks, charts=(), evidence=()):
         elif block.get("kind") == "interpretation" and block.get("quote"):
             examples.append({"finding_id": block["finding_id"], "citation_ids": block.get("citation_ids", [])})
     # Charts are listed here, not beside it: M4 C3 reviews called a rendered chart missing because the inventory omitted it.
-    visible_charts = [{**{k: c[k] for k in ("kind", "title", "x_label", "y_label", "unit", "denominator", "source_id") if k in c},
+    visible_charts = [{**{k: p[k] for k in ("kind", "title", "column_title", "row_category", "color_legend", "x_label", "y_label", "unit", "denominator", "source_id") if k in p},
                        **({"drawn": d} if (d := drawn_facts(c, evidence)) else {})}
-                      for c in charts if isinstance(c, dict)]
+                      for c in charts if isinstance(c, dict) for p in [heatmap_roles(c)]]
+    # Live R15: ZeroSugar asked for one combined chart while Lime had split by unit; it now sees Lime's reason.
     return {"tables": tables, "literal_examples": examples, "charts": visible_charts,
+            **({"chart_reason": chart_reason} if visible_charts and chart_reason else {}),
             "interpretation_count": sum(b.get("kind") == "interpretation" for b in blocks),
             "proposal_count": sum(b.get("kind") == "proposal" for b in blocks)}
 def rendered_source_ids(blocks):
@@ -1215,7 +1229,7 @@ class ZeroSugarAgent:
                 # Not a model claim: the objective audit above still covers its text and citations.
                 self._finding_cache.setdefault(block["finding_id"], {"assertions": [], "application_text": True})
         charts = (visualization or {}).get("charts") or []
-        inventory = visible_inventory(blocks, charts, evidence)
+        inventory = visible_inventory(blocks, charts, evidence, (visualization or {}).get("reason"))
         rendered = rendered_source_ids(blocks)
         record_ids = sorted({r["citation_id"] for e in evidence for r in e.get("classification_records", []) or []})
 
@@ -1282,7 +1296,7 @@ class ZeroSugarAgent:
             "pending_numeric_requests": numeric, "computed_comparisons": comparisons,
             "task_outcomes": task_outcomes or [], "require_actionable": require_actionable,
             "require_complete_sentiment": require_sentiment}
-        payload["visualization"] = visualization or {"charts": [], "reason": None, "requested": False}
+        payload["visualization"] = {**visualization, "charts": [heatmap_roles(c) for c in visualization.get("charts") or []]}             if visualization else {"charts": [], "reason": None, "requested": False}
         if len(json.dumps(payload, ensure_ascii=False)) > 150_000:
             raise ValueError("Complete review evidence is too large; narrow the question or scope.")
         instructions = SUPPORT_INSTRUCTIONS + (SENTIMENT_NOTE if packets else "") + (NUMERIC_NOTE if numeric else "") + \

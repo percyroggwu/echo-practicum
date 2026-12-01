@@ -270,6 +270,11 @@ export default function DiscoverySection({ managerId, runId, section, discovery,
         <h3 id={`${runId}-discovery`} className="text-sm font-semibold">Discovery</h3>
         <Badge tone="blue">Found by the Discovery agent · facts checked by code</Badge>
       </div>
+      {discovery?.subject_kind === 'person' && (
+        <p className="mt-3 text-xs text-slate-500">
+          Discovery reviewed only {discovery.record_facts?.[0]?.name ?? 'the person'} because your question asks about this person. Ask about your team to review everyone.
+        </p>
+      )}
       {cards ? (
         <>
           <ul className="mt-3 space-y-2">
