@@ -55,6 +55,16 @@ their timeline uses 80 ms per event. A failed start displays its error and permi
 without saving an empty chat. These startup behaviors have six offline frontend regression
 checks (see [the testing guide](../Agent_Echo/TESTING_AND_RAG.md#ui-question-startup-checks)).
 
+Home office view, 2026-12-02: Home opens on a full-screen 3D office (`OfficeHome.tsx`, `office3d.ts`,
+three.js). The manager's team sits in one room and the top six partner teams from `/partners` each have
+a room, joined by threads (green: contributions; terracotta: praise not passed on). Hovering or tapping
+a room lifts it and lists who helped there and what they did, from the Home recognition list and any
+Ping findings; nothing is drawn that the API did not return. Side panels show the visibility totals,
+capacity, the agents, who helped and a floor guide; the rest of Home follows below. On Home the
+sidebar gives way to a slim top bar. The sign-in step now uses the opening page's green with a white
+card. Browsers without WebGL see a short note instead of the floor. Checked with `npm run build` and
+the six question-start checks, and visually with fixture data; not yet with the live backend data.
+
 - **Ask Echo** — manager scope and date window, offline demo or live models, connection picker
   (any profile from `connections.private.json` when present, otherwise `connections.json`,
   or the explicit per-agent split in `connections.local.json`),

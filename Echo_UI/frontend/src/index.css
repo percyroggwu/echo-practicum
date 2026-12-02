@@ -181,6 +181,10 @@ body {
     linear-gradient(155deg, #3a4c30 0%, #2c3a27 45%, #1e2a1c 100%);
 }
 .ei-slide { transition: transform 1s cubic-bezier(.7,0,.2,1); }
+/* The sign-in card rises in softly when the page slides in. */
+.ei-signin-card { animation: ei-card-in .9s cubic-bezier(.2,.7,.2,1) both .35s; }
+@keyframes ei-card-in { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ei-signin-card { animation: none; } }
 .ei-ring { position: absolute; left: 0; top: 0; width: 300px; height: 300px; margin: -150px 0 0 -150px; border: 1.5px solid #c8d3a8;
   border-radius: 50%; opacity: 0; pointer-events: none; animation: ei-ring 3.2s ease-out 2.3s forwards; }
 .ei-ring:nth-child(2) { animation-delay: 2.75s; }

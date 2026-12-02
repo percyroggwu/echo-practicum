@@ -1,16 +1,16 @@
 import clsx from 'clsx'
-import { ArrowDown, ArrowRight, ArrowUp, CalendarClock, CalendarPlus, ChevronDown, ChevronUp, Gauge, Gift, Minus, PenLine, Radar, ShieldCheck, Target, TriangleAlert, Utensils, WandSparkles, X } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUp, CalendarClock, CalendarPlus, ChevronDown, ChevronUp, Gauge, Gift, Minus, PenLine, ShieldCheck, Target, TriangleAlert, Utensils, WandSparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, type DiscoveryFinding, type GapItem, type Manager, type SurveyRow, type TeamUpdates, type Visibility } from '../lib/api'
+import { api, type DiscoveryFinding, type GapItem, type Manager, type Partner, type SurveyRow, type TeamUpdates } from '../lib/api'
+import OfficeHome from './OfficeHome'
 import { loadActions } from './actionStore'
 import { statusLabel } from './ActionHistory'
 import { DraftNoteDialog } from './Brief'
 import Avatar from './Avatar'
-import EchoMark from './EchoMark'
-import { CountUp, Reveal, Skeleton } from './motion'
+import { Reveal, Skeleton } from './motion'
 import type { Watched } from './store'
 import { GapsTab, GoalsTab } from './TeamPulse'
-import { ASSUMED_HOURLY_COST, FTE_QUARTER_HOURS, dollars, type AnswerPlan } from './visual'
+import { type AnswerPlan } from './visual'
 
 /** The survey areas shown on Home, in reading order. eNPS is a score from -100 to 100, the rest are % favorable. */
 const AREAS = ['Engagement', 'Recognition', 'Workload', 'Manager support', 'Team climate', 'Development', 'Role clarity', 'eNPS'] as const
@@ -101,85 +101,6 @@ type PingState = { state: 'idle' | 'sweeping' | 'done' | 'error'; source?: 'live
 
 const MAX_FINDINGS = 6
 
-/** The first thing the manager sees: how much cross-team help never reached them, and who it came from. */
-function Overview({ v, quarter, onAsk, onGaps, ping, onPing, picked, onPick }: { v: Visibility; quarter: string | null; onAsk: () => void; onGaps: () => void; ping: PingState; onPing: () => void; picked: DiscoveryFinding | null; onPick: (f: DiscoveryFinding) => void }) {
-  const unnoticed = v.No_Praise + v.Praise_Not_Passed_On
-  return (
-    <section
-      className="relative overflow-hidden rounded-3xl border border-[#dbe3cc] bg-[#f4f7ec] p-6 sm:p-8 dark:border-slate-700 dark:bg-slate-900"
-      aria-label={`Help your team gave other teams${quarter ? ` in ${quarter}` : ''}`}>
-      <div className="pointer-events-none absolute right-8 top-1/2 hidden w-[190px] -translate-y-1/2 md:block" aria-hidden>
-        <EchoMark animate={false} tone="light" className="block h-auto w-full dark:hidden" />
-        <EchoMark animate={false} tone="dark" className="hidden h-auto w-full dark:block" />
-      </div>
-      <div className="relative md:pr-[240px]">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#556477] dark:text-slate-400">Never reached you</span>
-        <div className="mt-1 font-display text-5xl font-semibold leading-none text-[#3f5a2a] sm:text-[56px] dark:text-[#c8d3a8]">
-          <CountUp value={unnoticed} /> <span className="text-2xl opacity-70 sm:text-[26px]">of {v.Cross_Team}</span>
-        </div>
-        <div className="mt-2 max-w-[34rem] text-sm text-slate-600 dark:text-slate-300">
-          pieces of help your team gave other teams{quarter ? ` in ${quarter}` : ''} did not reach you.{' '}
-          <button onClick={onGaps} className="font-medium text-indigo-700 hover:underline dark:text-indigo-300">See who</button>
-        </div>
-        <div className="mt-5 flex flex-wrap items-end gap-x-9 gap-y-3">
-          <div>
-            <div className="font-display text-[26px] font-semibold leading-none text-slate-900 dark:text-slate-100">
-              <CountUp value={v.Unnoticed_Hours} /> h
-            </div>
-            <div className="mt-1 text-xs text-slate-500">about {(v.Unnoticed_Hours / FTE_QUARTER_HOURS).toFixed(1)} people's quarter</div>
-          </div>
-          <div>
-            <div className="font-display text-[40px] font-bold leading-none text-slate-900 dark:text-slate-100">
-              ≈ <CountUp value={v.Unnoticed_Hours} format={(n) => dollars(n)} />
-            </div>
-            <div className="mt-1 text-xs text-slate-500">conservative estimate · ${ASSUMED_HOURLY_COST}/h</div>
-          </div>
-        </div>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <button
-            onClick={onPing}
-            disabled={ping.state === 'sweeping'}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-200 px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-amber-100 disabled:opacity-70"
-          >
-            <Radar className={clsx('size-4', ping.state === 'sweeping' && 'animate-spin')} />
-            {ping.state === 'sweeping' ? 'Looking…' : ping.state === 'done' ? 'Look again' : 'Find who went unnoticed'}
-          </button>
-          <button
-            onClick={onAsk}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
-          >
-            Ask Echo <ArrowRight className="size-4" />
-          </button>
-        </div>
-        {ping.state === 'done' && (
-          <div className="ping-chip mt-4">
-            <p className="text-xs text-slate-500">
-              {ping.findings.length
-                ? `Discovery found ${ping.findings.length} ${ping.findings.length === 1 ? 'person' : 'people'}`
-                : 'Discovery found no one new this time'}
-              {ping.question && ` · From your question: ${ping.question}`}
-            </p>
-            {ping.findings.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {ping.findings.map((f) => (
-                  <button
-                    key={f.finding_id}
-                    onClick={() => onPick(f)}
-                    className={clsx('inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition', picked?.finding_id === f.finding_id ? 'bg-amber-200 text-slate-900 ring-amber-300' : 'bg-white text-slate-700 ring-slate-200 hover:bg-amber-50 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700')}
-                  >
-                    <span className="size-2 rounded-full bg-amber-500" /> {f.employee_names.join(' & ')}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        {ping.state === 'error' && <p className="mt-4 text-xs text-slate-500">That did not come back. Try again.</p>}
-      </div>
-    </section>
-  )
-}
-
 const TONES = ['bg-rose-100 text-rose-800', 'bg-lime-100 text-lime-900', 'bg-sky-100 text-sky-900', 'bg-amber-100 text-amber-900', 'bg-violet-100 text-violet-900']
 
 const QUICK = [
@@ -211,6 +132,7 @@ export default function HomeDashboard({
   manager,
   updates,
   updatesLoading,
+  partners = null,
   survey,
   surveyLoading,
   latestPlan,
@@ -225,6 +147,8 @@ export default function HomeDashboard({
   manager: Manager
   updates: TeamUpdates | null
   updatesLoading: boolean
+  /** The teams this team helped, for the 3D office on top of Home. */
+  partners?: Partner[] | null
   survey: SurveyRow[] | null
   surveyLoading: boolean
   latestPlan: AnswerPlan | null
@@ -310,21 +234,16 @@ export default function HomeDashboard({
   const mostlyHidden = !!v && unnoticed > v.Cross_Team - unnoticed
 
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="font-display text-3xl font-semibold tracking-tight">
-          {mostlyHidden ? `Hi ${first}, most of your team's help never reached you` : `Hi ${first}, here's ${manager.Primary_Team} at a glance`}
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {manager.Primary_Team} · {manager.Pilot_Assigned_Employees} people{updates?.quarter ? ` · ${updates.quarter}` : ''}
-        </p>
-      </header>
+    <div className="space-y-6 [&>*:not(.office-home)]:mx-auto [&>*:not(.office-home)]:w-[min(64rem,calc(100%-2rem))]">
 
       {/* 1. How much cross-team help never reached the manager */}
       {updatesLoading && !v ? (
-        <Skeleton className="h-80 rounded-3xl" />
+        <Skeleton className="h-[640px] rounded-3xl" />
       ) : v && v.Cross_Team > 0 ? (
-        <Overview v={v} quarter={updates?.quarter ?? null} onAsk={() => onAsk(QUICK[0])} onGaps={onGaps} ping={ping} onPing={runPing} picked={picked} onPick={setPicked} />
+        <OfficeHome manager={manager} v={v} quarter={updates?.quarter ?? null} partners={partners} gaps={updates?.gaps ?? []} ping={ping} onPing={runPing} picked={picked} onPick={setPicked} onAsk={onAsk} onGaps={onGaps}
+          title={mostlyHidden ? `Hi ${first}, most of your team's help never reached you` : `Hi ${first}, here's ${manager.Primary_Team} at a glance`}
+          subtitle={`${manager.Primary_Team} · ${manager.Pilot_Assigned_Employees} people${updates?.quarter ? ` · ${updates.quarter}` : ''}`}
+          overWeeks={overWeeks} ofWeeks={ofWeeks} />
       ) : (
         <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">No cross-team work recorded in this period.</p>
       )}
