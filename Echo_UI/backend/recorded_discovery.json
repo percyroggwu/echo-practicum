@@ -1,0 +1,28 @@
+{
+  "M14": {
+    "origin": "code rule over meeting notes (no model)",
+    "findings": [
+      {
+        "finding_id": "REC-MTM006605",
+        "kind": "person",
+        "employee_ids": [
+          "E0001"
+        ],
+        "employee_names": [
+          "Jonah Meyer"
+        ],
+        "beneficiary_team": "Customer Renewals",
+        "work_summary": "The Monday at-risk list from Jonah Meyer in Data Platforms flagged 11 accounts; 4 are already saved this quarter.",
+        "why_it_matters": "Customer Renewals' own meeting notes report this result. No work request, praise or recognition is linked to it.",
+        "visibility_state": "no_feedback",
+        "recognition_state": "not_recognized",
+        "contribution_id": null,
+        "contribution_date": "2026-03-17",
+        "evidence_ids": [
+          "MTM006605"
+        ],
+        "actions": []
+      }
+    ]
+  }
+}

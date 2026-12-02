@@ -1,5 +1,12 @@
-import { BASE_BUSY, BASE_ROOM_BUSY } from "./mockActionData";
+import { BASE_BUSY as BUSY_SEED, BASE_ROOM_BUSY as ROOM_SEED } from "./mockActionData";
 import type { EchoAction, MeetingRecord, TimeSlot } from "./actionTypes";
+
+/** The sample calendar is one working week; repeat it weekly so any week the manager opens has the same realistic pattern. */
+function weekly<T extends { date: string }>(items: T[], weeks = 40): T[] {
+  return items.flatMap((item) => Array.from({ length: weeks }, (_, week) => ({ ...item, date: addDays(item.date, 7 * week) })));
+}
+const BASE_BUSY = weekly(BUSY_SEED);
+const BASE_ROOM_BUSY = weekly(ROOM_SEED);
 
 export const WORK_START = 9 * 60;
 export const WORK_END = 17 * 60;
@@ -105,6 +112,25 @@ export function addDays(date: string, amount: number) {
   const next = new Date(`${date}T12:00:00`);
   next.setDate(next.getDate() + amount);
   return next.toISOString().slice(0, 10);
+}
+
+const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** Today, as YYYY-MM-DD. */
+export const todayISO = () => iso(new Date());
+
+/** The next working day after today, so planning never starts in the past. */
+export function nextWorkday(from = new Date()) {
+  const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+  while (day.getDay() === 0 || day.getDay() === 6) day.setDate(day.getDate() + 1);
+  return iso(day);
+}
+
+/** The Monday of the next working week (today, if it is a Monday). */
+export function nextMonday(from = new Date()) {
+  const day = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  while (day.getDay() !== 1) day.setDate(day.getDate() + 1);
+  return iso(day);
 }
 
 export function weekDates(monday: string) {

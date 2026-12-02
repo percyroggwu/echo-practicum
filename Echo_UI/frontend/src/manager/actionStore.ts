@@ -15,7 +15,7 @@ function isAction(value: unknown): value is EchoAction {
     "Completed",
   ];
   return (
-    (item.kind === "meeting" || item.kind === "event") &&
+    (item.kind === "meeting" || item.kind === "event" || item.kind === "recognition") &&
     typeof item.id === "string" &&
     typeof item.title === "string" &&
     statuses.includes(String(item.status)) &&
@@ -49,7 +49,7 @@ export function saveActions(managerId: string, actions: EchoAction[]) {
 
 export function nextActionId(
   managerId: string,
-  kind: "meeting" | "event",
+  kind: "meeting" | "event" | "recognition",
   actions: EchoAction[],
 ) {
   let index = actions.length + 1;

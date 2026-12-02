@@ -9,6 +9,7 @@ import {
   formatTime,
   fromMinutes,
   isRoomFree,
+  nextWorkday,
   toMinutes,
 } from "./schedulingUtils";
 import type { EchoAction, MeetingRoom, TimeSlot } from "./actionTypes";
@@ -34,7 +35,7 @@ export default function OfficeSpaceFinder({
     capacity: number,
   ) => void;
 }) {
-  const [date, setDate] = useState("2026-11-17");
+  const [date, setDate] = useState(() => nextWorkday());
   const [time, setTime] = useState("10:00");
   const [duration, setDuration] = useState(30);
   const [capacity, setCapacity] = useState(suppliedCount ?? 4);

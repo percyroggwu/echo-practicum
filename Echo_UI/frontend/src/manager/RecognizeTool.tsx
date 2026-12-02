@@ -3,7 +3,8 @@ import { ArrowLeft, CheckCircle2, Gift, PenLine } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { Button, Card } from "../components/ui";
-import type { Participant } from "./actionTypes";
+import type { Participant, RecognitionRecord } from "./actionTypes";
+import { todayISO } from "./schedulingUtils";
 import { BookingSteps, demoRef, useBookingSequence } from "./booking";
 import { OWN_WORDS_MIN, OwnWords, withOwnWords } from "./Brief";
 
@@ -32,17 +33,23 @@ function draft(name: string, giftLabel: string | null) {
 export default function RecognizeTool({
   managerId,
   participants,
+  initialName,
   onBack,
+  onSave,
   onDone,
 }: {
   managerId: string;
   participants: Participant[];
+  /** Someone to start with, for example the person Echo just found. */
+  initialName?: string;
   onBack: () => void;
+  /** Called when the note is sent, so it lands in My actions. */
+  onSave: (record: Omit<RecognitionRecord, "id" | "createdAt">) => void;
   onDone: (message: string) => void;
 }) {
   // People Discovery found below the surface come first, so the person in the story is one click away.
   const [found, setFound] = useState<string[]>([]);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName ?? "");
   useEffect(() => {
     let live = true;
     api
@@ -71,7 +78,21 @@ export default function RecognizeTool({
   const sequence = useBookingSequence(steps);
 
   function send() {
-    setRef(demoRef(gift.amount ? "GC" : "NT"));
+    const reference = demoRef(gift.amount ? "GC" : "NT");
+    setRef(reference);
+    onSave({
+      kind: "recognition",
+      managerId,
+      title: gift.amount ? `${giftLabel} for ${name}` : `Note for ${name}`,
+      personName: name,
+      gift: giftLabel,
+      note: text,
+      participantIds: [],
+      slot: { date: todayISO(), start: "09:00", end: "09:00" },
+      bookingRef: reference,
+      status: "Confirmed in prototype",
+      origin: { kind: "manager-created", label: "Recognition note" },
+    });
     sequence.start();
   }
 
@@ -89,7 +110,7 @@ export default function RecognizeTool({
           <Gift className="size-6 text-rose-500" /> Recognize someone
         </h2>
         <p className="mt-1 text-sm text-slate-500">
-          A note in your words, with a gift card if you like. Demo only: no card is bought and nothing is sent.
+          A note in your own words, with a gift card if you like.
         </p>
       </div>
 
@@ -103,11 +124,10 @@ export default function RecognizeTool({
                 {gift.amount ? `${giftLabel} for ${name}` : `Note for ${name}`}
               </div>
               <p className="mt-1">
-                Reference <span className="font-mono">{ref}</span>. In a real company this would go through your
-                recognition tool; here nothing was bought or sent.
+                Reference <span className="font-mono">{ref}</span>
               </p>
               <div className="mt-3 flex gap-2">
-                <Button variant="primary" onClick={() => onDone(`Recognition for ${name} sent (demo). Reference ${ref}.`)}>
+                <Button variant="primary" onClick={() => onDone(`Recognition for ${name} sent. Reference ${ref}.`)}>
                   Done
                 </Button>
                 <Button variant="ghost" onClick={() => { setRef(null); setOwn(""); }}>

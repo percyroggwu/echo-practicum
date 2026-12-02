@@ -9,6 +9,7 @@ import { ROOMS } from './mockActionData'
 import { formatDate, formatTime, isRoomFree, overlaps, suggestedSlots, weekDates } from './schedulingUtils'
 import { mailtoUrl } from './PartnerActions'
 import { ACTION_META, ActionIcon, toneStyle, type AnswerPlan } from './visual'
+import { useEscape } from './motion'
 
 const PURPOSE: Record<AnswerAction['kind'], MeetingPurpose> = {
   recognize: 'Recognition discussion',
@@ -22,7 +23,7 @@ const PURPOSE: Record<AnswerAction['kind'], MeetingPurpose> = {
   email: 'Team engagement',
 }
 
-export type EventPrefill = { title?: string; invitation?: string; origin: ActionOrigin }
+export type EventPrefill = { title?: string; invitation?: string; partnerTeam?: string; origin: ActionOrigin }
 export type RoomPrefill = { title: string; agenda: string; description: string; origin: ActionOrigin }
 
 const originFor = (plan: AnswerPlan, action: AnswerAction, index: number): ActionOrigin => ({
@@ -35,6 +36,7 @@ const originFor = (plan: AnswerPlan, action: AnswerAction, index: number): Actio
 function EmailDialog({ subject, body, to, onClose, onSent }: { subject: string; body: string; to?: string; onClose: () => void; onSent: () => void }) {
   const [text, setText] = useState(body)
   const [own, setOwn] = useState('')
+  useEscape(onClose)
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-4">
       <div className="absolute inset-0 bg-slate-950/40" onClick={onClose} />
@@ -64,7 +66,7 @@ const initials = (name: string) =>
     .slice(0, 2)
 
 /** Participant ids for real people. The trailing -pN borrows one of the prototype calendars, so they have realistic busy times. */
-const personId = (managerId: string, employeeId: string) => `${managerId.toLowerCase()}-${employeeId.toLowerCase()}-p${(Number(employeeId.replace(/\D/g, '')) % 12) + 1}`
+export const personId = (managerId: string, employeeId: string) => `${managerId.toLowerCase()}-${employeeId.toLowerCase()}-p${(Number(employeeId.replace(/\D/g, '')) % 12) + 1}`
 const partnerId = (managerId: string, team: string) => `${managerId.toLowerCase()}-partner-${team.toLowerCase().replace(/\W+/g, '-')}`
 
 /** The people an answer names (team members and partner-team managers), as scheduler participants. */
@@ -160,7 +162,7 @@ function DoItForMe({ proposals, onConfirm }: { proposals: ProposedMeeting[]; onC
         <div className="flex flex-wrap items-center gap-3">
           <Sparkles className="size-5 shrink-0 text-indigo-600 dark:text-indigo-300" />
           <p className="min-w-0 flex-1 text-sm">
-            <b>Short on time?</b> Echo can line up {proposals.length === 1 ? 'the 1:1' : `all ${proposals.length} 1:1s`} for you. You check them before anything is saved.
+            Echo can line up {proposals.length === 1 ? 'the 1:1' : `all ${proposals.length} 1:1s`} for you.
           </p>
           <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
             <Sparkles className="size-3.5" /> Do it for me
@@ -249,7 +251,6 @@ export default function AnswerPlanSection({
         <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
           <MessageCircleQuestion className="size-3.5" /> Plan for your question
         </div>
-        <div className="mt-1 text-sm text-slate-500">{plan.question}</div>
         <p className="mt-2 text-lg font-semibold leading-snug tracking-tight">{plan.headline}</p>
         <div className="mt-3 flex items-center gap-3">
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
@@ -340,7 +341,6 @@ export default function AnswerPlanSection({
           )
         })}
       </div>
-      <p className="mt-3 text-xs text-slate-500">Built from the answer. Nothing happens without your approval.</p>
       {draft && <DraftNoteDialog example={draft} onClose={() => setDraft(null)} />}
       {mailAction && mail !== null && (
         <EmailDialog

@@ -429,9 +429,11 @@ export const api = {
     request<{ date: string; teams: number; areas: Record<string, number | null> }>(`/api/org/survey-benchmark?date=${encodeURIComponent(date)}`),
   partners: (id: string, start: string, end: string) =>
     request<Partner[]>(`/api/managers/${encodeURIComponent(id)}/partners?start=${start}&end=${end}`),
+  /** The manager's own team (name and job title), for choosing people. */
+  teamRoster: (id: string) => request<{ id: string; name: string; role: string }[]>(`/api/managers/${encodeURIComponent(id)}/team`),
   /** The Ping on Home: Discovery's latest code-checked findings for the team ('live' = from the newest live answer). */
   teamDiscovery: (id: string) =>
-    request<{ source: 'live' | 'demo' | 'none'; as_of: string | null; discovery: DiscoveryView | null; question?: string | null }>(`/api/managers/${encodeURIComponent(id)}/discovery`),
+    request<{ source: 'live' | 'recorded' | 'demo' | 'none'; as_of: string | null; discovery: DiscoveryView | null; question?: string | null }>(`/api/managers/${encodeURIComponent(id)}/discovery`),
   recognitionQueue: (id: string, start: string, end: string) =>
     request<Example[]>(`/api/managers/${encodeURIComponent(id)}/recognition-queue?start=${start}&end=${end}`),
   trust: () => request<TrustResults>('/api/trust'),

@@ -41,3 +41,38 @@ export function CountUp({ value, ms = 700, format = (n: number) => Math.round(n)
 export function Skeleton({ className }: { className?: string }) {
   return <div className={clsx('animate-pulse rounded-xl bg-slate-200/80 dark:bg-slate-800', className)} aria-hidden />
 }
+
+/** Fades and rises into place the first time it scrolls into view. */
+export function Reveal({ children, className, delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [seen, setSeen] = useState(() => reducedMotion() || typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    const el = ref.current
+    if (!el || seen) return
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setSeen(true)
+          io.disconnect()
+        }
+      },
+      { threshold: 0.1, rootMargin: '0px 0px -5% 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [seen])
+  return (
+    <div ref={ref} style={{ transitionDelay: `${delay}ms` }} className={clsx('transition-[opacity,transform] duration-700 ease-out', seen ? 'translate-y-0 opacity-100' : 'translate-y-5 opacity-0', className)}>
+      {children}
+    </div>
+  )
+}
+
+/** Closes a dialog when Escape is pressed. */
+export function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => event.key === 'Escape' && onClose()
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [onClose])
+}

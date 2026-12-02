@@ -1,6 +1,7 @@
 import { CalendarPlus, Check, FileText, Mail } from 'lucide-react'
 import { useState } from 'react'
 import type { Partner } from '../lib/api'
+import { useEscape } from './motion'
 
 export type PartnerAction = 'feedback' | 'meeting'
 
@@ -73,6 +74,7 @@ export default function PartnerActionDialog({ action, partner, managerName, onCl
   const [minutes, setMinutes] = useState(30)
   const [copied, setCopied] = useState(false)
   const [saved, setSaved] = useState(false)
+  useEscape(onClose)
   const contact = partner.Contact_Name ? `${partner.Contact_Name}${partner.Contact_Email ? ` (${partner.Contact_Email})` : ''}` : 'No contact on record; add one in your email app'
   const field = 'mt-3 w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-sm leading-relaxed outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-950'
 

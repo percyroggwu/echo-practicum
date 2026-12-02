@@ -21,6 +21,7 @@ import {
   formatTime,
   fromMinutes,
   isParticipantSlotFree,
+  nextWorkday,
   toMinutes,
 } from "./schedulingUtils";
 import type { ActionOrigin, EchoAction, Participant, TeamEventRecord } from "./actionTypes";
@@ -40,9 +41,12 @@ export default function TeamEventPlanner({
   onSave,
   onBack,
   prefill,
+  partners = [],
 }: {
   /** From an answer's action: the event's title, invitation and where it came from. */
-  prefill?: { title?: string; invitation?: string; origin?: ActionOrigin } | null;
+  prefill?: { title?: string; invitation?: string; partnerTeam?: string; origin?: ActionOrigin } | null;
+  /** Teams the manager's people have helped, to invite along. */
+  partners?: string[];
   managerId: string;
   teamName: string;
   participants: Participant[];
@@ -52,9 +56,17 @@ export default function TeamEventPlanner({
 }) {
   const [step, setStep] = useState(0);
   const [eventType, setEventType] = useState<"Lunch" | "Dinner">("Lunch");
-  const [title, setTitle] = useState(prefill?.title ?? `${teamName} optional team lunch`);
-  const [teamSize, setTeamSize] = useState(Math.min(8, participants.length));
-  const [date, setDate] = useState("2026-11-19");
+  // Another team to bring along, so a thank-you can bring both teams together.
+  const [partner, setPartner] = useState(prefill?.partnerTeam ?? "");
+  const partnerOptions = partner && !partners.includes(partner) ? [partner, ...partners] : partners;
+  const defaultTitle = (type: string, team: string) => (team ? `Team ${type.toLowerCase()} with ${team}` : `${teamName} optional team ${type.toLowerCase()}`);
+  const defaultInvite = (type: string, team: string) =>
+    `You're invited to an optional ${team ? `${teamName} and ${team}` : teamName} ${type.toLowerCase()}. Please join if your schedule allows—there is no expectation to attend. Reply with any dietary or accessibility needs.`;
+  const [title, setTitle] = useState(prefill?.title ?? defaultTitle("Lunch", prefill?.partnerTeam ?? ""));
+  // The team list can still be loading when the planner opens, so start at eight and never exceed who is actually there.
+  const [teamSize, setTeamSize] = useState(8);
+  const teamCap = Math.max(participants.length, 2);
+  const [date, setDate] = useState(() => nextWorkday());
   const [time, setTime] = useState("12:00");
   const [budget, setBudget] = useState(35);
   const [maxWalk, setMaxWalk] = useState(10);
@@ -68,9 +80,14 @@ export default function TeamEventPlanner({
   const [copied, setCopied] = useState(false);
   const [seating, setSeating] = useState<(typeof SEATING)[number]>(SEATING[0]);
   const [requests, setRequests] = useState("Some guests may be vegetarian; please note any step-free access.");
-  const [invitation, setInvitation] = useState(
-    prefill?.invitation ?? `You're invited to an optional ${teamName} lunch. Please join if your schedule allows—there is no expectation to attend. Reply with any dietary or accessibility needs.`,
-  );
+  const [invitation, setInvitation] = useState(prefill?.invitation ?? defaultInvite("Lunch", prefill?.partnerTeam ?? ""));
+  function changePartner(next: string) {
+    const oldTitle = defaultTitle(eventType, partner);
+    const oldInvite = defaultInvite(eventType, partner);
+    setPartner(next);
+    if (title === oldTitle) setTitle(defaultTitle(eventType, next));
+    if (invitation === oldInvite) setInvitation(defaultInvite(eventType, next));
+  }
   const duration = eventType === "Lunch" ? 90 : 120;
   const slot = {
     date,
@@ -78,7 +95,7 @@ export default function TeamEventPlanner({
     end: fromMinutes(toMinutes(time) + duration),
   };
   const participantIds = participants
-    .slice(0, teamSize)
+    .slice(0, Math.min(teamSize, teamCap))
     .map((person) => person.id);
   const calendarFree = isParticipantSlotFree(participantIds, slot, actions);
   const venues = useMemo(
@@ -157,10 +174,10 @@ export default function TeamEventPlanner({
                     type="button"
                     key={value}
                     onClick={() => {
+                      const oldInvite = defaultInvite(eventType, partner);
                       setEventType(value);
-                      setTitle(
-                        `${teamName} optional team ${value.toLowerCase()}`,
-                      );
+                      setTitle(defaultTitle(value, partner));
+                      if (invitation === oldInvite) setInvitation(defaultInvite(value, partner));
                       setVenueId(null);
                       setTime(value === "Lunch" ? "12:00" : "18:00");
                     }}
@@ -185,13 +202,26 @@ export default function TeamEventPlanner({
                 onChange={(e) => setTitle(e.target.value)}
               />
             </label>
+            {partnerOptions.length > 0 && (
+              <label className="text-sm font-medium sm:col-span-2">
+                Invite another team <span className="font-normal text-slate-500">(optional)</span>
+                <select className={`${inputClass} mt-1.5`} value={partner} onChange={(e) => changePartner(e.target.value)}>
+                  <option value="">Just {teamName}</option>
+                  {partnerOptions.map((team) => (
+                    <option key={team} value={team}>
+                      {team}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="text-sm font-medium">
               Team size
               <input
                 className={`${inputClass} mt-1.5`}
                 type="number"
                 min={2}
-                max={participants.length}
+                max={teamCap}
                 value={teamSize}
                 onChange={(e) => {
                   setTeamSize(Number(e.target.value));
@@ -245,7 +275,7 @@ export default function TeamEventPlanner({
                 role="alert"
               >
                 This time overlaps an existing calendar entry for at
-                least one demo participant. Choose another time before
+                least one participant. Choose another time before
                 continuing.
               </p>
             )}
@@ -447,7 +477,7 @@ export default function TeamEventPlanner({
           <div className="space-y-5 p-6">
             <div className="grid gap-4 sm:grid-cols-2">
               <ReviewItem icon={CalendarCheck} label="When" value={`${formatDate(date)} · ${formatTime(time)}`} />
-              <ReviewItem icon={Users} label="Party" value={`${teamSize} people · under ${teamName}`} />
+              <ReviewItem icon={Users} label="Party" value={`${teamSize} people · ${partner ? `${teamName} and ${partner}` : `under ${teamName}`}`} />
               <ReviewItem icon={Utensils} label="Budget" value={`Up to $${estimatedTotal} (your limit)`} />
               <ReviewItem icon={Check} label="Reference" value={bookingRef} />
               <ReviewItem icon={MapPin} label="Seating" value={seating} />
@@ -539,6 +569,7 @@ export default function TeamEventPlanner({
                 venueId: venue.id,
                 estimatedTotal,
                 invitation,
+                ...(partner ? { partnerTeam: partner } : {}),
                 ...(ref ? { bookingRef: ref } : {}),
                 status: ref ? "Confirmed in prototype" : "Planned",
                 origin: prefill?.origin ?? {

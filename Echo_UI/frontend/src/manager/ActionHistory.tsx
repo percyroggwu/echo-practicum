@@ -5,7 +5,9 @@ import {
   CalendarCheck,
   CheckCircle2,
   Clock,
+  Gift,
   RotateCcw,
+  Trash2,
   Utensils,
 } from "lucide-react";
 import { Badge, Button, Empty } from "../components/ui";
@@ -26,16 +28,19 @@ const TONES: Record<
 
 /** How a status reads to the manager (the stored value stays the same). */
 export function statusLabel(action: EchoAction) {
-  if (action.status === "Confirmed in prototype") return action.bookingRef ? "Booked" : "Confirmed";
+  if (action.status === "Confirmed in prototype") return action.kind === "recognition" ? "Sent" : action.bookingRef ? "Booked" : "Confirmed";
   return action.status;
 }
 
 export default function ActionHistory({
   actions,
   onStatus,
+  onRemove,
 }: {
   actions: EchoAction[];
   onStatus: (id: string, status: ActionStatus) => void;
+  /** Takes an action out of the history (the page offers Undo). */
+  onRemove?: (id: string) => void;
 }) {
   if (!actions.length)
     return (
@@ -67,11 +72,15 @@ export default function ActionHistory({
                   "grid size-10 shrink-0 place-items-center rounded-xl",
                   action.kind === "meeting"
                     ? "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300"
-                    : "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300",
+                    : action.kind === "recognition"
+                      ? "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300"
+                      : "bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-300",
                 )}
               >
                 {action.kind === "meeting" ? (
                   <CalendarCheck className="size-5" />
+                ) : action.kind === "recognition" ? (
+                  <Gift className="size-5" />
                 ) : (
                   <Utensils className="size-5" />
                 )}
@@ -86,15 +95,20 @@ export default function ActionHistory({
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="size-3.5" />{" "}
-                    {formatDate(action.slot.date)} ·{" "}
-                    {formatTime(action.slot.start)}–
-                    {formatTime(action.slot.end)}
+                    {formatDate(action.slot.date)}
+                    {action.kind !== "recognition" && (
+                      <>
+                        {" "}· {formatTime(action.slot.start)}–{formatTime(action.slot.end)}
+                      </>
+                    )}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <Building2 className="size-3.5" />
                     {action.kind === "meeting"
                       ? action.location.label
-                      : (venue?.name ?? "Venue")}
+                      : action.kind === "recognition"
+                        ? (action.gift ?? "Note")
+                        : (venue?.name ?? "Venue")}
                   </span>
                   {action.bookingRef && (
                     <span className="font-mono">{action.bookingRef}</span>
@@ -104,8 +118,9 @@ export default function ActionHistory({
                   {action.origin.label}
                 </p>
               </div>
-              <div className="flex gap-1">
-                {action.status !== "Cancelled" &&
+              <div className="flex flex-wrap gap-1">
+                {action.kind !== "recognition" &&
+                  action.status !== "Cancelled" &&
                   action.status !== "Completed" && (
                     <>
                       <Button
@@ -131,6 +146,16 @@ export default function ActionHistory({
                     onClick={() => onStatus(action.id, action.bookingRef ? "Confirmed in prototype" : "Planned")}
                   >
                     {action.bookingRef ? "Rebook" : "Restore as planned"}
+                  </Button>
+                )}
+                {onRemove && (
+                  <Button
+                    variant="ghost"
+                    icon={Trash2}
+                    onClick={() => onRemove(action.id)}
+                    aria-label={`Remove ${action.title} from history`}
+                  >
+                    Remove
                   </Button>
                 )}
               </div>
