@@ -163,14 +163,19 @@ def recognition_eight_quarters(q):
     return answer, findings, [chart], ["Favorable % counts 4s and 5s; it is not the same metric as the mean score."]
 
 
+def _quarter_start(end):
+    """First day of the calendar quarter that contains `end` (Q2 starts April 1, not March 1)."""
+    return end.replace(month=3 * ((end.month - 1) // 3) + 1, day=1)
+
+
 def quarter_window(q):
-    """The latest survey quarter inside the scope (three months ending on the latest survey date)."""
+    """The latest survey quarter inside the scope (the calendar quarter of the latest survey date)."""
     latest = q.db.execute(f"""SELECT MAX(Survey_Date) FROM HR_survey_summary WHERE Team IN {q.team_in()}
         AND Survey_Date BETWEEN :start AND :end""", q.params).fetchone()[0]
     if not latest:
         return None, None
     end = date.fromisoformat(latest)
-    start = (end.replace(day=1) - timedelta(days=62)).replace(day=1)
+    start = _quarter_start(end)
     return max(start.isoformat(), q.scope.start_date), latest
 
 
@@ -795,7 +800,7 @@ def _survey_dates(q):
 
 def _quarter_bounds(q, end_iso):
     end = date.fromisoformat(end_iso)
-    start = (end.replace(day=1) - timedelta(days=62)).replace(day=1).isoformat()
+    start = _quarter_start(end).isoformat()
     return max(start, q.scope.start_date), end_iso
 
 
