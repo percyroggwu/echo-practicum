@@ -141,8 +141,7 @@ the terminal no longer presents an unexecuted review as a Verifier revision verd
 Interrupted specialists may retain evidence for independent review; preserved work is
 not automatically published. See [repair and recovery](WORKFLOW_RELIABILITY.md#repair-feedback-and-retained-evidence-2026-10-21).
 
-Every `run_agent.py` execution (including connection checks and runs launched by
-`evaluate_live.py`) automatically creates a unique local `reports/logs/*.jsonl` log.
+Every `run_agent.py` execution (including connection checks) automatically creates a unique local `reports/logs/*.jsonl` log.
 The terminal prints its absolute path at startup. Events are flushed as they happen,
 so completed steps remain available after a failure or cancellation, even without
 `--output`. Logs record UTC timestamps, roles, model calls, tool activity, validation
@@ -206,12 +205,6 @@ to cite and Verifier to independently check. Counts from these labels belong to 
 not Data Builder's SQL/rating metrics. The fifth live run completed a child classification but
 never reached Verifier or released an answer. Semantic label quality remains unmeasured;
 `human_validated=false` is not changed by passing source/aggregation checks.
-
-After configuring the API, run a bounded real evaluation:
-
-```powershell
-python .\evaluate_live.py --case survey_sentiment --profile google_test
-```
 
 For a larger corpus, `run_agent.py` accepts an explicit `--model-call-limit` (default 32, maximum 256) and `--run-seconds` (default 300, maximum 3600). Classification batches contain 20 comments; the tool checks required calls before starting and never publishes partial percentages. Visualizer continues to accept only Data Builder's SQL evidence, so sentiment summaries are currently text/tables in the JSON artifact. Full contracts and limitations are in [AGENT_ROLES.md](AGENT_ROLES.md).
 
@@ -399,7 +392,7 @@ Only accepted plans are exported by `VisualizerAgent.export` / `agents/chart_exp
 
 To re-plan charts for an accepted saved Orchestrator result, use `python .\run_agent.py visualizer --manager M14 --input .\reports\live_review.json --profile google_test --output .\reports\visual_review.json`. The new plan is reviewed against the scoped source before export. Live mode refuses scripted artifacts. Use `--demo` only for an explicitly labeled fixture artifact. `--charts-dir` optionally selects the local export directory.
 
-Text Builder records retrieval method, query/filter metadata, returned source IDs and cited IDs in `rag`. Source passages reach the next generation call as function-tool results. Orchestrator records these traces under `rag.specialist_runs`. This establishes the retrieval/context path, not claim correctness; live grounded reasoning still needs API calls and independent review. `inspect_rag.py` inspects retrieval alone; `evaluate_live.py` runs fixed live cases without giving expected criteria to agents.
+Text Builder records retrieval method, query/filter metadata, returned source IDs and cited IDs in `rag`. Source passages reach the next generation call as function-tool results. Orchestrator records these traces under `rag.specialist_runs`. This establishes the retrieval/context path, not claim correctness; live grounded reasoning still needs API calls and independent review.
 
 Deterministic issues force revision even if the model accepts. The coordinator gets one revision opportunity. A twice-rejected draft is retained in the local trace but withheld from the user-facing answer. Global limits cover model calls, tools, embeddings and elapsed time, with additional per-agent and SQL limits. These are bounded execution controls, not a guarantee of claim correctness. Human review remains necessary.
 
@@ -429,7 +422,7 @@ coverage and Orchestrator -> Text Builder -> Verifier integration. These were sc
 checks with zero generation API calls, not classifier accuracy measurements. This later
 documentation-only review checked content/links; it did not rerun live or offline models.
 
-[REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md) records the exact classroom materials reviewed, differences, fixes and remaining live validation. `tests/evaluation_cases.json` contains fixed live questions and independent review criteria; it is excluded from agent retrieval. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) preserves classroom attribution.
+[REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md) records the exact classroom materials reviewed, differences, fixes and remaining live validation. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) preserves classroom attribution.
 
 `agents/orchestrator.py`, `data_builder.py`, `text_builder.py`, `visualizer.py` and `verifier.py` define the five roles. Shared runtime/connections, scoped tools, semantic retrieval and the SVG exporter are supporting infrastructure. `run_agent.py` is the terminal entry point. No Google ADK or plotting-package installation is required for this provider-independent implementation.
 
@@ -449,7 +442,6 @@ and [v3 review signals](WORKFLOW_RELIABILITY.md#narrative-review-signals-and-pre
 
 `import_data.py` imports the eleven approved CSVs from adjacent `files_update`, validates row counts/keys/integrity and excludes private QA files. The database already exists. Rebuild it only after source changes with `python .\import_data.py --replace`; source CSVs are preserved.
 
-`recognition_report.py` remains a fixed-query utility, separate from the agents. Example: `python .\recognition_report.py --manager M14 --quarter 2026-Q3`. It produces an English report and explains synthetic recognition-note limits.
 
 
 ## Current review delivery update, 2026-10-31

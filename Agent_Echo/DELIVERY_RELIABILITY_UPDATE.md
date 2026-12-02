@@ -260,7 +260,7 @@ for this replay and no semantic acceptance was inferred.
 
 ## Fixed live case
 
-`tests/evaluation_cases.json` now includes `recognition_checkin_delivery`, preserving
+`tests/evaluation_cases.json` (removed 2026-12-02) then included `recognition_checkin_delivery`, preserving
 the exact run-35/36 question and M14 / 2026-07-01 through 2026-09-30 scope. Controlled
 CLI runs retain 32 calls, 1000 seconds and the unchanged per-profile output settings.
 Review criteria are for external inspection and are not added to the agents' question.
