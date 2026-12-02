@@ -3,7 +3,17 @@ import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts'
 import { api, isSql, type Artifact, type ChartSpec, type SqlEvidence } from '../../lib/api'
 import { SERIES_COLORS } from '../../lib/agents'
+import { fmtNumber } from '../../lib/format'
 import { Card, CardHeader, Empty } from '../ui'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** ISO dates and YYYY-MM read as "Apr 2026"; YYYY-Qn and any other label stay as they are. */
+const fmtTick = (label: unknown) => {
+  const s = String(label)
+  const m = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(s)
+  return m && +m[2] >= 1 && +m[2] <= 12 ? `${MONTHS[+m[2] - 1]} ${m[1]}` : s
+}
+const clip = (s: string, n = 32) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 
 /** Pivot evidence rows into recharts' wide format: one object per x value, one key per series. */
 function pivot(spec: ChartSpec, rows: Record<string, unknown>[]) {
@@ -222,25 +232,30 @@ function groups(spec: ChartSpec, rows: Record<string, unknown>[]) {
 /** Heatmap: x across, series down, the value in each cell, shaded from light to dark indigo. */
 function Heatmap({ spec, rows, height }: { spec: ChartSpec; rows: Record<string, unknown>[]; height: number }) {
   const rowName = (r: Record<string, unknown>) => String(spec.series ? r[spec.series] : spec.y_label || spec.y)
-  const cols = [...new Set(rows.map((r) => String(r[spec.x])))]
-  const lines = [...new Set(rows.map(rowName))]
-  const cell = new Map(rows.map((r) => [`${rowName(r)}|${r[spec.x]}`, Number(r[spec.y])]))
+  const xName = (r: Record<string, unknown>) => String(r[spec.x])
+  // The dimension with more distinct values runs down the rows so its names stay readable.
+  const flip = new Set(rows.map(xName)).size > new Set(rows.map(rowName)).size
+  const colKey = flip ? rowName : xName
+  const lineKey = flip ? xName : rowName
+  const cols = [...new Set(rows.map(colKey))]
+  const lines = [...new Set(rows.map(lineKey))]
+  const cell = new Map(rows.map((r) => [`${lineKey(r)}|${colKey(r)}`, Number(r[spec.y])]))
   const values = [...cell.values()].filter(Number.isFinite)
   const lo = Math.min(...values)
   const hi = Math.max(...values)
   return (
     <div className="overflow-auto text-xs" style={{ maxHeight: height }}>
-      <div className="grid gap-1" style={{ gridTemplateColumns: `max-content repeat(${cols.length}, minmax(48px, 1fr))` }}>
+      <div className="grid gap-1" style={{ gridTemplateColumns: `minmax(8rem, 16rem) repeat(${cols.length}, minmax(64px, 1fr))` }}>
         <div />
         {cols.map((c) => (
           <div key={c} className="truncate px-1 text-center font-medium text-slate-500" title={c}>
-            {c}
+            {fmtTick(c)}
           </div>
         ))}
         {lines.map((line) => (
           <div key={line} className="contents">
-            <div className="truncate pr-2 text-right font-medium text-slate-500" title={line}>
-              {line}
+            <div className="break-words pr-2 text-right font-medium text-slate-500" title={line}>
+              {fmtTick(line)}
             </div>
             {cols.map((c) => {
               const v = cell.get(`${line}|${c}`)
@@ -249,10 +264,10 @@ function Heatmap({ spec, rows, height }: { spec: ChartSpec; rows: Record<string,
                 <div
                   key={c}
                   className="grid h-9 place-items-center rounded-md font-medium tabular-nums"
-                  style={{ background: v === undefined ? 'transparent' : `color-mix(in srgb, #4f46e5 ${Math.round(10 + t * 80)}%, white)`, color: t > 0.5 ? 'white' : '#1e293b' }}
-                  title={`${line} / ${c}: ${v ?? 'no data'}${spec.unit ? ` ${spec.unit}` : ''}`}
+                  style={{ background: v === undefined || !Number.isFinite(v) ? 'transparent' : `color-mix(in srgb, #4f46e5 ${Math.round(10 + t * 80)}%, white)`, color: t > 0.5 ? 'white' : '#1e293b' }}
+                  title={`${fmtTick(line)} / ${fmtTick(c)}: ${v === undefined || !Number.isFinite(v) ? 'no data' : fmtNumber(v)}${spec.unit ? ` ${spec.unit}` : ''}`}
                 >
-                  {v === undefined ? '' : v}
+                  {v === undefined || !Number.isFinite(v) ? <span className="text-slate-300">–</span> : fmtNumber(v)}
                 </div>
               )
             })}
@@ -276,21 +291,29 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
   const tooltipStyle = { borderRadius: 12, border: '1px solid var(--color-slate-200)', fontSize: 12 }
   const margin = { top: 8, right: 16, left: 0, bottom: 4 }
   const unit = spec.unit ? ` ${spec.unit}` : ''
+  const longest = Math.max(0, ...data.map((d) => fmtTick(d[spec.x]).length))
+  const angled = kind !== 'line' && longest > 10
   let body: React.ReactElement
   if (kind === 'bar' || kind === 'line' || kind === 'histogram' || kind === 'stacked_bar') {
     const Chart = kind === 'line' ? LineChart : BarChart
     body = (
-      <Chart data={data} margin={margin} {...(kind === 'histogram' ? { barCategoryGap: 0 } : {})}>
+      <Chart data={data} margin={angled ? { ...margin, left: Math.min(longest, 32) * 4 } : margin} {...(kind === 'histogram' ? { barCategoryGap: 0 } : {})}>
         <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} vertical={false} />
-        <XAxis dataKey={spec.x} {...axis} />
+        <XAxis
+          dataKey={spec.x}
+          {...axis}
+          tickFormatter={(v) => clip(fmtTick(v))}
+          {...(angled ? { interval: 0, angle: -35, textAnchor: 'end', height: Math.min(120, 24 + Math.min(longest, 32) * 3.6) } : {})}
+        />
         {/* Bars start at zero so their heights compare honestly; lines may zoom to their range. */}
         <YAxis {...axis} width={44} domain={kind === 'line' ? ['auto', 'auto'] : [(min: number) => Math.min(0, min), 'auto']} />
         <Tooltip
           contentStyle={tooltipStyle}
+          labelFormatter={(l) => fmtTick(l)}
           cursor={{ fill: 'var(--color-slate-100)', opacity: 0.6 }}
           formatter={(value, name, item) => {
             const n = (item?.payload as Record<string, unknown>)?.[`${name}__n`]
-            return [`${value}${unit}${n !== undefined ? ` (n=${n})` : ''}`, name]
+            return [`${fmtNumber(value)}${unit}${n != null && n !== '' && Number.isFinite(Number(n)) ? ` (n=${fmtNumber(Number(n))})` : ''}`, name]
           }}
         />
         {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12 }} />}
@@ -319,11 +342,12 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
     body = (
       <ScatterChart margin={margin}>
         <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} />
-        <XAxis type="number" dataKey={spec.x} name={spec.x_label || spec.x} {...axis} domain={['auto', 'auto']} />
-        <YAxis type="number" dataKey={spec.y} name={spec.y_label || spec.y} {...axis} width={44} domain={['auto', 'auto']} />
+        <XAxis type="number" dataKey={spec.x} name={spec.x_label || spec.x} {...axis} height={44} domain={['auto', 'auto']} label={{ value: spec.x_label || spec.x, position: 'insideBottom', offset: -2, fontSize: 12, fill: 'currentColor' }} />
+        <YAxis type="number" dataKey={spec.y} name={spec.y_label || spec.y} {...axis} width={56} domain={['auto', 'auto']} label={{ value: spec.y_label || spec.y, angle: -90, position: 'insideLeft', fontSize: 12, fill: 'currentColor' }} />
         {kind === 'bubble' && spec.size && <ZAxis type="number" dataKey={spec.size} range={[60, 400]} name={spec.size} />}
         <Tooltip
           contentStyle={tooltipStyle}
+          formatter={(value) => fmtNumber(value)}
           cursor={{ strokeDasharray: '3 3' }}
           labelFormatter={(_, items) => {
             // The spec has no label field: name the point by its text column outside x/y/size/series (prefer Label).
@@ -347,7 +371,7 @@ export function EvidenceChart({ spec, evidence, height = 300, runId }: { spec: C
         <Pie data={slices} dataKey="value" nameKey="name" outerRadius="75%" label={(e: { name?: string; percent?: number }) => `${e.name} ${Math.round((e.percent ?? 0) * 100)}%`} fontSize={11}>
           {slices.map((_, j) => <Cell key={j} fill={color(j)} />)}
         </Pie>
-        <Tooltip contentStyle={tooltipStyle} formatter={(value) => `${value}${unit}`} />
+        <Tooltip contentStyle={tooltipStyle} formatter={(value) => `${fmtNumber(value)}${unit}`} />
       </PieChart>
     )
   } else if (kind === 'heatmap') {

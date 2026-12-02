@@ -5,7 +5,7 @@ import unittest
 
 from agents.chart_export import ChartError, apply_prep, export_charts
 from agents import AccessScope
-from agents.lime import validate_visuals, source_facts
+from agents.lime import validate_visuals, source_facts, chart_schema
 
 SCOPE = AccessScope("M14", "2026-07-01", "2026-09-30")
 
@@ -24,6 +24,11 @@ def plan(*charts):
 
 
 class ChartPrepTests(unittest.TestCase):
+    def test_schema_describes_heatmap_field_roles(self):
+        props = chart_schema["properties"]
+        for field, role in (("x", "column category"), ("series", "row category"), ("y", "cell value"), ("x_label", "column title"), ("y_label", "color legend")):
+            self.assertIn(role, props[field]["description"])
+
     def test_heatmap_total_rows_filtered_by_where(self):
         months = [f"2026-{m:02d}" for m in range(1, 13)]
         rows = [{"Team": f"T{t}", "Month": m, "Value": t + 1} for t in range(7) for m in months + ["2026-Q2"]]

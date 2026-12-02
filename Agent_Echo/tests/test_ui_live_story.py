@@ -138,7 +138,7 @@ class LiveStoryTests(unittest.TestCase):
         self.assertEqual(view["story_source"], "echo")
         self.assertEqual(view["headline"][:6], "104 of")
         discovery = view["discovery"]
-        self.assertEqual(set(discovery), {"status", "period", "coverage", "findings", "record_facts"})
+        self.assertEqual(set(discovery), {"status", "period", "coverage", "findings", "record_facts", "subject_kind"})
         # Code counts only: no quote or comment text reaches the manager through the record facts.
         for fact in discovery["record_facts"]:
             self.assertLessEqual(set(fact), {"employee_id", "name", "cross_team_items", "hidden_items", "help_threads", "partner_teams"})

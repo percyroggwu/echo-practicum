@@ -25,7 +25,7 @@ invent values, aggregate rows, create percentages, run Python, choose file paths
 external images. A deterministic exporter will draw the referenced rows after review.
 Choose the chart kind from the Chart rules below. Split metrics with DIFFERENT units into
 separate charts; series that share one unit and value column go in one chart. Preserve the exact
-team/period, denominators and units. Use series only for a real column, such as Team.
+team/period, denominators and units. One person's own total and a team average per person are the same unit (a person's total is that person's per-person value), so they share one y axis. Use series only for a real column, such as Team.
 Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a roster, count or average built from it covers the team, never the whole company.
 Do not turn retrieved comments or cosine similarity into sentiment percentages or business
 indicators. Never chart a truncated result, identify anonymous respondents, rank employee
@@ -51,8 +51,8 @@ distribution over bins Cherry already computed (x = bin label in row order, y = 
 null). stacked_bar: parts of a whole per category (series required, y >= 0). scatter: the relation of
 two numeric measures per entity (x and y numeric columns, series optional). bubble: scatter plus a
 third measure as size (size = numeric column >= 0, required). pie: shares of one whole with few
-categories (series null, y >= 0, one row per slice). heatmap: a value by two categories (x and
-series are the category columns, series required, one row per (x, series)). series, denominator and
+categories (series null, y >= 0, one row per slice). heatmap: a value by two categories (x = column
+category, series = row category, required, y = cell value shown as color, y_label = its legend title; one row per (x, series)). series, denominator and
 size are exact column names or null, never sentences; size is used only by bubble. Provide one row per
 (x, series), except scatter and bubble. Several distinct charts (up to 3) are fine when the question
 asks for several measures; when a comparison is asked and the series share one value column, make ONE
@@ -89,9 +89,11 @@ def unit_kinds(text):
 CHART_FIELDS = {"source_id", "kind", "x", "y", "series", "title", "x_label", "y_label", "unit", "denominator", "size", "prep"}
 chart_schema = {"type": "object", "properties": {
     "source_id": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)},
-    "x": {"type": "string"}, "y": {"type": "string"},
-    "series": {"type": ["string", "null"]}, "title": {"type": "string"},
-    "x_label": {"type": "string"}, "y_label": {"type": "string"},
+    "x": {"type": "string", "description": "column category (heatmap) or horizontal axis"},
+    "y": {"type": "string", "description": "cell value shown as color (heatmap) or plotted measure"},
+    "series": {"type": ["string", "null"], "description": "row category (heatmap) or series"}, "title": {"type": "string"},
+    "x_label": {"type": "string", "description": "column title (heatmap) or x-axis title"},
+    "y_label": {"type": "string", "description": "color legend title naming the cell value (heatmap), or y-axis title"},
     "unit": {"type": "string"}, "denominator": {"type": ["string", "null"]}, "size": {"type": ["string", "null"]},
     "prep": {"type": ["array", "null"], "maxItems": 4, "items": {"type": "object", "properties": {
         "op": {"type": "string", "enum": ["where", "pivot", "unpivot", "select", "sort"]},
@@ -251,7 +253,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
             problems.append(f"y column {chart['y']!r} has no numeric values")
         if kind == "pie" and values and sum(values) <= 0:
             problems.append("pie y values must sum to more than 0")
-        for field_name in ("unit", "y_label"):  # Lime's own declaration of what the y axis measures
+        for field_name in ("y_label",) if xy else ("unit", "y_label"):  # y is one axis; scatter/bubble unit lists x, y and size units
             if len(unit_kinds(chart[field_name])) > 1:
                 problems.append(f"{field_name} {chart[field_name]!r} names more than one unit, so one y axis would mix units; "
                                 "split it with prep (where on a unit column, one chart per unit) or re-query one query per unit")
@@ -263,11 +265,12 @@ def validate_visuals(plan, evidence, scope, failed=None):
             # One unit kind per label, first match wins: "Contribution hours" is hours, not hours and count.
             unit_of = {name: next((k for k, word in UNIT_WORDS.items() if re.search(word, name, re.I)), None) for name in names}
             kinds = set(unit_of.values())
-            kinds = set() if None in kinds else kinds  # a category column (team names) is not a measure column unless every label names a unit
+            unrecognised = None in kinds
+            kinds = set() if unrecognised else kinds  # a category column (team names) is not a measure column unless every label names a unit
             measure_column = re.fullmatch(r"(metric|measure|indicator|unit)s?(_(name|label|type))?", column or "", re.I)
-            if len(names) > 1 and (len(kinds) > 1 or measure_column):
+            if len(names) > 1 and (len(kinds) > 1 or (measure_column and unrecognised)):
                 labels = ", ".join(f"{name!r} ({unit_of[name] or 'no unit word'})" for name in sorted(names)[:12])
-                problems.append(f"{key} column {column!r} holds {len(names)} distinct measures, so one y axis would mix units: {labels}; "
+                problems.append(f"{key} column {column!r} holds {len(names)} distinct measures, so one y axis would mix units or has labels without a recognised unit word: {labels}; "
                                 "filter or split with prep (where, one chart per unit), or re-query one query per unit")
         if xy and plotted < 2:
             problems.append(f"{kind} needs at least 2 points with every plotted column present, found {plotted}")

@@ -49,7 +49,8 @@ Nearly everyone helps many other teams, so help_records, partner_teams, quarters
 weeks_above_team_range and linked_goals describe ordinary activity and do not show hidden work by
 themselves. Compare each person with the rest of the table: the facts that matter are those that
 are zero or small for most people and larger for a few. They are help that began without a formal
-request (threads_without_request), blockers or incident handoffs resolved for another team,
+request (threads_without_request; informal_threads_with_partner_reply counts those where the helped
+team wrote back after the person's first message), blockers or incident handoffs resolved for another team,
 partner teams whose praise was not shared with the home manager (partner_teams_praise_not_shared,
 partner_feedback_not_shared), mentions in other people's texts, and self-review items about
 other teams or initiatives matching no goal. Prefer people who combine several of these facts

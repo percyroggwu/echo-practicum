@@ -607,3 +607,99 @@ The headline hides a gap: "delivered" counts a chart that reached the screen, an
 - **(5, A)** ZeroSugar's support schema requires an assertion for every finding at schema level.
 
 **Expected.** 0 to 2 of 14 chart failures; residual risk: the reviewer still misreading heatmaps. Not Live-tested.
+
+## 16. Round 13 (on `5caf40b`, 2026-11-30)
+
+Round 13 (16 runs, M14: 11 Jonah questions, 5 team questions) against round 12, same script:
+
+| Metric | Round 12 (16 runs) | Round 13 (16 runs) |
+|---|---|---|
+| Complete | 75% | 81% |
+| Requested charts delivered | 86% | 85% |
+| Wall time mean | 87 s | 81 s |
+| Calls per run | 16.3 | 15.3 |
+| Output tokens per run | 6.7k | 6.2k |
+| 429 retries (wait) | 27 (124 s) | 12 (96 s) |
+
+Requested-chart runs with no chart or wrong values: 3 of 13 (23%, was 36%); counting charts that rendered badly: 5 of 13. The 5caf40b fixes held: 0 `finding_missing` re-calls, Azure accepted the keyed support schema, and `no_new_evidence`, the scope fact and the drawn line reached the prompts.
+
+**Findings.**
+1. **The run that "never finished"** (bubble, 226 s) ended partial at the call budget: the validator rejected a correct bubble 6 times because its `unit` named several units (a bubble has x, y and size units), plus 90 s of 429 waits.
+2. **A series column named `metric`** was rejected even when both labels were counts (Jonah contributions vs team average contributions per person): a code false positive Lime could not fix with prep.
+3. **Lime declined 4 times** saying a person's total and a team average per person are different units; three sibling runs drew the same data.
+4. **Jonah bar:** Cherry's team average included own-team work (5.74 instead of 4.97); ZeroSugar accepted it.
+5. **Display:** heatmaps put 31 teams as narrow truncated columns with raw ISO months; tooltips showed "(n=null)" and unrounded values; bubbles had no axis titles; long bar labels overlapped.
+6. **Discovery "shows one person / only Jonah":** the Brief card shows every finding (5, 5, 3, 2 and 3 in the team runs). The Home notice showed only the newest run with findings, a Jonah question, and a Jonah question reviews only Jonah by design.
+
+**Discovery did not fail.** Team runs: Luca 5/5, Zoe 5/5, Jonah 2/5 (both misses at selection again; 7 of 14 over two rounds), Cameron 3/5, decoy never, 3 doubtful of 18. Person runs: Jonah 11/11.
+
+**Applied** (uncommitted at the time of writing):
+- **(1, A)** Scatter and bubble specs skip the multi-unit check on `unit` (y_label is still checked).
+- **(2, A)** A measure-named column fails only when its labels do not share one recognised unit kind.
+- **(3, B)** Lime: "One person's own total and a team average per person are the same unit."
+- **(4, B)** Cherry and ZeroSugar: a comparison baseline uses the same filters as the measure it is compared with.
+- **(5, A, display)** Heatmap: the dimension with more values goes on rows, short month labels, a muted "-" for a missing cell.
+- **(6, A, display)** Rounded tooltips, n shown only when it is a number, bubble axis titles, angled long bar labels with room on the left.
+- **(7, A, display)** The Home notice uses the newest team-question run and names its question; a person question shows "Discovery reviewed only <name> because your question asks about this person".
+- **(8, B)** The selection table gains `informal_threads_with_partner_reply` (read from message authors and times only). Round 13 also raised the model's team selection from 5 to 8; the user returned it to 5 after round 14 (§17). The offline demo fixture withdraws a finding a code check withholds.
+
+**Expected.** 0 to 2 of 13 chart failures; fixes 3 and 4 depend on the models. Not Live-tested. Restart the server (backend changed) and reload the web.
+
+## 17. Round 14 (2026-12-01, round-13 changes uncommitted)
+
+Round 14 (14 runs, M14: 8 Jonah questions, 6 team questions) against round 13, same script:
+
+| Metric | Round 13 (16 runs) | Round 14 (14 runs) |
+|---|---|---|
+| Complete | 81% | 93% |
+| Requested charts delivered | 85% | 100% |
+| Wall time mean | 81 s | 72 s |
+| Calls per run | 15.3 | 14.1 |
+| Output tokens per run | 6.2k | 5.7k |
+| 429 wait per run | 6.0 s | 2.7 s |
+
+**Findings.**
+1. **Bubbles (2 of 2) "failed" for the user, but the data and the render are correct:** 31 points, sums 174 and 2026 h; `get_run?view=manager` returns the 31 drawn rows and the console draws them. They are hard to read: no team names on the points, a narrow size range with no key, a "(mixed)" unit in the subtitle, and in one run the axes in the reverse order of the question.
+2. **Heatmaps (2 of 2) took 4 drafts and ended with a wrong label.** ZeroSugar read the inventory key `y_label` as a y axis in 4 of 5 reviews despite the rule and the drawn line; Lime then labelled the color legend "Month". Values were correct (31×3, sum 174).
+3. **Proposal benefits** ("Expected benefit: ...") were rated insufficient_evidence in about 6 drafts across 5 runs, with flip-flops between drafts.
+4. **A correct team average (4.97 / 57.89)** was flagged "without restricting Home_Team": the round-13 baseline sentence led ZeroSugar to check the roster instead of the work filter (about 40k tokens for one draft).
+5. **Discovery did not fail and had its best round** with 8 model picks (pool 13): team runs Luca, Zoe and Jonah 6/6, Cameron 5/6, decoy never; Anya E1148 (5 runs) has a real informal config review with the partner's "thank you! the review went ahead", so she is a valid unplanted finding; 2 weak findings (E0301, E1183) in the no-period question. Discovery input about +24% (about 25k tokens per team run). Person runs: Jonah 8/8.
+
+**Applied** (uncommitted at the time of writing):
+- **(2, A)** Heatmap fields by role: ZeroSugar's inventory and support payload show `column_title`, `row_category` and `color_legend` instead of x_label/y_label (presentation only; the stored spec is unchanged), and Lime's chart schema describes each field by its heatmap role.
+- **(3, B)** ZeroSugar: a proposed action's expected benefit, stated as expected or assumed, is an assumption, not an observed claim.
+- **(4, B)** The baseline sentence (ZeroSugar, Cherry) now asks for the same work filters and says the roster is already the manager's team.
+- **Discovery:** the user chose to keep the team selection at 5 (pool 10); the `informal_threads_with_partner_reply` column and the person-scope and Home-notice display stay.
+- The offline demo fixture's extra repair call happens with the committed Discovery code too; the test now accepts it.
+
+Not applied: bubble readability (labels, size key, axis order). Not Live-tested.
+
+## 18. Round 15 (2026-12-01, rounds 13-14 changes uncommitted)
+
+Round 15 (15 runs, M14: 5 Jonah questions, 10 team questions) against round 14, same script, split by question kind:
+
+| Metric | R14 Jonah (8) | R15 Jonah (5) | R14 team (6) | R15 team (10) |
+|---|---|---|---|---|
+| Complete | 100% | 100% | 83% | 90% |
+| Drafts per run | 1.62 | 1.00 | 2.50 | 1.80 |
+| Wall time mean | 60 s | 37 s | 87 s | 93 s (median 69 s) |
+| Calls per run | 12.4 | 9.8 | 16.3 | 13.9 |
+| Input tokens per run | 55k | 38k | 131k | 100k |
+| Output tokens per run | 4.2k | 2.8k | 7.6k | 7.1k |
+| 429 retries (wait) | 0 | 0 | 11 (38 s) | 1 (5 s) |
+| Requested charts delivered | 100% | 100% | 100% | 100% |
+
+All runs: 93% complete (both rounds), drafts 2.00 → 1.53, input tokens 87k → 79k.
+
+**Findings.**
+1. **Heatmaps fixed:** 3 heatmaps in 1 draft each with the correct color legend; the round-14 role labels held.
+2. **Bubbles:** the data is right (31 points, sums 174 and 2026 h), but the tooltip shows no team name and the chart has no point labels and a "(mixed)" unit. Not changed.
+3. **Discovery timeout:** in run 20261201_215444 the judgment call waited 120 s with no provider answer (the same request took 21 s elsewhere) and was labelled `failed_budget`.
+4. **Recognition (3-4 drafts):** ZeroSugar asked for one combined chart while Lime had split the charts by unit; it did not see Lime's reason. One run also summed 194 from overlapping categories.
+5. **Discovery did not fail:** team runs found Jonah 9/10 with 5 model picks; person runs 5/5.
+
+**Applied** (committed with rounds 13-14):
+- **(3, A)** Discovery's provider limit per attempt falls from 120 s to 45 s (judgment calls take 15-25 s live); a timed-out attempt is retried once if time and calls remain, and a second timeout ends as `failed_provider`, not `failed_budget`. The budget refund is unchanged.
+- **(4, B)** ZeroSugar's visible inventory carries Lime's `chart_reason` when charts are shown, and the chart rule asks it to judge whether those charts together show what the question asked rather than asking for a different layout.
+
+Not applied: bubble readability and raw underscore labels. Not Live-tested.

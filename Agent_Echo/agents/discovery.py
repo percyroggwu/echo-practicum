@@ -20,7 +20,7 @@ from .validation import OutputTokenLimit
 
 DISCOVERY_VERSION = "discovery-v1"
 CALL_CAP = 3
-CALL_SECONDS = 120  # Starting value; set from measured latency (plan 3.6, gate 10).
+CALL_SECONDS = 45  # Per provider attempt; judgment calls take 15-25 s live, and a timed-out attempt is retried once.
 DETAILED, ONE_LINE = 5, 5
 
 
@@ -74,7 +74,7 @@ def repair_tool():
 
 # Rare "hidden work" facts first, volume columns last: nearly everyone helps many teams, so volume is background.
 # help_by_team is gone (long, repeated team names, and it pulled the choice toward volume).
-SUMMARY_COLUMNS = ("employee_id", "threads_without_request", "blockers_resolved", "incident_handoffs",
+SUMMARY_COLUMNS = ("employee_id", "threads_without_request", "informal_threads_with_partner_reply", "blockers_resolved", "incident_handoffs",
                    "partner_teams_praise_not_shared", "partner_feedback_not_shared", "recognition_events_any_work",
                    "mentions_in_others_text", "self_review_other_team", "self_review_unmatched_initiative",
                    "linked_goals", "help_records", "partner_teams", "quarters_with_help", "weeks_above_team_range")
@@ -86,7 +86,7 @@ def summary_table(lines):
     for line in lines:
         teams = line["beneficiaries"]
         total = lambda key: sum(b[key] for b in teams)
-        values = [line["employee_id"], total("informal_threads"), total("blocker_resolved"), total("incident_handoff"),
+        values = [line["employee_id"], total("informal_threads"), line["informal_threads_replied"], total("blocker_resolved"), total("incident_handoff"),
                   sum(b["partner_feedback"] > 0 and b["shared_feedback"] == 0 for b in teams),
                   total("partner_feedback") - total("shared_feedback"), line["recognition_events"],
                   total("other_text_mentions"), line["self_review_cross_team"], line["self_review_unmatched_initiative"],
@@ -156,11 +156,19 @@ class DiscoveryAgent:
         ledger = {"models": 0, "costs": []}
         token, started = call_ledger.set(ledger), time.monotonic()
         try:
-            self.budget.consume("model")
-            return self.budget.respond(self.model, with_policies(instructions), history, [tool], True,
-                                       call_deadline=started + self.call_seconds)
-        except DiscoveryTimeout:
-            raise _BudgetFailure("time") from None
+            for attempt in (1, 2):
+                self.budget.consume("model")
+                try:
+                    return self.budget.respond(self.model, with_policies(instructions), history, [tool], True,
+                                               call_deadline=time.monotonic() + self.call_seconds)
+                except DiscoveryTimeout:
+                    # Live 20261201_215444: the provider never answered a request that took 21 s in another run; retry once.
+                    left = self.budget.remaining()
+                    if left["seconds"] <= 0:
+                        raise _BudgetFailure("time") from None
+                    if attempt == 2 or left["model_calls"] < 1:
+                        raise _ProviderFailure("timeout") from None
+                    record("discovery_retry", agent=self.name, call=kind, reason="provider_timeout", seconds=self.call_seconds)
         except OutputTokenLimit:
             raise SchemaFailure("output_truncated") from None
         except RuntimeError:

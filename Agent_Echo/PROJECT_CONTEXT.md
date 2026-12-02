@@ -234,6 +234,25 @@ and Original what a chart draws (`drawn_facts`), all three reviewers are told ev
 authorized team, Cherry's prepared-evidence note is reference only, and ZeroSugar's support schema requires an
 assertion per finding. Discovery selection change not applied (pending). Not Live-tested. See §15 of the round 4 report.
 
+**Round 13 (2026-11-30).** 81% complete; requested charts absent or wrong in 3 of 13 (was 5 of 14). The validator no
+longer blocks bubbles whose unit names x, y and size units, nor a `metric` column whose labels share one unit; Lime is
+told a person's total and a team average per person are one unit; Cherry and ZeroSugar are told a baseline uses the
+measure's filters. The web heatmap, tooltips, axis titles and long labels were fixed. Discovery's selection table gains
+an informal-thread partner-reply column; the Home notice uses the newest team run, and a person question says Discovery
+reviewed only that person. See §16 of the round 4 report.
+
+**Round 14 (2026-12-01).** 93% complete and 100% of requested charts delivered (14 runs). ZeroSugar sees heatmap
+labels by role (`column_title`, `row_category`, `color_legend`) and Lime's schema describes them the same way; a
+proposal's expected benefit is an assumption, not an observed claim; the baseline sentence asks for the same work
+filters. Discovery's team selection stays at 5 model picks (user decision; round 13 had raised it to 8). Bubble
+readability is open. See §17 of the round 4 report.
+
+**Round 15 (2026-12-01).** 93% complete; Jonah questions 100% in 37 s, team questions 90% in 93 s (median 69 s);
+requested charts 100% delivered and heatmaps right in one draft. Discovery's provider limit is 45 s per attempt with one
+retry, and a provider timeout is reported as `failed_provider`. ZeroSugar sees Lime's `chart_reason` (for example a split
+by unit) and judges whether the charts together answer the question. Bubble readability is open. Not Live-tested. See
+§18 of the round 4 report.
+
 ### Next Live round (user-run in the UI, before the PR)
 
 Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check

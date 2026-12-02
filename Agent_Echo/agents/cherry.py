@@ -46,6 +46,7 @@ operational contribution records may be used as evidence for the authorized mana
 Survey scores and program use do not establish causal relationships. eNPS is distinct
 from 1-5 engagement scores. Read all schema notes before choosing joins/aggregations.
 Use EXISTS or pre-aggregation to avoid duplicate counts. Preserve denominators and dates.
+A comparison baseline (team total, average or share) uses the same filters as the measure it is compared with: if the measure counts only work for other teams, the baseline counts only work for other teams too. The roster is already the manager's team, so a team filter on it is not a work filter.
 When a result is truncated, aggregate or narrow the query before making totals claims.
 Missing data or missing recognition notes do not prove zero activity. Describe limitations.
 Raw comments are handled by Vanilla; do not infer sentiment themes from numeric scores.

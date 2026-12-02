@@ -332,7 +332,7 @@ def manager_discovery(manager_id: str):
         scope = AccessScope(manager_id, PANEL_START, PANEL_END)
     except ValueError as error:
         raise HTTPException(400, str(error))
-    latest = None
+    latest, latest_any = None, None
     for path in RUNS.iterdir():
         meta_info = read_json(path / "meta.json", {}) if path.is_dir() else {}
         if meta_info.get("mode") != "live" or str(meta_info.get("manager_id", "")).upper() != scope.manager_id.upper():
@@ -340,8 +340,13 @@ def manager_discovery(manager_id: str):
         view = discovery_view((read_json(path / "artifact.json") or {}).get("discovery"))
         if view and view["findings"]:
             stamp = meta_info.get("finished_at") or meta_info.get("created_at") or ""
-            if latest is None or stamp > latest[0]:
-                latest = (stamp, view)
+            candidate = (stamp, view, meta_info.get("question"))
+            if latest_any is None or stamp > latest_any[0]:
+                latest_any = candidate
+            # A run about one named person reviewed only that person; the Ping prefers the newest team review.
+            if view.get("subject_kind") == "team" and (latest is None or stamp > latest[0]):
+                latest = candidate
+    latest = latest or latest_any
     # Findings saved with save_discovery.py (committed), so the Ping still has the story when live AI is down.
     recorded = ((read_json(RECORDED_DISCOVERY, {}) or {}).get(scope.manager_id.upper()) or {}).get("findings") or []
     if latest or recorded:
@@ -350,7 +355,7 @@ def manager_discovery(manager_id: str):
         findings += [item for item in recorded if tuple(item.get("employee_ids") or ()) not in covered]
         base = latest[1] if latest else {"status": "completed", "period": None, "coverage": None}
         return {"source": "live" if latest else "recorded", "as_of": latest[0] if latest else None,
-                "discovery": {**base, "findings": findings[:6]}}
+                "discovery": {**base, "findings": findings[:6]}, "question": latest[2] if latest else None}
     found = offline._discovery(DATABASE, scope, offline.WARM_QUESTION, True) or {}
     return {"source": "demo", "as_of": None, "discovery": discovery_view(found.get("discovery"))}
 
@@ -673,6 +678,7 @@ def discovery_view(discovery):
                       "visibility_state", "recognition_state", "contribution_id", "contribution_date", "evidence_ids")
     action_fields = ("action_id", "action_type", "subject_id", "beneficiary_team", "recipient", "draft_text")
     return {"status": discovery["status"], "period": discovery.get("period"), "coverage": discovery.get("coverage"),
+            "subject_kind": (discovery.get("subject") or {}).get("kind"),
             "record_facts": discovery.get("record_facts") or [],
             "findings": [{**{k: f.get(k) for k in finding_fields},
                           "actions": [{k: a.get(k) for k in action_fields} for a in f.get("actions") or []]}
