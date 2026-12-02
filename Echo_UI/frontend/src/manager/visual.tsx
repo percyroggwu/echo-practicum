@@ -70,15 +70,17 @@ const tint = (tone: VisTone) => ({ '--tone': TONE_COLOR[tone] }) as CSSPropertie
 /** The big numbers at the top of an answer: icon, value, one short label. */
 export function Tiles({ tiles }: { tiles: Tile[] }) {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       {tiles.map((tile) => {
         const Icon = TILE_ICON[tile.icon] ?? Users
         return (
-          <div key={tile.label} className="tone-card rounded-2xl p-4" style={tint(tile.tone)}>
-            <span className="tone-icon grid size-9 place-items-center rounded-xl">
-              <Icon className="size-[18px]" />
-            </span>
-            <div className="tone-text mt-3 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">{tile.value}</div>
+          <div key={tile.label} className="tone-card rounded-2xl p-3.5" style={tint(tile.tone)}>
+            <div className="flex items-center gap-2">
+              <span className="tone-icon grid size-7 shrink-0 place-items-center rounded-lg">
+                <Icon className="size-3.5" />
+              </span>
+              <div className="tone-text text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">{tile.value}</div>
+            </div>
             <div className="mt-0.5 text-xs leading-snug text-slate-600 dark:text-slate-400">{tile.label}</div>
           </div>
         )

@@ -267,8 +267,8 @@ export default function DiscoverySection({ managerId, runId, section, discovery,
     <section className="rounded-2xl border border-teal-200 bg-white p-5 shadow-sm dark:border-teal-500/30 dark:bg-slate-900" aria-labelledby={`${runId}-discovery`}>
       <div className="flex flex-wrap items-center gap-2">
         <Compass className="size-4" style={{ color: 'var(--color-discovery)' }} />
-        <h3 id={`${runId}-discovery`} className="text-sm font-semibold">Discovery</h3>
-        <Badge tone="blue">Found by the Discovery agent · facts checked by code</Badge>
+        <h3 id={`${runId}-discovery`} className="text-sm font-semibold">{cards ? 'Who went unnoticed' : 'Discovery'}</h3>
+        <Badge tone="blue">Found by Discovery · facts checked by code</Badge>
       </div>
       {discovery?.subject_kind === 'person' && (
         <p className="mt-3 text-xs text-slate-500">

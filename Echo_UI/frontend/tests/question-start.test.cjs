@@ -9,7 +9,7 @@ const ts = require('typescript')
 // No browser, backend, credentials, model calls or additional test dependencies.
 const filename = path.join(__dirname, '../src/manager/ManagerApp.tsx')
 const source = ts.createSourceFile(filename, fs.readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const included = new Set(['Workspace', 'usePref', 'liveConnection', 'keyOf', 'SUGGESTED_SHORT', 'SUGGESTED', 'GUARDRAIL_EXAMPLE', 'PERIODS'])
+const included = new Set(['Workspace', 'usePref', 'liveConnection', 'keyOf', 'SUGGESTED_SHORT', 'SUGGESTED', 'GUARDRAIL_EXAMPLE', 'PERIODS', 'quarterNamed'])
 const declarations = source.statements.filter((s) =>
   s.name && included.has(s.name.text) || ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => included.has(d.name.text)))
 const javascript = ts.transpileModule(declarations.map((s) => s.getText(source)).join('\n'), {

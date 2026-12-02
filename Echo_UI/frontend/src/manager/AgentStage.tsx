@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { AlertTriangle, Check, Maximize2, Minimize2 } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { Mark } from './EchoMark'
 import { ALL_AGENTS, agentLabel, type AgentName } from '../lib/agents'
 import { visibleAgents, type AgentState } from '../lib/events'
 
@@ -223,38 +223,12 @@ export function AgentStageMini({
   onExpand: () => void
 }) {
   const running = busy ? runningAgent(states) : null
-  const agents = visibleAgents(states)
-  const line = running ? `${agentLabel(running)}: ${activity[running] ?? ROLES[running].title}` : headline
+  const line = running ? (activity[running] ?? ROLES[running].title) : headline
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-gradient-to-r from-white to-indigo-50/60 px-3 py-2.5 sm:px-4 dark:border-slate-800 dark:from-slate-900 dark:to-slate-900">
-      <div className="flex shrink-0 -space-x-1.5">
-        {agents.map((agent) => {
-          const state = states[agent.name]
-          const on = agent.name === running
-          return (
-            <div
-              key={agent.name}
-              title={`${agent.label} · ${ROLES[agent.name].title}`}
-              className={clsx(
-                'agent-tint relative grid place-items-center rounded-full ring-2 ring-white transition-all duration-500 dark:ring-slate-900',
-                on ? 'z-10 size-9' : 'size-7',
-                busy && !on && state.status === 'idle' && 'opacity-45',
-              )}
-              style={{ '--agent': agent.color } as CSSProperties}
-            >
-              {on && <span className="absolute inset-0 animate-ping rounded-full opacity-25" style={{ background: agent.color }} />}
-              <agent.icon className={on ? 'size-4' : 'size-3.5'} />
-              {state.status === 'done' && (
-                <span className="absolute -bottom-0.5 -right-0.5 grid size-3 place-items-center rounded-full bg-indigo-500 text-white ring-1 ring-white dark:ring-slate-900">
-                  <Check className="size-2" strokeWidth={3.5} />
-                </span>
-              )}
-            </div>
-          )
-        })}
-      </div>
+      <Mark className="size-9 shrink-0" />
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{agents.length > 5 ? 'Six' : 'Five'} agents</div>
+        <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{running ? agentLabel(running) : 'Echo'}</div>
         <div className="truncate text-xs text-slate-500 dark:text-slate-400" aria-live="polite">{line}</div>
       </div>
       <button
