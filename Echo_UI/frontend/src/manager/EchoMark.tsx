@@ -32,7 +32,7 @@ function fibers(a: P, b: P, n: number, spread: number, bend: number) {
 /** Colours for a dark ground (the green intro) or a light one. */
 const PALETTE = {
   dark: { bar: '#dfe6cf', fiber: '#dfe6cf', spine: '#f2f4ea', spineIn: '#a8b58a', tip: '#dfe6cf', tipIn: '#7f944b', hot: '#c9a24a', hotIn: '#f9eed6' },
-  light: { bar: '#4f5d2f', fiber: '#b4c39a', spine: '#26331f', spineIn: '#7f944b', tip: '#4f5d2f', tipIn: '#c9d5a8', hot: '#a8741c', hotIn: '#f0d9a2' },
+  light: { bar: '#9aab78', fiber: '#c3cfa9', spine: '#6a7d45', spineIn: '#dfe8c8', tip: '#8a9c64', tipIn: '#e4ecd0', hot: '#a8741c', hotIn: '#f0d9a2' },
 }
 
 export default function EchoMark({ animate = true, tone = 'light', className, simple = false }: { animate?: boolean; tone?: 'light' | 'dark'; className?: string; simple?: boolean }) {
