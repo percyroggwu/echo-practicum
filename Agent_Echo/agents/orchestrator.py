@@ -160,7 +160,7 @@ def label_map(evidence):
 
 class OrchestratorAgent(Specialist):
     source_grounding = True
-    # Adopted 2026-11-04 after the adjudicated gold M1 (GOLD_V1_RECORD.md): review-v8.
+    # Adopted 2026-11-04 after the adjudicated human-gold comparison (M1): review-v8.
     reviewer_class = VerifierAgent
     def __init__(self, database, scope, model_factory, mode="live", retrieval="lexical", embedding_model=None, cache_root=None, connections=None, model_call_limit=32, run_seconds=300, discovery_enabled=True):
         self.database, self.model_factory = database, model_factory

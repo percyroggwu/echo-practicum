@@ -25,7 +25,6 @@ Current guides only. Dated audits, superseded plans, update notes and per-run an
 | [TESTING_AND_RAG.md](TESTING_AND_RAG.md) | Offline checks, provider probes, live evaluation, pacing and retrieval inspection. |
 | [LIVE_TEST_HISTORY.md](LIVE_TEST_HISTORY.md) | Dated live-run results. |
 | [DISCOVERY_PLAN.md](DISCOVERY_PLAN.md) | Discovery plan v10 (2026-11-15); `score_discovery.py` reads its section 8. |
-| [GOLD_CASEBOOK_v1.md](GOLD_CASEBOOK_v1.md), [GOLD_V1_RECORD.md](GOLD_V1_RECORD.md), [GOLD_REAL_CANDIDATES.md](GOLD_REAL_CANDIDATES.md) | Frozen human gold cases (hash-checked by `gold_cases.py`), the adjudication record and the real answers they cite. Gold run outputs are in `reports_gold/`. |
 | [REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md) | Classroom reference comparison. |
 | [Dataset README](../files_update/README.md) | Source definitions, periods, denominators and privacy assumptions. |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Attribution and license text. Preserve as is. |
@@ -46,4 +45,4 @@ Current guides only. Dated audits, superseded plans, update notes and per-run an
 2. Update `PROJECT_CONTEXT.md` and the affected guides together; update this map when a reference is added, moved or retired.
 3. Keep implemented, observed, locally tested and pending-live behavior separate. Keep source-bearing reports local.
 4. Check relative links and commands. Documentation-only updates need link/content review, not live model calls.
-5. Classroom sources, source datasets, the frozen gold casebook and license text are not edited by documentation maintenance.
+5. Classroom sources, source datasets and license text are not edited by documentation maintenance.

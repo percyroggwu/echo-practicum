@@ -17,10 +17,8 @@ Remove-Item -Recurse -Force .\.venv
 Current gate, 2026-11-12: `python -B -m unittest discover -s tests` (323 tests, 4 skipped, in the working tree with the uncommitted four follow-up fixes after runs 105-109, the Responses pacing change and the untracked `test_private_connections.py`; 2026-11-11: 314 tests on `count-overflow-truncation` with the uncommitted 2026-11-11 delivery fixes, 308 at `4f4c3ef`, 304 on `remove-clarification-recheck`, 306 on `sentiment-numbers-normalization`, 305 on `review-truncation-spare`, 304 on `planning-clarification-rule`, 303 on `v8-followups`, 295 on `revert-p2-lines`; 4 M4 tests that need the reverted lines are skipped: the agent
 consolidation, the prompt audit, the M3 planning gold and the M4 group C cases). End-to-end guarantees are in `tests/test_workflow_scenarios.py` (scripted demo
 model with injected reviewer judgments); delivery and review contracts in
-`tests/test_agent_contracts.py`; gold tooling in `tests/test_gold_cases.py`; M3 planning gold (`gold_plans.py`,
-`run_gold_plans.py`, casebook `reports_gold/GOLD_PLANS_v1.json`, frozen)
-in `tests/test_gold_plans.py`; M4 group C cases (`gold_m4.py`, `run_gold_m4.py`, `reports_gold/M4_CASES_v1.json`,
-frozen; `--reverted` re-runs C1-C3 after step 5) in `tests/test_gold_m4.py`. Fifty scenarios
+`tests/test_agent_contracts.py`. The human-gold tooling (M1-M4: `gold_*.py`, `run_gold_*.py`, `score_gold.py`,
+`review_cases.py`, `reports_gold/`) was removed from the repository on 2026-12-02 and remains in git history. Fifty scenarios
 scripted in the retired v7 protocol are archived, not run, in `old_protocol_tests/`. Sections
 below that name review-v7 files or `measure_repair_delivery.py` are historical.
 
@@ -42,7 +40,7 @@ Data Builder's chart rules.
 Second chart fix, 2026-11-28 (new kinds, multi-chart, Verifier chart rule), 215 tests, OK, 4 skipped:
 
 ```powershell
-$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_data_builder_chart_rules tests.test_verifier_charts tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners tests.test_ui_chart_exports tests.test_audit31_update tests.test_synthesis_presentation tests.test_workflow_repairs tests.test_delivery_actionables tests.test_grounded_claims tests.test_gold_m4 tests.test_ui_live_story
+$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_data_builder_chart_rules tests.test_verifier_charts tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners tests.test_ui_chart_exports tests.test_audit31_update tests.test_synthesis_presentation tests.test_workflow_repairs tests.test_delivery_actionables tests.test_grounded_claims tests.test_ui_live_story
 ```
 
 Scripted models only: whether live Data Builder follows the rules needs the
@@ -952,8 +950,6 @@ The classroom references and implementation mapping are in [REFERENCE_VALIDATION
 ## V7 corrected-plan verification, 2026-10-31
 
 See the v7 implementation and evidence. Run unittest discovery
-for the complete local gate; test_review_v7.py covers delivery/fidelity and test_review_cases.py
-checks the fixed-case scoring instrument. evaluate_review_cases.py --output PATH exports
-nine cases without an API call. With --judgments PATH it scores explicit complete-case
-annotations bound to the corpus hash. Neither a scorer self-test nor a passing scripted
-review establishes model accuracy. Exactly two fresh full workflows are authorized.
+for the complete local gate; test_review_v7.py covers delivery/fidelity. The fixed-case review scorer
+(`review_cases.py`, `evaluate_review_cases.py`) was removed on 2026-12-02. A passing scripted
+review does not establish model accuracy. Exactly two fresh full workflows are authorized.
