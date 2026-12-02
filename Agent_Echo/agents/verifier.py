@@ -1,4 +1,4 @@
-"""ZeroSugar: independent answer review with deterministic evidence checks."""
+"""Verifier: independent answer review with deterministic evidence checks."""
 
 from dataclasses import asdict, dataclass, field
 from copy import deepcopy
@@ -99,19 +99,20 @@ NOTE_LIMIT = 200
 ASSERTION_LIMIT = 12
 NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
-CHART_RULE = """Lime chooses the charts and code validates them (limits, units, columns). For a heatmap the inventory lists
+CHART_RULE = """Visualizer chooses the charts and code validates them (limits, units, columns). For a heatmap the inventory lists
 column_title (the x axis), row_category (the series column, one row each) and color_legend (the cell's color value, not an axis);
-in a line or bar chart y is the plotted measure. Cherry
-produces new data and Lime chooses how it is drawn. A chart's "drawn" line is computed by code from the rows the chart
-draws. chart_reason is Lime's own reason for how it drew the charts (for example separate charts per unit); judge whether
+in a line or bar chart y is the plotted measure. Each line or bar chart has exactly one y axis with one unit and one y_label; units can be shown only through
+series labels, the y-axis label, the title or separate charts, and a second y axis is not available, so do not request one. Data Builder
+produces new data and Visualizer chooses how it is drawn. A chart's "drawn" line is computed by code from the rows the chart
+draws. chart_reason is Visualizer's own reason for how it drew the charts (for example separate charts per unit); judge whether
 those charts together still show what the question asked, rather than asking for a different layout. If a measure, series or comparison the question asked for is absent
-from every chart and table, report it (support phase: kind missing_deliverable, owner Cherry). """
+from every chart and table, report it (support phase: kind missing_deliverable, owner Data Builder). """
 FEEDBACK_ERRORS = 16
 ISSUE_KINDS = ["missing_deliverable", "unsupported_claim", "unusable_presentation"]
-OWNERS = ["Original", "Cherry", "Vanilla", "Lime", "clarify"]
+OWNERS = ["Orchestrator", "DataBuilder", "TextBuilder", "Visualizer", "clarify"]
 PROPOSAL_TYPES = ("action", "team_question", "other")
 STATUS_MAP = {"open": "unresolved", "satisfied": "resolved", "withdrawn": "withdrawn"}
-COMPLETENESS_INSTRUCTIONS = """You are ZeroSugar checking visible completeness: does the answer,
+COMPLETENESS_INSTRUCTIONS = """You are Verifier checking visible completeness: does the answer,
 as the reader sees it, deliver what the question asks? You see the question, the visible
 answer and visible_inventory. You do not see source evidence, so do not judge whether
 claims are true; the support phase does that.
@@ -144,7 +145,7 @@ claims are true; the support phase does that.
 - decision: accept when nothing required is missing (suggestions are optional); revise
   only together with at least one missing item.
 OUTPUT: exactly one submit_completeness_review call, no text before it, short fields."""
-SUPPORT_INSTRUCTIONS = """You are ZeroSugar, Echo's independent reviewer. You judge the
+SUPPORT_INSTRUCTIONS = """You are Verifier, Echo's independent reviewer. You judge the
 candidate answer against the question and the supplied evidence. You never rewrite it.
 
 ALREADY VERIFIED BY CODE - do not re-check these and do not object to them:
@@ -196,9 +197,9 @@ WHAT YOU JUDGE
    visible_inventory and the findings before reporting anything missing. A
    missing_deliverable is a part the question asks for that the visible answer lacks; a
    framing or context sentence of the question is not a deliverable, and a way to extend,
-   strengthen or clarify content already present is not missing (use a rating note). Owner: Original
-   for synthesis/presentation, Vanilla for text analysis or labels, Cherry for
-   calculations, Lime for charts, clarify only for a necessary clarification question.
+   strengthen or clarify content already present is not missing (use a rating note). Owner: Orchestrator
+   for synthesis/presentation, Text Builder for text analysis or labels, Data Builder for
+   calculations, Visualizer for charts, clarify only for a necessary clarification question.
 4. ratings: every dimension scored 1 (material failure), 2 (minor limitation) or 3
    (satisfactory) with one short note. A material problem must also appear in 1-3; a
    score alone never blocks release.
@@ -209,7 +210,7 @@ WHAT YOU JUDGE
 Do not require preferred formats, wording, extra examples or content the user did not ask
 for. Selected examples need not cover a whole category.
 """ + CHART_RULE + """Chart issues so far concern a metric that is absent from the evidence, mislabeled or a
-duplicate of another chart (kind unsupported_claim, owner Lime). If the answer text promises a chart that
+duplicate of another chart (kind unsupported_claim, owner Visualizer). If the answer text promises a chart that
 visualization does not show, report that as a contradiction in the answer text.
 OUTPUT: exactly one submit_support_review call, no text before it. assertions,
 label_disputes and new_issues are JSON arrays of objects, never strings containing JSON.
@@ -234,7 +235,7 @@ ACTION_NOTE = ("\nrequire_actionable is true: Echo requires at least one concret
     "team_question, and items that deliver actions or recommendations the user requested are action, whatever "
     "their wording.")
 LEGACY_ACTION_NOTE = ("\nrequire_actionable is true: Echo requires at least one concrete manager action reasoned from "
-    "the analysis. If none is visible, add one new issue of kind policy_requirement, owner Original, request_ref null. "
+    "the analysis. If none is visible, add one new issue of kind policy_requirement, owner Orchestrator, request_ref null. "
     "Questions for the team alone do not satisfy it.")
 COMPACT_RETRY = ("\nThe previous attempt was cut off by the output limit. Send the tool call now with no text. "
                  "Every field is plain JSON: arrays of objects, never a string containing JSON, and no padding "
@@ -280,7 +281,7 @@ def visible_inventory(blocks, charts=(), evidence=(), chart_reason=None):
     visible_charts = [{**{k: p[k] for k in ("kind", "title", "column_title", "row_category", "color_legend", "x_label", "y_label", "unit", "denominator", "source_id") if k in p},
                        **({"drawn": d} if (d := drawn_facts(c, evidence)) else {})}
                       for c in charts if isinstance(c, dict) for p in [heatmap_roles(c)]]
-    # Live R15: ZeroSugar asked for one combined chart while Lime had split by unit; it now sees Lime's reason.
+    # Live R15: Verifier asked for one combined chart while Visualizer had split by unit; it now sees Visualizer's reason.
     return {"tables": tables, "literal_examples": examples, "charts": visible_charts,
             **({"chart_reason": chart_reason} if visible_charts and chart_reason else {}),
             "interpretation_count": sum(b.get("kind") == "interpretation" for b in blocks),
@@ -289,9 +290,9 @@ def rendered_source_ids(blocks):
     return {r["citation_id"] for block in blocks for r in (classification_records(block) or [])}
 
 
-class ZeroSugarAgent:
+class VerifierAgent:
     _draft_change = ""  # empty: no earlier draft to compare
-    name = "ZeroSugar"
+    name = "Verifier"
 
     def __init__(self, scope, model, mode="live", budget=None, sql_reader=None, document_lookup=None, database=None, sentiment_reports=None, sentiment_documents=None, authorized_teams=None):
         self.scope, self.model, self.mode = scope, model, mode
@@ -370,7 +371,7 @@ class ZeroSugarAgent:
                         issues.append("SQL evidence does not match a read-only query replay.")
                     if item.get("metric_id"):
                         from .metrics import MetricCatalog
-                        metric = MetricCatalog(self.sql_reader, actor="ZeroSugar").run(item["metric_id"], **item["metric_arguments"])
+                        metric = MetricCatalog(self.sql_reader, actor="Verifier").run(item["metric_id"], **item["metric_arguments"])
                         if any(metric.get(key) != item.get(key) for key in
                                ("rows", "sql", "parameters", "metric_version", "metric_definition")):
                             issues.append("Metric evidence differs from its validated definition.")
@@ -386,7 +387,7 @@ class ZeroSugarAgent:
                 if original is None or any(item.get(key) != original.get(key) for key in ("source", "record_id", "team", "date", "anonymous")) or item["text"] != original["text"][:1600]:
                     issues.append("Text evidence differs from its scoped source record.")
         if visualization is not None:
-            from .lime import validate_visuals
+            from .visualizer import validate_visuals
             try:
                 validate_visuals({key: visualization[key] for key in ("charts", "reason")}, evidence, self.scope)
             except (ValueError, TypeError, KeyError) as error:
@@ -395,7 +396,7 @@ class ZeroSugarAgent:
 
     def sentiment_source(self, evidence):
         """Replay the trusted report before using its labels or response texts."""
-        from .vanilla import sentiment_summary
+        from .text_builder import sentiment_summary
         report = self.sentiment_reports[evidence["citation_id"]]
         if self.sentiment_documents is None or report["scope"] != self.scope.__dict__ or report["mode"] != self.mode:
             raise ValueError("No matching trusted sentiment scope/mode/source.")
@@ -767,14 +768,14 @@ class ZeroSugarAgent:
             excerpt = excerpts[item["request_ref"]]["text"]
             # Match the issue only: a whole-question excerpt names the chart even when the omission is something else.
             about_chart = CHART_REQUEST.search(issue) and "contradict" not in issue.lower()
-            # Completeness items carry no owner: with a chart delivered, an item naming a chart is absent data (Cherry).
+            # Completeness items carry no owner: with a chart delivered, an item naming a chart is absent data (Data Builder).
             content = charts and about_chart
             count = earlier[ref].get("raised_count", 1) + 1 if ref else None
             corrections.append({"correction_id": ref or f"C_{candidate_id(answer + issue)}_visible_{len(corrections) + 1}",
                                 **({"obligation_ref": ref, "raised_count": count, "reviewer_note": self._repeat_note(count)} if ref else {}),
                                 "issue": issue, "requested_change": item["requested_change"],
                                 "request_excerpt": excerpt,
-                                "kind": "missing_deliverable", "owner": "Cherry" if content else "Original", "citation_ids": [],
+                                "kind": "missing_deliverable", "owner": "DataBuilder" if content else "Orchestrator", "citation_ids": [],
                                 "detected_phases": ["completeness"], "missing_source_ids": named,
                                 **self._code_note("completeness", index, named, rendered)})
         decision = "revise" if corrections else "accept"
@@ -788,7 +789,7 @@ class ZeroSugarAgent:
                 "issues": [c["issue"] for c in corrections], "suggestions": suggestions[:6]}, []
 
     def _repeat_note(self, count, note=None):
-        # Information for the reviewer and Original; the reviewer still decides whether the item stays open.
+        # Information for the reviewer and Orchestrator; the reviewer still decides whether the item stays open.
         since = f"; since the last draft: {self._draft_change}" if self._draft_change else ""
         return " | ".join(filter(None, [note, f"raised {count} times{since}"]))
 
@@ -1156,8 +1157,8 @@ class ZeroSugarAgent:
 
     @staticmethod
     def _label_objection(issue, lookup):
-        """A Vanilla issue on a classification table citing one of its labeled comments; absences are never dropped."""
-        if issue["owner"] != "Vanilla" or issue["kind"] == "missing_deliverable":
+        """A Text Builder issue on a classification table citing one of its labeled comments; absences are never dropped."""
+        if issue["owner"] != "TextBuilder" or issue["kind"] == "missing_deliverable":
             return False
         labeled = {r["citation_id"] for key in issue["finding_ids"] for r in classification_records(lookup[key]) or []}
         return bool(labeled.intersection(issue["citation_ids"]))
@@ -1171,10 +1172,10 @@ class ZeroSugarAgent:
             return None
         kinds = ISSUE_KINDS + (["policy_requirement"] if ctx["require_actionable"] else [])
         if item["kind"] == "policy_requirement" and ctx["require_actionable"] and \
-                (item["owner"] != "Original" or item["request_ref"] is not None):
+                (item["owner"] != "Orchestrator" or item["request_ref"] is not None):
             # The Echo action policy has exactly one owner and no question excerpt.
             self._normalized("policy_requirement_fields_fixed", item_index=index)
-            item = {**item, "owner": "Original", "request_ref": None}
+            item = {**item, "owner": "Orchestrator", "request_ref": None}
         if item["kind"] not in kinds:
             _error(errors, path + ".kind", "kind", "Choose a declared issue kind.")
         if item["owner"] not in OWNERS:
@@ -1268,7 +1269,7 @@ class ZeroSugarAgent:
         numeric = [{**item, "request_id": f"N{index + 1}"} for index, item in
                    enumerate(i for i in numeric_coverage or [] if i["status"] in {"pending", "error"})]
         responses = dict(self.original_responses or {})
-        # Original v7 disputes through challenge_corrections; show it the same way as a v8 response.
+        # Orchestrator v7 disputes through challenge_corrections; show it the same way as a v8 response.
         for challenge in getattr(self, "correction_challenges", None) or []:
             for key in challenge.get("correction_ids", []):
                 responses.setdefault(key, {"response": "disputed", "note": challenge.get("reason", "")})
@@ -1314,7 +1315,7 @@ class ZeroSugarAgent:
         if support is None:
             self._protocol_stop("support", identity)
             if visible_corrections:
-                # Approved recovery: completeness repairs return to Original; nothing is released.
+                # Approved recovery: completeness repairs return to Orchestrator; nothing is released.
                 raise ReviewRepairNeeded(deepcopy(visible_corrections), identity)
             raise RuntimeError("Verifier did not return a valid structured verdict (review delivery protocol exhausted).")
         return self._verdict(identity, blocks, evidence, checks, completeness, obligations, support,
@@ -1365,7 +1366,7 @@ class ZeroSugarAgent:
         if support["manager_actions"] == [] and not any(i["kind"] == "policy_requirement" for i in support["issues"]):
             self._normalized("policy_action_absent_from_proposal_types")
             corrections.append({"correction_id": f"C_{identity}_policy_action", "kind": "policy_requirement",
-                "owner": "Original", "issue": "No concrete manager action reasoned from the analysis is visible; "
+                "owner": "Orchestrator", "issue": "No concrete manager action reasoned from the analysis is visible; "
                 "the reviewer classified no proposal as an action.", "requested_change": "Add at least one concrete manager action "
                 "with its factual basis and assumed benefit.", "citation_ids": [], "request_excerpt": None,
                 "detected_phases": ["support"], "_new_index": None})
@@ -1386,7 +1387,7 @@ class ZeroSugarAgent:
                 text = f"Describes {label} comments but cites " + ", ".join(f"{ref} (stored {stored[ref]})" for ref in wrong) + "."
                 block_checks = block_checks + [text]
                 corrections.append({"correction_id": f"C_{identity}_{block['finding_id']}_category",
-                    "issue": f"Finding {block['finding_id']}: {text}", "kind": "unsupported_claim", "owner": "Original",
+                    "issue": f"Finding {block['finding_id']}: {text}", "kind": "unsupported_claim", "owner": "Orchestrator",
                     "requested_change": f"Cite only comments stored as {label}, or describe the cited comments accurately.",
                     "citation_ids": wrong, "request_excerpt": None, "origin_candidate_id": identity,
                     "origin_finding_id": block["finding_id"], "detected_phases": ["support"], "_new_index": None})
@@ -1407,15 +1408,15 @@ class ZeroSugarAgent:
             record("finding_reviewed", agent=self.name, finding_id=block["finding_id"], status=findings[-1]["status"],
                    deterministic_issues=len(block_checks), failed_items=len(failed))
             if failed:
-                vanilla = disputes is not None
-                corrections.append({"correction_id": f"C_{identity}_{block['finding_id']}_" + ("labels" if vanilla else "assertions"),
-                    "issue": f"Finding {block['finding_id']} has " + ("disputed classification labels." if vanilla else
+                text_builder = disputes is not None
+                corrections.append({"correction_id": f"C_{identity}_{block['finding_id']}_" + ("labels" if text_builder else "assertions"),
+                    "issue": f"Finding {block['finding_id']} has " + ("disputed classification labels." if text_builder else
                              "contradicted or insufficiently supported assertions."),
-                    "kind": "unsupported_claim", "owner": "Vanilla" if vanilla else "Original",
-                    "requested_change": "Reassess the disputed labels." if vanilla else "Correct or qualify the flagged assertions.",
+                    "kind": "unsupported_claim", "owner": "TextBuilder" if text_builder else "Orchestrator",
+                    "requested_change": "Reassess the disputed labels." if text_builder else "Correct or qualify the flagged assertions.",
                     "citation_ids": block["citation_ids"], "request_excerpt": None, "origin_candidate_id": identity,
                     "origin_finding_id": block["finding_id"], "detected_phases": ["support"],
-                    **({"label_disputes": deepcopy(disputes)} if vanilla else {"assertion_assessments": deepcopy(failed)})})
+                    **({"label_disputes": deepcopy(disputes)} if text_builder else {"assertion_assessments": deepcopy(failed)})})
         for item in obligations:
             judged = support["obligations"].get(item["correction_id"])
             status = STATUS_MAP[judged["status"]]
@@ -1427,12 +1428,12 @@ class ZeroSugarAgent:
             if request["decision"] != "not_required":
                 corrections.append({"correction_id": f"C_{candidate_id(answer)}_{request['request_id']}", "issue":
                     f"A planned numeric request remains {request['decision']}: {request['reason']}", "kind": "coverage",
-                    "owner": "Cherry", "requested_change": "Complete the planned calculation.", "citation_ids": [],
+                    "owner": "DataBuilder", "requested_change": "Complete the planned calculation.", "citation_ids": [],
                     "request_excerpt": None, "detected_phases": ["support"]})
         if require_sentiment and not any(e.get("kind") == "survey_sentiment" and e.get("complete") is True for e in evidence):
             corrections.append({"correction_id": f"C_{candidate_id(answer)}_sentiment_coverage",
                 "issue": "Requested full comment classification remains incomplete; no partial percentages may be released.",
-                "kind": "coverage", "owner": "Vanilla", "requested_change": "Complete the classification.",
+                "kind": "coverage", "owner": "TextBuilder", "requested_change": "Complete the classification.",
                 "citation_ids": [], "request_excerpt": None, "detected_phases": ["support"]})
         for correction in corrections:
             correction.pop("_new_index", None)
@@ -1445,7 +1446,7 @@ class ZeroSugarAgent:
         low = [d for d in DIMENSIONS if ratings[d]["score"] < 3]
         if low and not blocked:
             self.diagnostics["unexplained_low_scores"] = low
-        targets = sorted({c["owner"] for c in corrections}) or (["Original"] if blocked else [])
+        targets = sorted({c["owner"] for c in corrections}) or (["Orchestrator"] if blocked else [])
         result = VerificationResult(decision, ratings, issues,
             "Semantic correctness is a model judgment; human validation is pending.", checks, self.mode,
             findings, targets, support["clarification_question"], completeness["suggestions"], corrections, reviews,

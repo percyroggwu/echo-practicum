@@ -8,11 +8,11 @@ import re
 from .capture import database_identity, source_versions, trace, digest, checkpoint, checkpoint_progress
 from .data_access import AccessScope, ScopedData
 from .runtime import AgentResult, RunBudget, Specialist
-from .original import OriginalAgent
-from .cherry import CherryAgent
-from .vanilla import VanillaAgent
-from .lime import LimeAgent
-from .zero_sugar import ZeroSugarAgent
+from .orchestrator import OrchestratorAgent
+from .data_builder import DataBuilderAgent
+from .text_builder import TextBuilderAgent
+from .visualizer import VisualizerAgent
+from .verifier import VerifierAgent
 from .tools import SQLReader
 from .sentiment_rubric import SENTIMENT_RUBRIC_VERSION
 
@@ -45,8 +45,8 @@ def resume_phase(saved, registry, database, model_limit=32, seconds=300):
     agent = None
     try:
         if kind == 'review':
-            if role != 'ZeroSugar':
-                raise ValueError('Review checkpoints belong to ZeroSugar.')
+            if role != 'Verifier':
+                raise ValueError('Review checkpoints belong to Verifier.')
             backend = ScopedData(database, scope)
             try:
                 reader = SQLReader(backend.structured_tables(), scope)
@@ -54,7 +54,7 @@ def resume_phase(saved, registry, database, model_limit=32, seconds=300):
                 sentiment_documents, teams = backend.sentiment_documents(), list(backend.teams)
             finally:
                 backend.close()
-            agent = ZeroSugarAgent(scope, registry.get(role), 'live', budget=budget, sql_reader=reader,
+            agent = VerifierAgent(scope, registry.get(role), 'live', budget=budget, sql_reader=reader,
                 document_lookup=documents, database=database, sentiment_reports=payload['sentiment_reports'],
                 sentiment_documents=sentiment_documents, authorized_teams=teams)
             agent.owned_reader = reader
@@ -66,41 +66,41 @@ def resume_phase(saved, registry, database, model_limit=32, seconds=300):
                 status='unverified' if review.decision == 'accept' else 'partial',
                 findings=review.findings, diagnostics={'verification': agent.diagnostics,
                     'phase_only': True, 'candidate_answer': payload['answer'], 'candidate_claims': payload['arguments'].get('claims'),
-                    'note': 'Only review was resumed. No Original/Vanilla calls or automatic correction loop ran.'},
+                    'note': 'Only review was resumed. No Orchestrator/Text Builder calls or automatic correction loop ran.'},
                 sentiment=payload['sentiment_reports'])
             return result
         if kind == 'planning':
-            if role != 'Original':
-                raise ValueError('Planning checkpoints belong to Original.')
-            agent = OriginalAgent(database, scope, registry.get, 'live', model_call_limit=model_limit, run_seconds=seconds)
+            if role != 'Orchestrator':
+                raise ValueError('Planning checkpoints belong to Orchestrator.')
+            agent = OrchestratorAgent(database, scope, registry.get, 'live', model_call_limit=model_limit, run_seconds=seconds)
             agent.budget = budget
             plan = agent.plan(question)
             return AgentResult(role, question, 'Planning phase completed; no analytical answer was released.',
                 scope.__dict__, mode='live', diagnostics={'phase_only': True, 'plan': plan})
         if kind == 'visual':
-            if role != 'Lime':
-                raise ValueError('Visualization checkpoints belong to Lime.')
-            agent = LimeAgent(scope, registry.get(role), 'live', budget)
+            if role != 'Visualizer':
+                raise ValueError('Visualization checkpoints belong to Visualizer.')
+            agent = VisualizerAgent(scope, registry.get(role), 'live', budget)
             result = agent.plan(question, payload['answer'], payload['evidence'], payload.get('feedback'))
             return AgentResult(role, question, 'Visualization phase completed; independent review is still required.',
                 scope.__dict__, evidence=payload['evidence'], mode='live', visualization=asdict(result),
                 diagnostics={'phase_only': True})
-        if role == 'Vanilla':
-            agent = VanillaAgent(database, scope, registry.get(role), 'live', budget=budget)
+        if role == 'TextBuilder':
+            agent = TextBuilderAgent(database, scope, registry.get(role), 'live', budget=budget)
             agent.workflow_reuse = True
             agent.sentiment_reports = payload.get('sentiment_reports', {})
             agent.sentiment_counter = max([int(key[9:]) for key in agent.sentiment_reports if re.fullmatch(r'SENTIMENT\d+', key)] or [0])
-        elif role == 'Cherry' and kind == 'specialist':
-            agent = CherryAgent(database, scope, registry.get(role), 'live', budget=budget)
-        elif role == 'Original' and kind == 'specialist':
-            agent = OriginalAgent(database, scope, registry.get, 'live', model_call_limit=model_limit, run_seconds=seconds)
+        elif role == 'DataBuilder' and kind == 'specialist':
+            agent = DataBuilderAgent(database, scope, registry.get(role), 'live', budget=budget)
+        elif role == 'Orchestrator' and kind == 'specialist':
+            agent = OrchestratorAgent(database, scope, registry.get, 'live', model_call_limit=model_limit, run_seconds=seconds)
             agent.set_delegations(set())
             agent.handlers = {}  # A focused synthesis retry cannot delegate again.
             agent.budget = budget
         else:
             raise ValueError('Unsupported role for this retained phase.')
         if kind == 'sentiment':
-            if role != 'Vanilla' or payload['rubric_version'] != SENTIMENT_RUBRIC_VERSION:
+            if role != 'TextBuilder' or payload['rubric_version'] != SENTIMENT_RUBRIC_VERSION:
                 raise ValueError('Retained classification rubric/role differs; existing labels cannot be silently reused.')
             agent.resume_sentiment = saved['progress'].get('sentiment_state', payload['state'])
             summary = agent.analyze_sentiment(payload['dimension'])
@@ -111,16 +111,16 @@ def resume_phase(saved, registry, database, model_limit=32, seconds=300):
                 status='unverified' if summary.get('complete') else 'incomplete',
                 diagnostics={'phase_only': True, 'sentiment_progress': summary})
         agent.resume_state = payload
-        if role == 'Vanilla':
+        if role == 'TextBuilder':
             agent.retained_sentiment_progress = list(payload.get('sentiment_progress', {}).values())
-        if role == 'Cherry':
+        if role == 'DataBuilder':
             agent.required_metrics = payload.get('required_metrics', [])
             agent.metric_cache = {tuple(item['key']): item['result'] for item in payload.get('metric_cache', [])}
             agent.metric_errors = {tuple(key) for key in payload.get('metric_errors', [])}
             agent.reader.counter = max([int(item['citation_id'][3:]) for item in payload['evidence']
                 if re.fullmatch(r'SQL\d+', item.get('citation_id', ''))] or [0])
         raw = Specialist.run(agent, question, diagnostics=payload.get('diagnostics'))
-        if role == 'Vanilla':
+        if role == 'TextBuilder':
             agent.attach_sentiment(raw)
         return AgentResult(role, question, 'Retained generation phase completed; independent review is still required.',
             scope.__dict__, evidence=raw.evidence, mode='live', sentiment=raw.sentiment,
@@ -152,8 +152,8 @@ def restore_agent(agent, state, points, workflow_state, resume_pending=True):
         agent.required_metrics = state.get('required_metrics', [])
         agent.reader.counter = state.get('reader_counter', 0)
     point = points.get(agent.name + ':specialist')
-    if point and (agent.name != 'Original' or workflow_state.get('phase') == 'coordination'):
-        if agent.name != 'Original' or point.get('attempt') == workflow_state.get('attempt', 0):
+    if point and (agent.name != 'Orchestrator' or workflow_state.get('phase') == 'coordination'):
+        if agent.name != 'Orchestrator' or point.get('attempt') == workflow_state.get('attempt', 0):
             saved = retained_point(point['path'], agent.scope.__dict__, agent.name)
             payload = {**saved['payload'], **saved['progress'].get('continuation', {})}
             if ('continuation' not in saved['progress'] and not payload.get('pending_turn') and
@@ -173,14 +173,14 @@ def restore_agent(agent, state, points, workflow_state, resume_pending=True):
                 agent.metric_cache.update({tuple(item['key']): item['result'] for item in payload.get('metric_cache', [])})
                 agent.metric_errors = {tuple(key) for key in payload.get('metric_errors', [])}
                 agent.reader.counter = max(agent.reader.counter, payload.get('reader_counter', 0))
-            if agent.name == 'Vanilla':
+            if agent.name == 'TextBuilder':
                 agent.sentiment_reports.update(payload.get('sentiment_reports', {}))
                 state = {**state, 'sentiment_progress': payload.get('sentiment_progress', state.get('sentiment_progress', {}))}
-    if agent.name == 'Vanilla':
+    if agent.name == 'TextBuilder':
         progress = list(state.get('sentiment_progress', {}).values())
-        point = points.get('Vanilla:sentiment')
+        point = points.get('TextBuilder:sentiment')
         if point:
-            saved = retained_point(point['path'], agent.scope.__dict__, 'Vanilla')
+            saved = retained_point(point['path'], agent.scope.__dict__, 'TextBuilder')
             agent.sentiment_reports.update(saved['progress'].get('sentiment_reports', {}))
             value = saved['progress'].get('sentiment_state', saved['payload']['state'])
             progress = [item for item in progress if (item['dimension'], item['ids']) != (value['dimension'], value['ids'])]
@@ -197,8 +197,8 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
     payload, progress = saved['payload'], saved['progress']
     if payload.get('mode') != 'live' or saved.get('code_versions') != source_versions():
         raise ValueError('Full continuation requires matching live workflow code; old phase-only checkpoints need an explicit migration.')
-    # Matching code means the workflow ran with Original v8 (adopted 2026-11-04), which cannot resume.
-    raise ValueError('Original v8 workflows cannot be resumed from a checkpoint; start a fresh workflow.')
+    # Matching code means the workflow ran with Orchestrator v8 (adopted 2026-11-04), which cannot resume.
+    raise ValueError('Orchestrator v8 workflows cannot be resumed from a checkpoint; start a fresh workflow.')
     if payload.get('database_hash') != database_identity(database):
         raise ValueError('The source database changed; the retained workflow cannot be silently reused.')
     current = registry.describe()
@@ -213,7 +213,7 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
     scope = AccessScope(**saved['scope'])
     retrieval = payload.get('retrieval', 'lexical')
     embedding = registry.embeddings(payload.get('embedding_profile')) if retrieval != 'lexical' else None
-    agent = OriginalAgent(database, scope, registry.get, 'live', retrieval=retrieval,
+    agent = OrchestratorAgent(database, scope, registry.get, 'live', retrieval=retrieval,
                           embedding_model=embedding,
                           cache_root=Path(payload['cache_root']) if payload.get('cache_root') else Path(database).parent / 'rag_cache',
                           connections=current, model_call_limit=model_limit, run_seconds=seconds)
@@ -242,7 +242,7 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
         agent.declined_requests = {tuple(item['key']): item['result'] for item in progress.get('declined_requests', [])}
         agent.last_result, agent.last_verdict = None, None
         if agent.attempt_reviews:
-            from .zero_sugar import VerificationResult
+            from .verifier import VerificationResult
             agent.last_verdict = VerificationResult(**agent.attempt_reviews[-1])
         agent.drafts = state.get('candidates', [])
         agent.coordinator_diagnostics, agent.verification_diagnostics = {}, {}
@@ -250,19 +250,19 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
         agent.active_reviewer, agent.challenge_result = None, None
         agent.challenge_result = progress.get('challenge_result')
         agent.challenged_candidates = set(progress.get('challenged_candidates', []))
-        agent.restored_delegations = progress.get('allowed_delegations', ['Cherry', 'Vanilla'])
+        agent.restored_delegations = progress.get('allowed_delegations', ['DataBuilder', 'TextBuilder'])
         points = progress.get('phase_points', {})
-        planning_point = points.get('Original:planning')
+        planning_point = points.get('Orchestrator:planning')
         if not state.get('plan') and planning_point:
-            planning = retained_point(planning_point['path'], saved['scope'], 'Original')
+            planning = retained_point(planning_point['path'], saved['scope'], 'Orchestrator')
             if planning['progress'].get('status') == 'completed' and planning['progress'].get('result'):
                 state['plan'] = planning['progress']['result']
         restore_agent(agent, progress.get('coordinator', {}), points, state)
         pending_children = {}
         for call in ((getattr(agent, 'resume_state', None) or {}).get('pending_turn') or {}).get('calls', []):
-            if call.get('name') in {'ask_cherry', 'ask_vanilla'}:
-                pending_children[{'ask_cherry': 'Cherry', 'ask_vanilla': 'Vanilla'}[call['name']]] = json.loads(call['arguments']).get('question')
-        child_names = set(progress.get('children', {})) | {key.split(':')[0] for key in points if key.startswith(('Vanilla:', 'Cherry:'))}
+            if call.get('name') in {'ask_data_builder', 'ask_text_builder'}:
+                pending_children[{'ask_data_builder': 'DataBuilder', 'ask_text_builder': 'TextBuilder'}[call['name']]] = json.loads(call['arguments']).get('question')
+        child_names = set(progress.get('children', {})) | {key.split(':')[0] for key in points if key.startswith(('TextBuilder:', 'DataBuilder:'))}
         for name in child_names:
             child = agent.specialist(name)
             child_point = points.get(name + ':specialist')
@@ -276,9 +276,9 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
                         previous.get('answer') == completed['answer'] for previous in agent.child_results):
                     completed['sentiment'] = getattr(child, 'sentiment_reports', {})
                     agent.child_results.append(completed)
-        visual_point = points.get('Lime:visual')
+        visual_point = points.get('Visualizer:visual')
         if state.get('phase') == 'chart_planning' and visual_point and visual_point.get('attempt') == state.get('attempt', 0):
-            visual = retained_point(visual_point['path'], saved['scope'], 'Lime')
+            visual = retained_point(visual_point['path'], saved['scope'], 'Visualizer')
             candidate = state.get('candidate', {})
             if visual['payload'].get('answer') != candidate.get('answer') or visual['payload'].get('evidence') != candidate.get('evidence'):
                 raise ValueError('The retained chart plan belongs to a different candidate.')
@@ -286,10 +286,10 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
                 candidate['visualization'] = visual['progress']['result']
                 state['prior_visuals'] = visual['progress']['result']
                 state['phase'], state['chart_failure'] = 'verification', None
-        review_point = points.get('ZeroSugar:review')
+        review_point = points.get('Verifier:review')
         if (state.get('phase') == 'verification' and review_point and
                 review_point.get('attempt') == state.get('attempt', 0) and review_point.get('phase') == 'verification'):
-            review_saved = retained_point(review_point['path'], saved['scope'], 'ZeroSugar')
+            review_saved = retained_point(review_point['path'], saved['scope'], 'Verifier')
             retained_candidate = state.get('candidate', {})
             if (review_saved['payload'].get('answer') != retained_candidate.get('answer') or
                     review_saved['payload'].get('evidence') != retained_candidate.get('evidence') or
@@ -300,8 +300,8 @@ def resume_workflow(saved, registry, database, model_limit=32, seconds=300):
             else:
                 agent.resume_review_progress = review_saved['progress']
         elif state.get('phase') == 'coordination' and review_point and review_point.get('phase') == 'coordination':
-            agent.resume_challenge_review_progress = retained_point(review_point['path'], saved['scope'], 'ZeroSugar')['progress']
-        agent.workflow_checkpoint = checkpoint('workflow', 'Original', saved['scope'], {
+            agent.resume_challenge_review_progress = retained_point(review_point['path'], saved['scope'], 'Verifier')['progress']
+        agent.workflow_checkpoint = checkpoint('workflow', 'Orchestrator', saved['scope'], {
             **payload, 'model_call_limit': model_limit, 'run_seconds': seconds,
             'parent_run_id': saved['run_id'], 'source_checkpoint': saved['source_path']})
         checkpoint_progress(agent.workflow_checkpoint, **{**progress, 'status': 'started'})

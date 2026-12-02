@@ -155,7 +155,7 @@ export type ChartSpec = {
   y_label: string
   unit?: string
   denominator?: string
-  rows?: Record<string, unknown>[] // drawn rows after Lime's prep, when they differ from the evidence rows (set by the API)
+  rows?: Record<string, unknown>[] // drawn rows after Visualizer's prep, when they differ from the evidence rows (set by the API)
 }
 
 export type Artifact = {
@@ -301,7 +301,7 @@ export type TeamUpdates = {
   visibility: Visibility | null
 }
 
-export type DiscoverySection = { present: boolean; status: string; finding_ids: string[]; reviewed_by_zerosugar: boolean; checked_by_code: boolean; rendered: string }
+export type DiscoverySection = { present: boolean; status: string; finding_ids: string[]; reviewed_by_verifier: boolean; checked_by_code: boolean; rendered: string }
 export type DiscoveryFinding = {
   finding_id: string
   kind: string

@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 import unittest
 
-from agents import OriginalAgent
+from agents import OrchestratorAgent
 from agents.content import block_catalog, draft_capacity, resolve_answer
 from agents.grounding import FactCatalog, render_answer
 from agents.model import ModelTurn
@@ -49,7 +49,7 @@ class ContentDeliveryTests(unittest.TestCase):
         result = self.resolve(wire(['A revised view.'], remove=[next(iter(self.previous))]))
         self.assertEqual(len(result['interpretations']), 12)
         self.assertNotIn(item('Saved view 0.'), result['interpretations'])
-        render_answer(result, FactCatalog(self.evidence, SCOPE.__dict__), 'Original')
+        render_answer(result, FactCatalog(self.evidence, SCOPE.__dict__), 'Orchestrator')
 
     def test_duplicate_additions_do_not_consume_another_slot(self):
         result = self.resolve(wire(['Saved view 0.']))
@@ -68,7 +68,7 @@ class ContentDeliveryTests(unittest.TestCase):
         feedback = repair_feedback(error)
         self.assertIn('remove_ids', feedback['correction'])
         self.assertEqual(feedback['remaining_slots'], 1)
-        saved = rejection_diagnostic(error, 'Original', 'submit_grounded_answer', 1, 1)
+        saved = rejection_diagnostic(error, 'Orchestrator', 'submit_grounded_answer', 1, 1)
         self.assertEqual(saved['merged_count'], 23)
         self.assertNotIn('Saved view', json.dumps(saved))
         self.assertNotIn(SOURCE['text'], json.dumps(saved))
@@ -107,7 +107,7 @@ class ContentDeliveryTests(unittest.TestCase):
         catalog.classification_fact_ids = ['FACT_C1', 'FACT_C2']
         with self.assertRaises(ValidationError) as caught:
             render_answer({'fact_ids': [f'FACT_{n}' for n in range(24)] + catalog.classification_fact_ids,
-                           'interpretations': [], 'proposals': []}, catalog, 'Original')
+                           'interpretations': [], 'proposals': []}, catalog, 'Orchestrator')
         self.assertEqual((caught.exception.details['expected_count'], caught.exception.details['actual_count']), (22, 24))
         self.assertIn('at most 22', str(caught.exception))
 
@@ -133,7 +133,7 @@ class ContentDeliveryTests(unittest.TestCase):
 
     def specialist(self, turns):
         model = SequenceModel(turns)
-        agent = Specialist('Original', 'Use the supplied evidence.', model, SCOPE, [], {}, 'live')
+        agent = Specialist('Orchestrator', 'Use the supplied evidence.', model, SCOPE, [], {}, 'live')
         agent.source_grounding = True
         agent.draft_question = 'Explain.'
         agent.draft_blocks = deepcopy(self.previous)
@@ -174,7 +174,7 @@ class ContentDeliveryTests(unittest.TestCase):
         self.assertFalse(caught.exception.result.diagnostics['rejected_attempts'][-1]['feedback_retry_available'])
 
 
-    def test_original_repair_retries_once_after_output_truncation_within_shared_budget(self):
+    def test_orchestrator_repair_retries_once_after_output_truncation_within_shared_budget(self):
         class TruncateThenAnswer:
             def __init__(self, truncate_twice=False):
                 self.calls, self.truncate_twice = [], truncate_twice
@@ -191,7 +191,7 @@ class ContentDeliveryTests(unittest.TestCase):
 
         budget = RunBudget(model_limit=4, tool_limit=4, seconds=30)
         model = TruncateThenAnswer()
-        agent = Specialist('Original', 'Prepare the answer.', model, SCOPE, [], {}, 'live', budget=budget)
+        agent = Specialist('Orchestrator', 'Prepare the answer.', model, SCOPE, [], {}, 'live', budget=budget)
         agent.source_grounding = True
         agent.repair_round = 1
         result = agent.run('Explain recognition.', [self.evidence[0]])
@@ -200,7 +200,7 @@ class ContentDeliveryTests(unittest.TestCase):
         self.assertIn('previous repair response was cut off', model.calls[1][0])
         self.assertIn('reuse_ids', model.calls[1][0])
 
-    def test_second_original_repair_truncation_still_fails_after_two_budgeted_calls(self):
+    def test_second_orchestrator_repair_truncation_still_fails_after_two_budgeted_calls(self):
         class AlwaysTruncate:
             def __init__(self):
                 self.calls = 0
@@ -211,7 +211,7 @@ class ContentDeliveryTests(unittest.TestCase):
 
         budget = RunBudget(model_limit=4, tool_limit=4, seconds=30)
         model = AlwaysTruncate()
-        agent = Specialist('Original', 'Prepare the answer.', model, SCOPE, [], {}, 'live', budget=budget)
+        agent = Specialist('Orchestrator', 'Prepare the answer.', model, SCOPE, [], {}, 'live', budget=budget)
         agent.source_grounding = True
         agent.repair_round = 1
         with self.assertRaises(AgentRunError):

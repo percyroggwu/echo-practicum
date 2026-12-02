@@ -1,10 +1,10 @@
-"""Run one Echo role or the verified multi-agent workflow through Original."""
+"""Run one Echo role or the verified multi-agent workflow through Orchestrator."""
 
 from dataclasses import asdict
 from pathlib import Path
-from agents import AccessScope, CherryAgent, VanillaAgent, LimeAgent
-from agents.original import OriginalAgent
-from agents.zero_sugar import ZeroSugarAgent
+from agents import AccessScope, DataBuilderAgent, TextBuilderAgent, VisualizerAgent
+from agents.orchestrator import OrchestratorAgent
+from agents.verifier import VerifierAgent
 from agents.preflight import check_connections
 from agents.connections import DEFAULT_CONFIG, ModelRegistry
 from agents.model import ConfigurationError, ScriptedDemoModel
@@ -21,7 +21,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 LOG_DIRECTORY = HERE / "reports" / "logs"
-NAMES = {"cherry": "Cherry", "vanilla": "Vanilla", "original": "Original", "zerosugar": "ZeroSugar", "lime": "Lime", "visualizer": "Lime"}
+NAMES = {"data_builder": "DataBuilder", "text_builder": "TextBuilder", "orchestrator": "Orchestrator", "verifier": "Verifier", "visualizer": "Visualizer"}
 DATABASES = {"legacy": HERE / "data" / "echo.db", "discovery_v1": HERE / "data" / "echo_discovery_v1.db"}
 
 
@@ -35,7 +35,7 @@ def main(argv=None):
     parser.add_argument("--start")
     parser.add_argument("--end")
     parser.add_argument("--question", help="Required in live mode; ignored by the scripted offline demo.")
-    parser.add_argument("--input", type=Path, help="Existing JSON evidence artifact to review with ZeroSugar.")
+    parser.add_argument("--input", type=Path, help="Existing JSON evidence artifact to review with Verifier.")
     parser.add_argument("--resume", type=Path, help="Continue a saved workflow, or retry an explicit legacy phase checkpoint.")
     parser.add_argument("--demo", action="store_true", help="Scripted offline integration; no credentials or API calls.")
     parser.add_argument("--connections", type=Path, default=DEFAULT_CONFIG)
@@ -46,39 +46,37 @@ def main(argv=None):
     parser.add_argument("--retrieval", choices=("lexical", "semantic", "hybrid"))
     parser.add_argument("--embedding-profile", help="Named embedding profile for semantic/hybrid retrieval.")
     parser.add_argument("--output", type=Path, help="Optional JSON evidence, trace and verification artifact.")
-    parser.add_argument("--model-call-limit", type=int, default=32, help="Original/Vanilla model-call cap, 8-256; raise explicitly for a large sentiment corpus.")
-    parser.add_argument("--run-seconds", type=int, default=300, help="Original/Vanilla elapsed-time cap, 30-3600 seconds.")
+    parser.add_argument("--model-call-limit", type=int, default=32, help="Orchestrator/Text Builder model-call cap, 8-256; raise explicitly for a large sentiment corpus.")
+    parser.add_argument("--run-seconds", type=int, default=300, help="Orchestrator/Text Builder elapsed-time cap, 30-3600 seconds.")
     parser.add_argument("--database", choices=tuple(DATABASES), default="legacy",
                         help="legacy = data/echo.db; discovery_v1 = data/echo_discovery_v1.db with the fixed range.")
     parser.add_argument("--no-discovery", action="store_true",
-                        help="discovery_v1 only: run Original without the Discovery step, for the with/without comparison.")
+                        help="discovery_v1 only: run Orchestrator without the Discovery step, for the with/without comparison.")
     parser.add_argument("--clarification-name", help="With --clarification-employee: the name as written in the question.")
     parser.add_argument("--clarification-employee", help="The employee ID chosen from a clarification card; the original question is resent.")
     args = parser.parse_args(argv)
     if bool(args.clarification_name) != bool(args.clarification_employee):
         parser.error("--clarification-name and --clarification-employee go together.")
-    if args.clarification_employee and (args.agent != "original" or not args.question or args.resume):
-        parser.error("A clarification resends the original question to Original with --question.")
+    if args.clarification_employee and (args.agent != "orchestrator" or not args.question or args.resume):
+        parser.error("A clarification resends the original question to Orchestrator with --question.")
     if args.database == "discovery_v1" and not args.show_connections and not args.check_connection \
             and (args.start, args.end) != DISCOVERY_RANGE:
         # No silent fill: the whole range is fixed, so a missing or different date would move the as-of.
         parser.error("discovery_v1 requires --start %s --end %s." % DISCOVERY_RANGE)
-    if args.no_discovery and (args.agent != "original" or args.database != "discovery_v1" or args.resume):
-        parser.error("--no-discovery applies to a new Original run on --database discovery_v1.")
+    if args.no_discovery and (args.agent != "orchestrator" or args.database != "discovery_v1" or args.resume):
+        parser.error("--no-discovery applies to a new Orchestrator run on --database discovery_v1.")
     supplied_options = {item.split('=')[0] for item in (argv if argv is not None else sys.argv[1:])}
     args.explicit_model_limit = '--model-call-limit' in supplied_options
     args.explicit_run_seconds = '--run-seconds' in supplied_options
     if not 8 <= args.model_call_limit <= 256 or not 30 <= args.run_seconds <= 3600:
         parser.error("Model-call limit must be 8-256 and run seconds 30-3600.")
-    if (args.model_call_limit != 32 or args.run_seconds != 300) and args.agent not in {"original", "vanilla"} and not args.resume:
-        parser.error("Budget overrides are supported for Original, Vanilla and phase resumption.")
+    if (args.model_call_limit != 32 or args.run_seconds != 300) and args.agent not in {"orchestrator", "text_builder"} and not args.resume:
+        parser.error("Budget overrides are supported for Orchestrator, Text Builder and phase resumption.")
     if args.resume and (args.demo or args.input or args.question or args.check_connection or args.show_connections):
         parser.error("--resume uses retained live inputs; do not combine it with --demo, --input, --question or connection checks.")
     if args.output and args.output.exists():
         print("Output already exists. Choose a fresh filename to preserve the previous execution.", file=sys.stderr)
         return 1
-    if args.agent == "visualizer":
-        args.agent = "lime"
     if args.show_connections and args.check_connection:
         parser.error("Choose --show-connections or --check-connection, not both.")
     if args.show_connections:
@@ -118,7 +116,7 @@ def execute(args, parser):
                 if getattr(args, field) and getattr(args, field) != value:
                     raise ValueError('Resume scope must exactly match the retained phase.')
                 setattr(args, field, value)
-            args.agent = saved['role'].lower()
+            args.agent = next(k for k, v in NAMES.items() if v == saved['role'])
             if args.profile is None and saved['payload'].get('profile'):
                 registry.force_profile = saved['payload']['profile']
         if args.show_connections:
@@ -133,11 +131,11 @@ def execute(args, parser):
             return 0
         if not args.agent or not args.manager:
             parser.error("An agent and --manager are required.")
-        if args.agent in {"zerosugar", "lime"} and not args.input and not saved:
-            parser.error("ZeroSugar/Lime require --input with a saved evidence artifact.")
-        if args.agent not in {"zerosugar", "lime"} and not args.demo and not args.question and not saved:
+        if args.agent in {"verifier", "visualizer"} and not args.input and not saved:
+            parser.error("Verifier/Visualizer require --input with a saved evidence artifact.")
+        if args.agent not in {"verifier", "visualizer"} and not args.demo and not args.question and not saved:
             parser.error("--question is required in live mode.")
-        artifact = json.loads(args.input.read_text(encoding="utf-8-sig")) if args.agent in {"zerosugar", "lime"} and not saved else None
+        artifact = json.loads(args.input.read_text(encoding="utf-8-sig")) if args.agent in {"verifier", "visualizer"} and not saved else None
         if artifact is not None and (not isinstance(artifact, dict) or
             not {"scope", "question", "answer", "evidence"}.issubset(artifact) or
             not isinstance(artifact["scope"], dict) or not isinstance(artifact["question"], str) or
@@ -154,61 +152,61 @@ def execute(args, parser):
         retrieval = args.retrieval or ("lexical" if args.demo else registry.config["retrieval"]["mode"])
         if args.demo and retrieval != "lexical":
             parser.error("Offline demos use lexical retrieval. Semantic/hybrid retrieval requires configured embeddings.")
-        embedding_model = registry.embeddings(args.embedding_profile) if not saved and retrieval != "lexical" and args.agent in {"vanilla", "original"} else None
+        embedding_model = registry.embeddings(args.embedding_profile) if not saved and retrieval != "lexical" and args.agent in {"text_builder", "orchestrator"} else None
         options = {"retrieval": retrieval, "embedding_model": embedding_model, "cache_root": HERE / "data" / "rag_cache"}
         connections = {} if args.demo else registry.describe()
         trace('execution_configuration', connections=connections, arguments=vars(args),
               parent_run_id=saved['run_id'] if saved else None)
         if saved:
             result = resume_phase(saved, registry, database, args.model_call_limit, args.run_seconds)
-        elif args.agent == "original":
-            agent = OriginalAgent(database, scope, factory, mode, connections=connections,
+        elif args.agent == "orchestrator":
+            agent = OrchestratorAgent(database, scope, factory, mode, connections=connections,
                 model_call_limit=args.model_call_limit, run_seconds=args.run_seconds,
                 discovery_enabled=not getattr(args, "no_discovery", False), **options)
-        elif args.agent == "cherry":
-            agent = CherryAgent(database, scope, factory("Cherry"), mode)
-        elif args.agent == "vanilla":
-            agent = VanillaAgent(database, scope, factory("Vanilla"), mode,
+        elif args.agent == "data_builder":
+            agent = DataBuilderAgent(database, scope, factory("DataBuilder"), mode)
+        elif args.agent == "text_builder":
+            agent = TextBuilderAgent(database, scope, factory("TextBuilder"), mode,
                 budget=RunBudget(model_limit=args.model_call_limit, tool_limit=48 + 2 * max(0, args.model_call_limit - 32),
                                  seconds=args.run_seconds), **options)
-        elif args.agent == "zerosugar":
-            agent = ZeroSugarAgent(scope, factory("ZeroSugar"), mode, database=database)
+        elif args.agent == "verifier":
+            agent = VerifierAgent(scope, factory("Verifier"), mode, database=database)
         else:
             if artifact["scope"] != scope.__dict__:
                 raise ValueError("Input artifact scope differs from the requested scope.")
-            if artifact.get("agent") != "Original":
-                raise ValueError("Standalone Lime requires an Original workflow artifact.")
+            if artifact.get("agent") != "Orchestrator":
+                raise ValueError("Standalone Visualizer requires an Orchestrator workflow artifact.")
             if artifact.get("verification", {}).get("decision") != "accept":
-                raise ValueError("Standalone Lime requires an accepted Original artifact; use Original to review specialist evidence first.")
+                raise ValueError("Standalone Visualizer requires an accepted Orchestrator artifact; use Orchestrator to review specialist evidence first.")
             if artifact.get("status", "complete") not in {"complete", "unverified"}:
-                raise ValueError("Standalone Lime requires a complete artifact, not a partial or failed analysis.")
+                raise ValueError("Standalone Visualizer requires a complete artifact, not a partial or failed analysis.")
             if not args.demo and artifact.get("mode") != "live":
                 raise ValueError("A scripted demo artifact cannot be used as a live analytic result.")
-            lime = LimeAgent(scope, factory("Lime"), mode)
-            plan = lime.plan(artifact["question"], artifact["answer"], artifact["evidence"])
+            visualizer = VisualizerAgent(scope, factory("Visualizer"), mode)
+            plan = visualizer.plan(artifact["question"], artifact["answer"], artifact["evidence"])
             artifact["visualization"] = asdict(plan)
             if plan.task_outcome and plan.task_outcome.get("status") == "declined":
                 declined_visual = plan
             if not declined_visual:
-                agent = ZeroSugarAgent(scope, factory("ZeroSugar"), mode, database=database)
+                agent = VerifierAgent(scope, factory("Verifier"), mode, database=database)
         if saved:
-            pass  # The isolated phase already ran; never enter Original's workflow.
+            pass  # The isolated phase already ran; never enter Orchestrator's workflow.
         elif declined_visual:
-            result = AgentResult("Lime", artifact["question"], declined_visual.reason, scope.__dict__,
+            result = AgentResult("Visualizer", artifact["question"], declined_visual.reason, scope.__dict__,
                 evidence=artifact["evidence"], mode=mode, status="declined", visualization=asdict(declined_visual),
                 task_outcome=declined_visual.task_outcome)
-        elif artifact and args.agent == "lime":
+        elif artifact and args.agent == "visualizer":
             result = agent.run(artifact)
-            result.agent = "Lime"
+            result.agent = "Visualizer"
             result.answer = artifact["answer"] if result.verification["decision"] == "accept" else "No verified visualization was produced; examine the review issues."
             result.visualization = artifact["visualization"] if result.verification["decision"] == "accept" else {
                 "charts": [], "reason": "Chart plan was rejected; no files exported."}
         elif artifact:
             result = agent.run(artifact)
         else:
-            examples = {"cherry": "Show quarterly recognition survey metrics.",
-                        "vanilla": "Find anonymous survey examples about recognition.",
-                        "original": "Review recognition using quarterly metrics and anonymous comments."}
+            examples = {"data_builder": "Show quarterly recognition survey metrics.",
+                        "text_builder": "Find anonymous survey examples about recognition.",
+                        "orchestrator": "Review recognition using quarterly metrics and anonymous comments."}
             question = examples[args.agent] if args.demo else args.question
             clarification = ({"name_as_written": args.clarification_name, "employee_id": args.clarification_employee}
                              if getattr(args, "clarification_employee", None) else None)
@@ -225,7 +223,7 @@ def execute(args, parser):
             # The question's period may have narrowed the run (Q2 2026): charts are bound to the result's scope,
             # not the requested window (live run 2026-11-18 20:46 UTC failed visual_source after acceptance).
             try:
-                result.visualization["files"] = LimeAgent.export(result.visualization, result.evidence,
+                result.visualization["files"] = VisualizerAgent.export(result.visualization, result.evidence,
                                                                  AccessScope(**result.scope) if result.scope else scope, directory)
             except (ValueError, KeyError, OSError) as error:
                 # Keep the run and its artifact; the UI shows the reason instead of losing everything.
@@ -241,13 +239,13 @@ def execute(args, parser):
         print("Result status: " + result.status)
         print(result.answer)
         if result.discovery_section.get("present"):
-            # Appended after review; its label says it was checked by code, not reviewed by ZeroSugar.
+            # Appended after review; its label says it was checked by code, not reviewed by Verifier.
             print("\n" + result.discovery_section["rendered"])
         print("Successful generation API calls: " + str(result.execution["successful_generation_api_calls"]))
         if result.rag.get("specialist_runs") or result.rag.get("retrieval_calls"):
             print("RAG trace: retrieval calls, returned source IDs and generation mode are stored in the JSON artifact.")
         if result.visualization:
-            print("Lime: " + result.visualization["reason"])
+            print("Visualizer: " + result.visualization["reason"])
             for files in result.visualization.get("files", []):
                 print("Chart: " + files["svg"])
         if result.verification:

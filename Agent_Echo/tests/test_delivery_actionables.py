@@ -4,7 +4,7 @@ import json
 import unittest
 
 from agents.validation import ValidationError, repair_feedback, safe_validation_details
-from agents.zero_sugar import ZeroSugarAgent
+from agents.verifier import VerifierAgent
 from test_agents import live_fixture, tool_turn
 from fixtures import support as current_review
 from fixtures import reviewer, visible

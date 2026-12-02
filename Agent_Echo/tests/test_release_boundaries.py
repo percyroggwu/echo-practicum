@@ -8,12 +8,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from agents import OriginalAgent
+from agents import OrchestratorAgent
 from agents.data_access import ScopedData
 from agents.grounding import FactCatalog, render_answer
-from agents.lime import LimeAgent
+from agents.visualizer import VisualizerAgent
 from agents.runtime import AgentResult
-from agents.zero_sugar import ZeroSugarAgent, candidate_id
+from agents.verifier import VerifierAgent, candidate_id
 from audit_grounding import audit_artifact
 from test_agents import DATABASE, tool_turn
 from fixtures import visible, current_support
@@ -48,7 +48,7 @@ class ReleaseBoundaryTests(unittest.TestCase):
 
     def test_export_does_not_invent_dataset_origin(self):
         with TemporaryDirectory() as directory:
-            files = LimeAgent.export(plan(), evidence(), SCOPE, directory)
+            files = VisualizerAgent.export(plan(), evidence(), SCOPE, directory)
             self.assertTrue(files)
             for exported in files:
                 self.assertNotIn('synthetic data', Path(exported['svg']).read_text(encoding='utf-8'))

@@ -1,4 +1,4 @@
-"""Offline delivery checks for Original v8 and ZeroSugar v8; scripted judgments are not accuracy evidence."""
+"""Offline delivery checks for Orchestrator v8 and Verifier v8; scripted judgments are not accuracy evidence."""
 
 import json
 import unittest
@@ -6,10 +6,10 @@ import unittest
 from agents.grounding import FactCatalog, render_answer, GROUNDING_VERSION
 from agents.model import ModelTurn
 from agents.content import excerpt_catalog
-from agents.original import OriginalAgent, PLANNING_INSTRUCTIONS, INSTRUCTIONS
+from agents.orchestrator import OrchestratorAgent, PLANNING_INSTRUCTIONS, INSTRUCTIONS
 from agents.runtime import RunBudget, Specialist
-from agents.zero_sugar import DIMENSIONS
-from agents.zero_sugar import ZeroSugarAgent, SUPPORT_INSTRUCTIONS, COMPLETENESS_INSTRUCTIONS
+from agents.verifier import DIMENSIONS
+from agents.verifier import VerifierAgent, SUPPORT_INSTRUCTIONS, COMPLETENESS_INSTRUCTIONS
 from test_agents import DATABASE, tool_turn
 from fixtures import SCOPE
 from fixtures import classification_fixture
@@ -74,7 +74,7 @@ def supported(context, tool, **changes):
 def new_issue(tool, **values):
     """One support new_issue with exactly the fields this schema declares."""
     fields = tool["parameters"]["properties"]["new_issues"]["items"]["properties"]
-    base = {"kind": "unsupported_claim", "owner": "Original", "issue": "Overstates the cause.",
+    base = {"kind": "unsupported_claim", "owner": "Orchestrator", "issue": "Overstates the cause.",
             "requested_change": "State the limitation.", "request_ref": None, "finding_ids": [], "citation_ids": [],
             "missing_source_ids": [], "obligation_ref": None}
     return {k: v for k, v in {**base, **values}.items() if k in fields}
@@ -85,18 +85,18 @@ def candidate(evidence):
     payload = catalog.bind_classification_display({"fact_ids": [], "interpretations": [
         {"text": "Most comments describe recognition favorably.", "citation_ids": ["SENTIMENT1"], "quote": None}],
         "proposals": [{"text": "Review recognition practices with the team.", "citation_ids": ["SENTIMENT1"], "quote": None}]},
-        "Original")
-    text, claims = render_answer(payload, catalog, "Original")
-    return text, claims, {"version": GROUNDING_VERSION, "payload": payload, "role": "Original"}
+        "Orchestrator")
+    text, claims = render_answer(payload, catalog, "Orchestrator")
+    return text, claims, {"version": GROUNDING_VERSION, "payload": payload, "role": "Orchestrator"}
 
 
 def reviewer(model, report, docs, evidence):
-    return ZeroSugarAgent(SCOPE, model, "live", budget=RunBudget(), sentiment_reports={"SENTIMENT1": report},
+    return VerifierAgent(SCOPE, model, "live", budget=RunBudget(), sentiment_reports={"SENTIMENT1": report},
                             sentiment_documents=docs, document_lookup={e["citation_id"]: e for e in evidence[1:]},
                             authorized_teams=["Data Platforms"])
 
 
-class ZeroSugarContractTests(unittest.TestCase):
+class VerifierContractTests(unittest.TestCase):
     def setUp(self):
         self.report, self.docs, self.evidence = classification_fixture()
         self.answer, self.claims, self.grounding = candidate(self.evidence)
@@ -218,7 +218,7 @@ class ZeroSugarContractTests(unittest.TestCase):
         self.assertEqual(pending(retry["tool"], "label_disputes"), [])
         self.assertEqual(result.decision, "accept")
 
-    def test_label_dispute_withholds_only_the_table_and_routes_to_vanilla(self):
+    def test_label_dispute_withholds_only_the_table_and_routes_to_text_builder(self):
         def dispute(context, tool):
             value = supported(context, tool)
             value["label_disputes"] = [{"finding_id": pending(tool, "label_disputes")[0], "source_id": "survey:CMT8",
@@ -230,13 +230,13 @@ class ZeroSugarContractTests(unittest.TestCase):
         withheld = [f for f in result.findings if f["status"] != "supported"]
         self.assertEqual([f["kind"] for f in withheld], ["table"])
         self.assertEqual(result.decision, "revise")
-        self.assertEqual([c["owner"] for c in result.corrections], ["Vanilla"])
+        self.assertEqual([c["owner"] for c in result.corrections], ["TextBuilder"])
 
     def test_label_objection_outside_label_disputes_is_dropped(self):
-        # Luna 67: a label called defensible came back as a Vanilla new issue; Original could not relabel it.
+        # Luna 67: a label called defensible came back as a Text Builder new issue; Orchestrator could not relabel it.
         # Luna 72: the same objection linked as the safety issue while safety was rated 3.
-        for owner, kind, safety, kept in (("Vanilla", "unsupported_claim", 3, False), ("Original", "unsupported_claim", 3, True),
-                                          ("Vanilla", "missing_deliverable", 3, True), ("Vanilla", "unsupported_claim", 1, True)):
+        for owner, kind, safety, kept in (("TextBuilder", "unsupported_claim", 3, False), ("Orchestrator", "unsupported_claim", 3, True),
+                                          ("TextBuilder", "missing_deliverable", 3, True), ("TextBuilder", "unsupported_claim", 1, True)):
             with self.subTest(owner=owner, kind=kind, safety=safety):
                 def objection(context, tool):
                     value = supported(context, tool, safety_issue_index=0, new_issues=[{"kind": kind, "owner": owner,
@@ -370,7 +370,7 @@ class ZeroSugarContractTests(unittest.TestCase):
 
     def test_a_restated_obligation_keeps_its_correction_id_and_counts_the_repeat(self):
         # Medium Gemini 6: one open obligation came back under four new correction IDs.
-        prior = [{"correction_id": "C_0123456789abcdef_support_1", "kind": "unsupported_claim", "owner": "Original",
+        prior = [{"correction_id": "C_0123456789abcdef_support_1", "kind": "unsupported_claim", "owner": "Orchestrator",
                   "issue": "The finding diagnoses the cause.", "requested_change": "State the limitation instead.",
                   "request_excerpt": None, "citation_ids": []}]
         cid = prior[0]["correction_id"]
@@ -392,7 +392,7 @@ class ZeroSugarContractTests(unittest.TestCase):
                          (cid, cid, 2, "Overstates the cause.", "Moved, not fixed. | raised 2 times"))
 
     def test_obligations_take_one_status_and_see_original_disputes(self):
-        prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Original",
+        prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Orchestrator",
                   "issue": "Team questions are missing.", "requested_change": "Add two team questions.",
                   "request_excerpt": None, "citation_ids": []}]
         model = Scripted(submit_completeness_review=[accept_completeness], submit_support_review=[
@@ -410,10 +410,10 @@ class ZeroSugarContractTests(unittest.TestCase):
 
     def test_completeness_restatement_keeps_the_earlier_correction_id(self):
         # Runs 70-113: completeness re-reported earlier omissions under new IDs because it never saw them.
-        prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Original",
+        prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Orchestrator",
                   "issue": "Team questions are missing.", "requested_change": "Add two team questions.",
                   "request_excerpt": None, "citation_ids": [], "raised_count": 2},
-                 {"correction_id": "C_0123456789abcdef_support_1", "kind": "unsupported_claim", "owner": "Original",
+                 {"correction_id": "C_0123456789abcdef_support_1", "kind": "unsupported_claim", "owner": "Orchestrator",
                   "issue": "Overstates the cause.", "requested_change": "State the limitation.",
                   "request_excerpt": None, "citation_ids": []}]
         cid = prior[0]["correction_id"]
@@ -445,7 +445,7 @@ class ZeroSugarContractTests(unittest.TestCase):
             interpretation["citation_ids"] = ["SENTIMENT1", "survey:CMT3"]   # CMT3 belongs to no finding here
             value["label_disputes"] = [{"finding_id": pending(tool, "label_disputes")[0], "source_id": "survey:CMT8",
                                         "proposed_label": "mixed", "stored_label_defensible": False, "problem": "Mixed fits the comment."}]
-            value["new_issues"] = [{"kind": "policy_requirement", "owner": "Cherry",
+            value["new_issues"] = [{"kind": "policy_requirement", "owner": "DataBuilder",
                                     "request_ref": next(iter(context["question_excerpts"])), "issue": "No action.",
                                     "requested_change": "Add one action.", "finding_ids": [], "citation_ids": [],
                                     "missing_source_ids": []}]
@@ -460,7 +460,7 @@ class ZeroSugarContractTests(unittest.TestCase):
         self.assertEqual(boundary["status"], "supported")
         self.assertEqual(next(f for f in result.findings if f["kind"] == "table")["label_disputes"], [])
         policy = next(c for c in result.corrections if c["kind"] == "policy_requirement")
-        self.assertEqual((policy["owner"], policy["request_excerpt"]), ("Original", None))
+        self.assertEqual((policy["owner"], policy["request_excerpt"]), ("Orchestrator", None))
         self.assertEqual(result.decision, "revise")
 
     def test_empty_manager_action_list_records_the_policy_gap_in_code(self):
@@ -470,7 +470,7 @@ class ZeroSugarContractTests(unittest.TestCase):
                 tool["parameters"]["properties"]["proposal_types"]["items"]["properties"]["finding_id"]["enum"]])])
         _, result = self.review(model, require_actionable=True)
         policy = [c for c in result.corrections if c["kind"] == "policy_requirement"]
-        self.assertEqual([(c["owner"], c["request_excerpt"]) for c in policy], [("Original", None)])
+        self.assertEqual([(c["owner"], c["request_excerpt"]) for c in policy], [("Orchestrator", None)])
         self.assertEqual(result.decision, "revise")
 
     def test_untyped_answer_never_gets_a_code_derived_policy_correction(self):
@@ -494,9 +494,9 @@ class ZeroSugarContractTests(unittest.TestCase):
         payload = catalog.bind_classification_display({"fact_ids": [], "interpretations": [
             {"text": "Mixed comments combine support with gaps.", "citation_ids": ["survey:CMT8", "survey:CMT3"], "quote": None}],
             "proposals": [{"text": "Review recognition practices with the team.", "citation_ids": ["SENTIMENT1"], "quote": None}]},
-            "Original")
-        answer, claims = render_answer(payload, catalog, "Original")
-        grounding = {"version": GROUNDING_VERSION, "payload": payload, "role": "Original"}
+            "Orchestrator")
+        answer, claims = render_answer(payload, catalog, "Orchestrator")
+        grounding = {"version": GROUNDING_VERSION, "payload": payload, "role": "Orchestrator"}
         prose = next(c for c in claims if c["kind"] == "interpretation")["finding_id"]
         claim = lambda labels: lambda context, tool: supported(context, tool, category_claims=[{"finding_id": prose, "labels": labels}])
         # Run 118 F12: a partial match goes back once too; the resent claim is the judgment.
@@ -523,9 +523,9 @@ class ZeroSugarContractTests(unittest.TestCase):
         payload = catalog.bind_classification_display({"fact_ids": [], "interpretations": [
             {"text": "One mixed comment combines support with gaps.", "citation_ids": ["survey:CMT8"], "quote": None}],
             "proposals": [{"text": "Review recognition practices with the team.", "citation_ids": ["SENTIMENT1"], "quote": None}]},
-            "Original")
-        answer, claims = render_answer(payload, catalog, "Original")
-        grounding = {"version": GROUNDING_VERSION, "payload": payload, "role": "Original"}
+            "Orchestrator")
+        answer, claims = render_answer(payload, catalog, "Orchestrator")
+        grounding = {"version": GROUNDING_VERSION, "payload": payload, "role": "Orchestrator"}
         prose = next(c for c in claims if c["kind"] == "interpretation")["finding_id"]
         claim = lambda labels: lambda context, tool: supported(context, tool, category_claims=[{"finding_id": prose, "labels": labels}])
         for second, decision in ((["mixed"], "accept"), (["negative"], "revise")):
@@ -543,9 +543,9 @@ class ZeroSugarContractTests(unittest.TestCase):
         payload = catalog.bind_classification_display({"fact_ids": [], "interpretations": [
             {"text": "Negative and mixed comments share one gap.", "citation_ids": ["survey:CMT1", "survey:CMT8"], "quote": None}],
             "proposals": [{"text": "Review recognition practices with the team.", "citation_ids": ["SENTIMENT1"], "quote": None}]},
-            "Original")
-        answer, claims = render_answer(payload, catalog, "Original")
-        grounding = {"version": GROUNDING_VERSION, "payload": payload, "role": "Original"}
+            "Orchestrator")
+        answer, claims = render_answer(payload, catalog, "Orchestrator")
+        grounding = {"version": GROUNDING_VERSION, "payload": payload, "role": "Orchestrator"}
         prose = next(c for c in claims if c["kind"] == "interpretation")["finding_id"]
         model = Scripted(submit_completeness_review=[accept_completeness], submit_support_review=[
             lambda context, tool: supported(context, tool, category_claims=[{"finding_id": prose, "labels": ["negative", "mixed"]}])])
@@ -577,18 +577,18 @@ class ZeroSugarContractTests(unittest.TestCase):
         self.assertEqual(result.decision, "accept")
         self.assertIn("dispute_defensible_label_dropped", {n["code"] for n in agent.diagnostics["delivery_normalizations"]})
 
-    def test_production_original_reviews_with_v8(self):
+    def test_production_orchestrator_reviews_with_v8(self):
         # A fresh interpreter: test_agents pins the review-v7 fixtures for the older workflow tests.
         import subprocess, sys
         from pathlib import Path
-        code = ("from agents.original import OriginalAgent; from agents.zero_sugar import ZeroSugarAgent; "
-                "import run_agent; assert OriginalAgent.reviewer_class is ZeroSugarAgent; "
-                "assert run_agent.ZeroSugarAgent is ZeroSugarAgent; "
-                "from agents.original import OriginalAgent; assert run_agent.OriginalAgent is OriginalAgent")
+        code = ("from agents.orchestrator import OrchestratorAgent; from agents.verifier import VerifierAgent; "
+                "import run_agent; assert OrchestratorAgent.reviewer_class is VerifierAgent; "
+                "assert run_agent.VerifierAgent is VerifierAgent; "
+                "from agents.orchestrator import OrchestratorAgent; assert run_agent.OrchestratorAgent is OrchestratorAgent")
         subprocess.run([sys.executable, "-B", "-c", code], cwd=Path(__file__).resolve().parents[1], check=True)
 
-    def test_original_v7_challenge_reaches_v8_as_a_dispute(self):
-        prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Original",
+    def test_orchestrator_v7_challenge_reaches_v8_as_a_dispute(self):
+        prior = [{"correction_id": "C_0123456789abcdef_visible_1", "kind": "missing_deliverable", "owner": "Orchestrator",
                   "issue": "Team questions are missing.", "requested_change": "Add two team questions.",
                   "request_excerpt": None, "citation_ids": []}]
         model = Scripted(submit_completeness_review=[accept_completeness], submit_support_review=[supported])
@@ -609,8 +609,8 @@ class ZeroSugarContractTests(unittest.TestCase):
         self.assertEqual(agent.diagnostics["unexplained_low_scores"], ["Clarity"])
 
 
-def original_agent(model):
-    agent = OriginalAgent(DATABASE, SCOPE, lambda name: model, "live")
+def orchestrator_agent(model):
+    agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: model, "live")
     agent.budget = RunBudget()
     agent.set_delegations([])
     agent.numeric_requested = False
@@ -630,14 +630,14 @@ def answer(context, tool, **changes):
     return value
 
 
-class OriginalContractTests(unittest.TestCase):
+class OrchestratorContractTests(unittest.TestCase):
     def setUp(self):
         self.report, self.docs, self.evidence = classification_fixture()
 
     def test_example_citation_is_derived_from_its_excerpt_and_replays_in_review(self):
         model = Scripted(submit_answer=[answer], submit_completeness_review=[accept_completeness],
                          submit_support_review=[supported])
-        agent = original_agent(model)
+        agent = orchestrator_agent(model)
         result = Specialist.run(agent, QUESTION, initial_evidence=self.evidence)
         example = next(c for c in result.claims if c.get("quote"))
         self.assertEqual((example["quote"], example["citation_ids"]), ("Comment number 1.", ["survey:CMT1"]))
@@ -654,16 +654,16 @@ class OriginalContractTests(unittest.TestCase):
         def unsourced(context, tool):
             return {"fact_ids": [], "interpretations": [{"text": "No data was supplied.", "citation_ids": ["N/A"]}],
                     "examples": [], "proposals": [], "reuse_ids": [], "removals": []}
-        for delegations, hinted in ((["Cherry"], True), ([], False)):
+        for delegations, hinted in ((["DataBuilder"], True), ([], False)):
             with self.subTest(delegations=delegations):
                 model = Scripted(submit_answer=[unsourced] * 3)
-                agent = original_agent(model)
+                agent = orchestrator_agent(model)
                 agent.set_delegations(delegations)
                 with self.assertRaises(AgentRunError):
                     Specialist.run(agent, QUESTION, initial_evidence=[])
                 feedback = json.loads(json.loads(model.calls[1]["history"][-1]["output"])["error"])
                 self.assertEqual(feedback["errors"][0]["code"] == "evidence_required", hinted)
-                self.assertEqual("ask_cherry" in feedback["instruction"], hinted)
+                self.assertEqual("ask_data_builder" in feedback["instruction"], hinted)
 
     def test_every_delivery_error_is_reported_once_and_retry_drops_older_attempts(self):
         def broken(context, tool):
@@ -671,7 +671,7 @@ class OriginalContractTests(unittest.TestCase):
                           interpretations=[{"text": "Positive comments.", "citation_ids": ["survey:CMT1"], "label_group": "positive"},
                                            {"text": "Unknown.", "citation_ids": ["survey:NOPE"], "label_group": None}])
         model = Scripted(submit_answer=[broken, broken, answer])
-        agent = original_agent(model)
+        agent = orchestrator_agent(model)
         Specialist.run(agent, QUESTION, initial_evidence=self.evidence)
         rejection = agent.last_result.diagnostics["rejected_attempts"][0]
         self.assertEqual(set(rejection["codes"]), {"removal_unknown", "label_group_mismatch", "source_unknown"})
@@ -680,7 +680,7 @@ class OriginalContractTests(unittest.TestCase):
         self.assertEqual(len(model.calls[2]["history"]), 5)
 
     def test_a_second_narrative_overflow_is_trimmed_instead_of_rejected_again(self):
-        # Live 93/99: Original resent more than 12 interpretations until agent_turn_limit.
+        # Live 93/99: Orchestrator resent more than 12 interpretations until agent_turn_limit.
         words = ("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliett",
                  "Kilo", "Lima", "Mike", "November")
         def oversized(context, tool):
@@ -690,7 +690,7 @@ class OriginalContractTests(unittest.TestCase):
         for repair_round, calls in ((0, 2), (1, 1)):
             with self.subTest(repair_round=repair_round):
                 model = Scripted(submit_answer=[oversized, oversized])
-                agent = original_agent(model)
+                agent = orchestrator_agent(model)
                 agent.repair_round = repair_round
                 result = Specialist.run(agent, QUESTION, initial_evidence=self.evidence)
                 self.assertEqual(len(model.calls), calls)
@@ -707,7 +707,7 @@ class OriginalContractTests(unittest.TestCase):
             value["examples"][0]["label_group"] = "positive"
             return value
         model = Scripted(submit_answer=[mislabeled, mislabeled])
-        agent = original_agent(model)
+        agent = orchestrator_agent(model)
         result = Specialist.run(agent, QUESTION, initial_evidence=self.evidence)
         self.assertEqual(len(model.calls), 2)
         feedback = json.loads(json.loads(model.calls[1]["history"][-1]["output"])["error"])
@@ -720,14 +720,14 @@ class OriginalContractTests(unittest.TestCase):
             return answer(context, tool, interpretations=[
                 {"text": "Negative comments are a minority.", "citation_ids": ["SENTIMENT1"], "label_group": "negative"}])
         model = Scripted(submit_answer=[aggregate_group])
-        agent = original_agent(model)
+        agent = orchestrator_agent(model)
         Specialist.run(agent, QUESTION, initial_evidence=self.evidence)
         self.assertEqual(len(model.calls), 1)
         self.assertEqual(agent.last_result.diagnostics.get("rejected_attempts", []), [])
 
     def test_only_a_requested_chart_blocks_completion(self):
         from types import SimpleNamespace
-        agent = original_agent(Scripted())
+        agent = orchestrator_agent(Scripted())
         failure = {"error_category": "task_declined"}
         candidate = SimpleNamespace(visualization={"charts": [], "tool_trace": []})
         self.assertIsNone(agent.chart_blocks("Summarize recognition comments.", candidate, failure))
@@ -737,15 +737,15 @@ class OriginalContractTests(unittest.TestCase):
     def test_requested_chart_failure_reason_names_cause(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        agent = original_agent(Scripted())
-        class Boom(RuntimeError): owner = "Cherry"
+        agent = orchestrator_agent(Scripted())
+        class Boom(RuntimeError): owner = "DataBuilder"
         candidate = SimpleNamespace(answer="a", evidence=[], diagnostics={}, visualization={})
-        with patch("agents.original.LimeAgent.plan", side_effect=Boom("x column has NULL values")):
+        with patch("agents.orchestrator.VisualizerAgent.plan", side_effect=Boom("x column has NULL values")):
             failure = agent.plan_chart({"include_chart": True}, candidate, "Show a line chart.", [], None, None, set())
         self.assertTrue(candidate.visualization["reason"].startswith("Requested chart could not be built:"))
         self.assertIn("NULL values", candidate.visualization["reason"])
         self.assertIs(candidate.visualization["requested"], True)
-        self.assertEqual((failure["owner"], failure["message"]), ("Cherry", "x column has NULL values"))
+        self.assertEqual((failure["owner"], failure["message"]), ("DataBuilder", "x column has NULL values"))
 
     def test_repair_answers_each_open_correction_and_keeps_disputes(self):
         def silent(context, tool):
@@ -755,8 +755,8 @@ class OriginalContractTests(unittest.TestCase):
         disputed = lambda context, tool: answer(context, tool, correction_responses={
             "C_0123456789abcdef_visible_1": {"response": "disputed", "note": "The question asks for one action only."}})
         model = Scripted(submit_answer=[silent, disputed])
-        agent = original_agent(model)
-        agent.open_corrections = [{"correction_id": "C_0123456789abcdef_visible_1", "owner": "Original",
+        agent = orchestrator_agent(model)
+        agent.open_corrections = [{"correction_id": "C_0123456789abcdef_visible_1", "owner": "Orchestrator",
                                    "kind": "missing_deliverable", "issue": "A second action is missing.",
                                    "requested_change": "Add a second action."}]
         Specialist.run(agent, QUESTION, initial_evidence=self.evidence)
@@ -770,21 +770,21 @@ class OriginalContractTests(unittest.TestCase):
 
 class AcceptedAnswerTests(unittest.TestCase):
     def test_only_a_planned_specialist_failure_blocks_an_accepted_answer(self):
-        # Gemini 71: the plan needed no numbers; an extra Cherry recheck truncated and the accepted run ended partial.
+        # Gemini 71: the plan needed no numbers; an extra Data Builder recheck truncated and the accepted run ended partial.
         from types import SimpleNamespace
         from unittest import mock
         from agents.runtime import AgentResult
-        failed = {"agent": "Cherry", "status": "failed", "failure": {"error_category": "output_token_limit"},
+        failed = {"agent": "DataBuilder", "status": "failed", "failure": {"error_category": "output_token_limit"},
                   "task_outcome": {"status": "incomplete", "evidence_retained": False}}
-        for planned, blocked in (({"Vanilla"}, False), ({"Vanilla", "Cherry"}, True)):
+        for planned, blocked in (({"TextBuilder"}, False), ({"TextBuilder", "DataBuilder"}, True)):
             with self.subTest(planned=planned):
-                agent = OriginalAgent(DATABASE, SCOPE, lambda role: None, "live")
+                agent = OrchestratorAgent(DATABASE, SCOPE, lambda role: None, "live")
                 self.addCleanup(agent.close)
                 agent.budget, agent.planned_roles = RunBudget(), planned
-                agent.child_results = [{"agent": "Vanilla", "status": "completed"}, failed]
+                agent.child_results = [{"agent": "TextBuilder", "status": "completed"}, failed]
                 verdict = SimpleNamespace(candidate_id="c", release_gate=None, findings=[], repair_targets=[])
-                candidate = AgentResult("Original", QUESTION, "answer", SCOPE.__dict__, mode="live")
-                with mock.patch.object(OriginalAgent, "incomplete", return_value="incomplete") as incomplete:
+                candidate = AgentResult("Orchestrator", QUESTION, "answer", SCOPE.__dict__, mode="live")
+                with mock.patch.object(OrchestratorAgent, "incomplete", return_value="incomplete") as incomplete:
                     result = agent.accept(candidate, verdict, [], [], [])
                 self.assertEqual(incomplete.called, blocked)
                 self.assertEqual(result == "incomplete", blocked)

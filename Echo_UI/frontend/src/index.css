@@ -38,11 +38,11 @@
   --color-slate-950: #161a13;
 
   /* Agent identity colors (each Echo agent is named after a soda flavor), soft tones that sit with the palette. */
-  --color-original: #6a84aa;
-  --color-cherry: #c76f82;
-  --color-vanilla: #c58e45;
-  --color-lime: #7b934b;
-  --color-zerosugar: #8676c1;
+  --color-orchestrator: #6a84aa;
+  --color-data-builder: #c76f82;
+  --color-text-builder: #c58e45;
+  --color-visualizer: #7b934b;
+  --color-verifier: #8676c1;
   --color-discovery: #4f9aa6;
 }
 

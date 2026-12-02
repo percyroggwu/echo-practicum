@@ -58,7 +58,7 @@ class BudgetTests(unittest.TestCase):
         self.assertGreater(budget.remaining()['seconds'], 100)
         snapshot = budget.snapshot()
         self.assertEqual((snapshot['models'], snapshot['refunded_models'], snapshot['paused_seconds']), (2, 2, 30))
-        for _ in range(4):  # Original's closing turn at exhaustion still completes after refunds.
+        for _ in range(4):  # Orchestrator's closing turn at exhaustion still completes after refunds.
             budget.consume('model')
         with self.assertRaises(RuntimeError):
             budget.consume('model')
@@ -131,7 +131,7 @@ class ProfileTests(unittest.TestCase):
         config = folder / 'connections.json'  # A copy, so no private configuration is consulted.
         shutil.copyfile(ROOT / 'connections.json', config)
         registry = ModelRegistry(config, env_file=None)
-        base = registry.config['profiles'][registry.profile_for('Original')]
+        base = registry.config['profiles'][registry.profile_for('Orchestrator')]
         base.update(request_interval_seconds=1, rate_limit_retries=3)  # a paced base, like the private GW profile
         name = registry.profile_for('Discovery')
         profile = registry.config['profiles'][name]
@@ -241,7 +241,7 @@ class SectionTests(unittest.TestCase):
         for status in ('no_candidates', 'no_findings'):
             self.assertNotRegex(pointer(status, 0), r'\d')
         self.assertEqual(NOT_RUN['status'], 'not_run')
-        self.assertFalse(provenance(result, text)['reviewed_by_zerosugar'])
+        self.assertFalse(provenance(result, text)['reviewed_by_verifier'])
 
 
 class FakeData:

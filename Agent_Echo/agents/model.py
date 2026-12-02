@@ -143,7 +143,7 @@ class ResponsesModel:
         # Compatibility name for older callers; JSON still selects the profile.
         from .connections import ModelRegistry
         registry = ModelRegistry()
-        return registry.get("Cherry")
+        return registry.get("DataBuilder")
 
     def respond(self, instructions, history, tools, require_tool=False):
         options = dict(model=self.model, instructions=instructions, input=history, tools=tools,
@@ -242,7 +242,7 @@ class ScriptedDemoModel:
         self.step = 0
 
     def respond(self, instructions, history, tools, require_tool=False):
-        if self.agent_name == "Original" and tools and tools[0]["name"] == "submit_plan":
+        if self.agent_name == "Orchestrator" and tools and tools[0]["name"] == "submit_plan":
             plan = {"needs_numbers": True, "needs_text": True, "needs_sentiment": False, "include_chart": True,
                     "clarification_question": None, "clarification_basis": None, "metrics": []}
             call = ToolCall("demo-plan", "submit_plan", json.dumps(plan))
@@ -257,7 +257,7 @@ class ScriptedDemoModel:
             call = ToolCall("demo-discovery", tools[0]["name"], json.dumps(value))
             return ModelTurn(calls=[call], output_items=[{"type": "function_call", "call_id": call.call_id,
                 "name": call.name, "arguments": call.arguments}])
-        if self.agent_name == "Lime":
+        if self.agent_name == "Visualizer":
             payload = json.loads(history[0]["content"])
             sources = [item for item in payload["evidence"] if item.get("sql") and item.get("rows")
                        and not item.get("truncated")]
@@ -272,7 +272,7 @@ class ScriptedDemoModel:
             call = ToolCall("demo-visuals", "submit_visuals", json.dumps(plan))
             return ModelTurn(calls=[call], output_items=[{"type": "function_call", "call_id": call.call_id,
                 "name": call.name, "arguments": call.arguments}])
-        if self.agent_name == "ZeroSugar":
+        if self.agent_name == "Verifier":
             properties = tools[0]["parameters"]["properties"] if tools else {}
             if tools and tools[0]["name"] == "submit_completeness_review":
                 value = {"decision": "accept", "score": 3, "rationale": "Scripted fixture; not a quality judgment.",
@@ -309,15 +309,15 @@ class ScriptedDemoModel:
                     "name": call.name, "arguments": call.arguments}])
             raise ValueError("Unknown scripted review tool.")
         answer_tool = next((t for t in tools or [] if t["name"] == "submit_answer"), None)
-        if self.agent_name == "Original" and answer_tool and self.step > 2:
-            # Original delivers through submit_answer; select workspace IDs, never typed facts.
+        if self.agent_name == "Orchestrator" and answer_tool and self.step > 2:
+            # Orchestrator delivers through submit_answer; select workspace IDs, never typed facts.
             workspace = next(json.loads(item["content"].split("\n", 1)[1]) for item in reversed(history)
                              if isinstance(item, dict) and str(item.get("content", "")).startswith("WORKSPACE"))
             properties = answer_tool["parameters"]["properties"]
             group = {"label_group": None} if "label_group" in properties["interpretations"]["items"]["properties"] else {}
             sources = [s["citation_id"] for s in workspace["sources"]][:2]
             answer = {"fact_ids": [f["fact_id"] for f in workspace["facts"] if "fact_id" in f][:4],
-                      "interpretations": [{"text": "Offline scripted workflow: Cherry and Vanilla retrieved scoped evidence; "
+                      "interpretations": [{"text": "Offline scripted workflow: Data Builder and Text Builder retrieved scoped evidence; "
                                            "no LLM analysis or quality evaluation was performed.", "citation_ids": sources, **group}] if sources else [],
                       "examples": [], "reuse_ids": [], "removals": [],
                       "proposals": [{"text": "Proposed action (scripted fixture): review the retrieved evidence with the team.",
@@ -328,15 +328,15 @@ class ScriptedDemoModel:
             call = ToolCall(f"demo-{self.step}", "submit_answer", json.dumps(answer))
             return ModelTurn(calls=[call], output_items=[{"type": "function_call", "call_id": call.call_id,
                                                           "name": call.name, "arguments": call.arguments}])
-        if self.agent_name == "Original":
-            plan = [("ask_cherry", {"question": "Show quarterly recognition survey metrics."}),
-                    ("ask_vanilla", {"question": "Find anonymous survey examples about recognition."})]
-        elif self.agent_name == "Cherry":
+        if self.agent_name == "Orchestrator":
+            plan = [("ask_data_builder", {"question": "Show quarterly recognition survey metrics."}),
+                    ("ask_text_builder", {"question": "Find anonymous survey examples about recognition."})]
+        elif self.agent_name == "DataBuilder":
             plan = [
                 ("describe_schema", {}),
                 ("execute_sql", {"sql": "SELECT Team, Survey_Date, Responses, Mean_Score, Favorable_Percent FROM survey_summary WHERE Dimension = 'Recognition' ORDER BY Survey_Date"}),
             ]
-        elif self.agent_name == "Vanilla":
+        elif self.agent_name == "TextBuilder":
             plan = [("search_text", {"query": "recognition contributions acknowledge", "source": "HR_survey_comments", "dimension": "Recognition", "limit": 4})]
         else:
             raise ValueError("Unknown scripted demo role.")
@@ -351,10 +351,10 @@ class ScriptedDemoModel:
         result = results[-1]
         if "error" in result:
             text = "Offline demo tool failed: " + result["error"]
-        elif self.agent_name == "Original":
+        elif self.agent_name == "Orchestrator":
             citations = " ".join("[" + item["citation_id"] + "]" for response in results for item in response.get("evidence", [])[:1])
-            text = "Offline scripted workflow: Cherry retrieved quarterly recognition metrics and Vanilla retrieved anonymous comments. " + citations + " The workflow preserves scope and evidence. No LLM analysis or quality evaluation was performed."
-        elif self.agent_name == "Cherry":
+            text = "Offline scripted workflow: Data Builder retrieved quarterly recognition metrics and Text Builder retrieved anonymous comments. " + citations + " The workflow preserves scope and evidence. No LLM analysis or quality evaluation was performed."
+        elif self.agent_name == "DataBuilder":
             text = f"Offline scripted demo: retrieved {len(result['rows'])} quarterly recognition metric rows [{result['citation_id']}]. This checks tools and evidence flow, not LLM reasoning."
         else:
             passages = result["passages"]

@@ -30,7 +30,7 @@ function Column({ detail }: { detail: RunDetail }) {
         )}
         {review && (
           <div>
-            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">ZeroSugar ratings</h4>
+            <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Verifier ratings</h4>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
               {Object.entries(review.ratings ?? {}).map(([name, rating]) => (
                 <div key={name} className="flex justify-between border-b border-dashed border-slate-200 py-1 dark:border-slate-800">

@@ -10,14 +10,14 @@ from .model import ConfigurationError, ResponsesModel, ChatModel
 from .execution_log import logged_model
 from .request_pacing import shared_pacer
 
-AGENTS = ("Original", "Cherry", "Vanilla", "Lime", "ZeroSugar", "Discovery")
-# Discovery's own entry: Original's model with a 135 s backstop, no SDK retries, no pacing interval and
+AGENTS = ("Orchestrator", "DataBuilder", "TextBuilder", "Visualizer", "Verifier", "Discovery")
+# Discovery's own entry: Orchestrator's model with a 135 s backstop, no SDK retries, no pacing interval and
 # one 429 retry (only with a pacer, and only if Retry-After fits the call deadline); otherwise failed_provider.
 DISCOVERY_OVERRIDES = {"timeout_seconds": 135, "max_retries": 0, "request_interval_seconds": 0, "rate_limit_retries": 1}
 # Per-agent settings on top of the base profile (not in the config file); reasoning needs headroom in the output cap.
 AGENT_OVERRIDES = {"Discovery": {"reasoning_effort": "low", "max_output_tokens": 6000},
-                   "Original": {"reasoning_effort": "low", "max_output_tokens": 5000},
-                   "Lime": {"reasoning_effort": "low", "max_output_tokens": 5000}}
+                   "Orchestrator": {"reasoning_effort": "low", "max_output_tokens": 5000},
+                   "Visualizer": {"reasoning_effort": "low", "max_output_tokens": 5000}}
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "connections.json"
 DEFAULT_ENV = DEFAULT_CONFIG.with_name(".env")
 
@@ -48,7 +48,7 @@ class ModelRegistry:
         if agent not in AGENTS:
             raise ConfigurationError("Unknown agent role.")
         if agent == "Discovery" and (self.force_profile or not self.config["agents"].get("Discovery")):
-            return self._derive(self.profile_for_base("Original"), "discovery", {**DISCOVERY_OVERRIDES, **AGENT_OVERRIDES["Discovery"]})
+            return self._derive(self.profile_for_base("Orchestrator"), "discovery", {**DISCOVERY_OVERRIDES, **AGENT_OVERRIDES["Discovery"]})
         base = self.profile_for_base(agent)
         return self._derive(base, "_".join(map(str, AGENT_OVERRIDES[agent].values())), AGENT_OVERRIDES[agent]) if agent in AGENT_OVERRIDES else base
 

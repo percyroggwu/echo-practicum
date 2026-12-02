@@ -235,6 +235,6 @@ def agent_snapshot(agent):
     result = {key: json_value(getattr(agent, key)) for key in names if hasattr(agent, key)}
     result['metric_cache'] = [{'key': list(key), 'result': value}
                               for key, value in getattr(agent, 'metric_cache', {}).items()]
-    if getattr(agent, 'name', None) == 'Cherry':
+    if getattr(agent, 'name', None) == 'DataBuilder':
         result['reader_counter'] = agent.reader.counter
     return result

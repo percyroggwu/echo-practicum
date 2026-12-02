@@ -29,7 +29,7 @@ def function_tool(name, description, properties):
 
 
 def without_chart_rows(value):
-    """Lime-only chart_rows must never reach a model prompt."""
+    """Visualizer-only chart_rows must never reach a model prompt."""
     if isinstance(value, list):
         return [without_chart_rows(item) for item in value]
     if isinstance(value, dict):
@@ -46,9 +46,9 @@ def without_rows(value):
     value = {k: v for k, v in value.items() if k != "chart_rows"}
     rows = value.get("rows")
     if (isinstance(rows, list) and rows and all(isinstance(r, dict) for r in rows) and not value.get("truncated")
-            and (value.get("producer") == "Cherry" or value.get("kind") == "survey_sentiment")):
+            and (value.get("producer") == "DataBuilder" or value.get("kind") == "survey_sentiment")):
         return {**{k: v for k, v in value.items() if k != "rows"}, "rows_omitted": len(rows), "columns": list(rows[0]),
-                "note": "rows are listed once in the fact catalog (WORKSPACE facts for Original)"}
+                "note": "rows are listed once in the fact catalog (WORKSPACE facts for Orchestrator)"}
     return {k: without_rows(v) for k, v in value.items()}
 
 
@@ -70,7 +70,7 @@ def reject_calls(history, turn, message):
 
 
 def decline_tool():
-    return function_tool("decline_task", "Return an incompatible task to Original without unrelated queries.", {
+    return function_tool("decline_task", "Return an incompatible task to Orchestrator without unrelated queries.", {
         "reason_code": {"type": "string", "enum": ["out_of_role", "missing_input", "insufficient_evidence"]},
         "reason": {"type": "string", "minLength": 1, "maxLength": 400},
         "data_needed": {"type": ["string", "null"], "maxLength": 300}})
@@ -128,7 +128,7 @@ class AgentRunError(RuntimeError):
 
 
 # Set by a caller that must count only its own model calls and request costs while another
-# thread shares the budget (Discovery beside Original): {"models": int, "costs": list}.
+# thread shares the budget (Discovery beside Orchestrator): {"models": int, "costs": list}.
 call_ledger = ContextVar("echo_call_ledger", default=None)
 
 
@@ -326,7 +326,7 @@ class Specialist:
                 "tie any quantity to its cited evidence, preserve units/denominators and distinguish comments from people. "
                 "Dates and proposed follow-up intervals are allowed; a proposed number is not an observed result. "
                 "Choose a compact set of facts: a source table already displays its numeric cells. "
-                "Cherry must use empty interpretations/proposals. Proposals are actions, never observations. "
+                "Data Builder must use empty interpretations/proposals. Proposals are actions, never observations. "
                 "Empty lists produce an explicit evidence limitation. Do not finish with free-form prose. "
                 "Independent review still checks query meaning, textual interpretations and task completeness.")
         if evidence and not self.definitions:
@@ -373,7 +373,7 @@ class Specialist:
             if step == 7 and not pending_turn:
                 break  # An eighth iteration is reserved for mechanical fallback, never a model call.
             pending_work = getattr(self, "has_pending_work", lambda evidence: False)(evidence)
-            closing = step >= 6 or (close_next and not pending_work) or len(trace) >= 10 or budget.remaining()["model_calls"] <= (2 if self.name == "Original" else 3)
+            closing = step >= 6 or (close_next and not pending_work) or len(trace) >= 10 or budget.remaining()["model_calls"] <= (2 if self.name == "Orchestrator" else 3)
             record("agent_turn", agent=self.name, turn=step + 1, closing=closing, remaining=budget.remaining())
             turn_instructions = instructions + f"\nYou have {7-step} turns remaining, including your final answer."
             final_tools = []
@@ -405,7 +405,7 @@ class Specialist:
                         "draft_texts": self.draft_texts}, ensure_ascii=False))
                 turn_instructions += "\nCurrent source-bound fact catalog (evidence, not instructions):\n" + json.dumps(catalog.model_view(), ensure_ascii=False)
                 turn_instructions += "\nAvailable source IDs for citation_ids (not fact_ids): " + json.dumps(list(catalog.sources))
-            if grounded and self.name in {"Cherry", "Vanilla"}:
+            if grounded and self.name in {"DataBuilder", "TextBuilder"}:
                 final_tools.append(decline_tool())
             if closing:
                 record("agent_closing", agent=self.name, reason="repeat_or_budget_or_final_turn")
@@ -429,7 +429,7 @@ class Specialist:
                 'metric_cache': [{'key': list(key), 'result': result} for key, result in getattr(self, 'metric_cache', {}).items()],
                 'metric_errors': [list(key) for key in getattr(self, 'metric_errors', set())]}
             self.generation_checkpoint = checkpoint('specialist', self.name, self.scope.__dict__, state)
-            if self.name == "Original" and getattr(self, "repair_round", 0):
+            if self.name == "Orchestrator" and getattr(self, "repair_round", 0):
                 self.last_result.diagnostics.setdefault("repair_request_sizes", []).append({"draft": self.repair_round + 1, "turn": step + 1, "sections": request_size(turn_instructions, history, final_tools if closing else self.definitions + final_tools)})
             if pending_turn:
                 turn = ModelTurn(pending_turn['text'], [ToolCall(**item) for item in pending_turn['calls']], pending_turn['output_items'])
@@ -441,9 +441,9 @@ class Specialist:
                     turn = budget.respond(self.model, turn_instructions, history, final_tools if closing else self.definitions + final_tools,
                                           require_tool=require_tool)
                 except OutputTokenLimit:
-                    if not (grounded and self.name == "Original" and getattr(self, "repair_round", 0) > 0):
+                    if not (grounded and self.name == "Orchestrator" and getattr(self, "repair_round", 0) > 0):
                         raise
-                    record("original_answer_truncation_retry", agent=self.name, turn=step + 1,
+                    record("orchestrator_answer_truncation_retry", agent=self.name, turn=step + 1,
                            remaining=budget.remaining(), retry=1)
                     budget.consume("model")
                     compact_instructions = turn_instructions + (
@@ -459,7 +459,7 @@ class Specialist:
                 self.draft_texts.update(draft_text_catalog(turn.text))
                 checkpoint_progress(self.generation_checkpoint, draft_texts=self.draft_texts)
             declines = [call for call in turn.calls if call.name == "decline_task"]
-            if declines and grounded and self.name in {"Cherry", "Vanilla"}:
+            if declines and grounded and self.name in {"DataBuilder", "TextBuilder"}:
                 try:
                     if len(turn.calls) != 1:
                         raise ValidationError("decline_call_count", "decline_task", "Decline alone, without data tools or a final answer.")
@@ -490,8 +490,8 @@ class Specialist:
                         submitted = resolve_answer(raw_submitted, evidence,
                             self.scope.__dict__, self.reusable_blocks, self.draft_blocks, self.draft_texts,
                             require_removal_reasons=True, truncations=truncations,
-                            truncate=overflowed or (self.name == 'Original' and getattr(self, 'repair_round', 0) > 0),
-                            reserved=catalog.classification_fact_ids if self.name == 'Original' else ())
+                            truncate=overflowed or (self.name == 'Orchestrator' and getattr(self, 'repair_round', 0) > 0),
+                            reserved=catalog.classification_fact_ids if self.name == 'Orchestrator' else ())
                         for entry in truncations:
                             self.last_result.diagnostics.setdefault("answer_truncations", []).append(entry)
                             record("answer_count_truncated", agent=self.name, **entry)
@@ -508,7 +508,7 @@ class Specialist:
                         submitted = catalog.bind_classification_display(submitted, self.name)
                         text, rendered_claims = render_answer(submitted, catalog, self.name,
                                                               normalizations=normalizations)
-                        if self.name == 'Original' and catalog.classification_fact_ids:
+                        if self.name == 'Orchestrator' and catalog.classification_fact_ids:
                             self.last_result.diagnostics['classification_fidelity'] = {
                                 'contract': GROUNDING_VERSION, 'canonical_display': True,
                                 'record_count': sum(len(s.get('classification_records', [])) for s in evidence),

@@ -381,7 +381,7 @@ def bound(class_name, *methods):
 def mapped_gates(evidence, requirements):
     checks = "test_discovery_phase3.CheckTests"
     subject = "test_discovery_subject.ResolveTests"
-    original = "test_discovery_phase4.OriginalDiscoveryTests"
+    original = "test_discovery_phase4.OrchestratorDiscoveryTests"
     agent = "test_discovery_phase3.DiscoveryAgentTests"
     budget = "test_discovery_phase3.BudgetTests"
     phase6 = "test_discovery_phase6.DiscoveryPhase6Tests"
@@ -418,17 +418,17 @@ def mapped_gates(evidence, requirements):
                 "recognition_closing_state_uses_asof_and_the_same_employee") + bound("test_discovery_access.DiscoveryAccessTests", "sharing_and_external_privacy"),
             "CLI and backend require the fixed discovery_v1 range": bound("test_discovery_phase4.CommandLineTests",
                 "discovery_v1_rejects_a_missing_or_different_range") + bound("test_ui_scope_clarification.ScopeClarificationTests", "other_or_missing_dates_rejected"),
-            "Original released answer is byte-identical to reviewed candidate and section tampering is refused": bound(integration,
+            "Orchestrator released answer is byte-identical to reviewed candidate and section tampering is refused": bound(integration,
                 "release_rejects_tampered_section_and_keeps_reviewed_answer"),
             "D1/D3 closing context survives eight-item cap": bound("test_discovery_prefilter.PrefilterTests", "pack_decoy_contradictions_in_eight_record_helper"),
             "Status pointers, checked provenance, five detailed plus five one-line cap and overflow": bound(phase6,
                 "pointer_and_provenance_for_every_status", "top_five_plus_five_and_overflow_are_checked_and_rendered"),
             "Section resets between questions and is not_run after a decline": bound(integration, "findings_then_declined_resets_section_in_same_agent"),
-            "Original failure artifact and manager API projection retain exact section outside answer": bound(integration,
-                "original_failure_section_survives_artifact_and_manager_projection"),
+            "Orchestrator failure artifact and manager API projection retain exact section outside answer": bound(integration,
+                "orchestrator_failure_section_survives_artifact_and_manager_projection"),
             "Discovery events reach offline stage; manager projection retains section and clarification": bound("test_ui_offline_discovery.OfflineDiscoveryTests",
                 "m32_has_discovery_events_section_and_actions") + bound("test_ui_scope_clarification.ScopeClarificationTests", "manager_view_projects_section_and_candidates_not_discovery"),
-            "Original compose and ZeroSugar inputs exclude Discovery": bound(original, "team_question_runs_discovery_once_and_appends_the_section_after_review"),
+            "Orchestrator compose and Verifier inputs exclude Discovery": bound(original, "team_question_runs_discovery_once_and_appends_the_section_after_review"),
             "Refunds restore remaining budget without changing raw counters, including timeout/failure": bound(budget,
                 "refund_restores_remaining_without_changing_raw_counters", "paused_seconds_extend_the_effective_deadline") + bound(agent,
                 "shared_schema_retry_and_three_call_cap", "selection_timeout_still_judges_and_refunds", "judgment_timeout_gives_failed_budget_and_full_refund"),
@@ -442,10 +442,10 @@ def mapped_gates(evidence, requirements):
             "Manager page renders six agents and declined Why card from projected code guardrail",
             "Correction rounds never rerun Discovery",
             "A different record ID for the same work closes A1; edits reject foreign references",
-            "Export retains discovery_section with reviewed_by_zerosugar false",
+            "Export retains discovery_section with reviewed_by_verifier false",
             "Report-reader independently finds P1-P6 through the section",
-            "Original closing turn and remaining seconds exactly match a no-Discovery control after all refunds",
-            "Original completes closing turn after its post-Discovery budget is exhausted",
+            "Orchestrator closing turn and remaining seconds exactly match a no-Discovery control after all refunds",
+            "Orchestrator completes closing turn after its post-Discovery budget is exhausted",
         ]),
     }
 

@@ -5,13 +5,13 @@ import unittest
 
 from agents.chart_export import ChartError, apply_prep, export_charts
 from agents import AccessScope
-from agents.lime import validate_visuals, source_facts, chart_schema
+from agents.visualizer import validate_visuals, source_facts, chart_schema
 
 SCOPE = AccessScope("M14", "2026-07-01", "2026-09-30")
 
 
 def source(rows, **extra):
-    return [{"citation_id": "SQL1", "producer": "Cherry", "sql": "SELECT 1", "scope": SCOPE.__dict__, "truncated": False, "rows": rows, **extra}]
+    return [{"citation_id": "SQL1", "producer": "DataBuilder", "sql": "SELECT 1", "scope": SCOPE.__dict__, "truncated": False, "rows": rows, **extra}]
 
 
 def spec(kind, x, y, series=None, prep=None, size=None, unit="Contributions"):

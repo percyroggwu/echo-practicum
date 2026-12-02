@@ -30,22 +30,22 @@ From `Agent_Echo` (pytest is not installed; the files run with `unittest`), only
 2026-11-25 chart change touched:
 
 ```powershell
-$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_cherry_chart_rules tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners
+$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_data_builder_chart_rules tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners
 ```
 
 Verified 2026-11-25 on `a422a2a`: 120 tests, OK. They cover the shared chart contract
 (`YYYY-MM` lines, unknown kinds, histograms as bars over bins), specific validator messages with
-an owner, the identical-resubmission stop, the per-evidence memo, Cherry-owned corrections, the
+an owner, the identical-resubmission stop, the per-evidence memo, Data Builder-owned corrections, the
 `chart_unfixable` and `budget_reserve` stops, the "Requested chart could not be built" reason and
-Cherry's chart rules.
+Data Builder's chart rules.
 
-Second chart fix, 2026-11-28 (new kinds, multi-chart, ZeroSugar chart rule), 215 tests, OK, 4 skipped:
+Second chart fix, 2026-11-28 (new kinds, multi-chart, Verifier chart rule), 215 tests, OK, 4 skipped:
 
 ```powershell
-$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_cherry_chart_rules tests.test_zero_sugar_charts tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners tests.test_ui_chart_exports tests.test_audit31_update tests.test_synthesis_presentation tests.test_workflow_repairs tests.test_delivery_actionables tests.test_grounded_claims tests.test_gold_m4 tests.test_ui_live_story
+$env:PYTHONPATH = ".;tests"; .\.venv\Scripts\python.exe -m unittest tests.test_visuals_rag tests.test_recovery_feedback tests.test_data_builder_chart_rules tests.test_verifier_charts tests.test_workflow_scenarios tests.test_agent_contracts tests.test_flow_improvements tests.test_discovery_t65_runners tests.test_ui_chart_exports tests.test_audit31_update tests.test_synthesis_presentation tests.test_workflow_repairs tests.test_delivery_actionables tests.test_grounded_claims tests.test_gold_m4 tests.test_ui_live_story
 ```
 
-Scripted models only: whether live Cherry follows the rules needs the
+Scripted models only: whether live Data Builder follows the rules needs the
 [Live round](PROJECT_CONTEXT.md#live-round-before-the-push-user-run). The frontend note was checked
 by `npm run build` only.
 
@@ -141,7 +141,7 @@ for artifacts, logs and the distinction between delivery and answer quality.
 
 The user authorized these four repair changes, local validation and two fresh provider
 runs. The full gate passed **362 tests in 34.707 seconds** on the existing Windows Python
-environment; `git diff --check` passed. Focused regressions cover one bounded Original
+environment; `git diff --check` passed. Focused regressions cover one bounded Orchestrator
 repair retry, refusal after a second truncation, compact repair context, named correction
 state alternatives, and multi-error feedback. These scripted results validate code
 contracts, not model judgment.
@@ -152,8 +152,8 @@ scope, lexical retrieval, 6000 output-token cap, 32 model calls and 1000 seconds
 
 ```powershell
 $pregunta = 'I''m preparing for a team check-in. Using all eligible anonymous Recognition survey comments for the third quarter of 2026, classify each comment as positive, negative, neutral, mixed, or indeterminate. Show the count and percentage in each category, including the denominator. Include a short literal excerpt illustrating a positive and a critical view if available, with source citations. Explain the main patterns and interpretation limits, and suggest two follow-up questions for the team. Base this analysis on comment text rather than numerical survey ratings, and do not identify respondents.'
-& '.\.venv\Scripts\python.exe' run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_test --run-seconds 1000 --question $pregunta --output '.\reports\apinex_prueba_vanilla_41.json'
-& '.\.venv\Scripts\python.exe' run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_gemini_test --run-seconds 1000 --question $pregunta --output '.\reports\apinex_prueba_gemini_42.json'
+& '.\.venv\Scripts\python.exe' run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_test --run-seconds 1000 --question $pregunta --output '.\reports\apinex_prueba_vanilla_41.json'
+& '.\.venv\Scripts\python.exe' run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_gemini_test --run-seconds 1000 --question $pregunta --output '.\reports\apinex_prueba_gemini_42.json'
 ```
 
 Luna 41 was partial after four completed candidate reviews; its final support review
@@ -219,7 +219,7 @@ including ten new checks in `tests/test_review_delivery_recovery.py`:
 
 That initial 353-test check made no model calls. After the three follow-up corrections
 and the 356-test gate, fresh Gemini 39 and Luna 40 completed four candidate reviews with
-no ZeroSugar truncation; both workflows were partial for different terminal failures.
+no Verifier truncation; both workflows were partial for different terminal failures.
 The compact truncation retry was not triggered. See the
 [fresh live record](DELIVERY_RELIABILITY_UPDATE.md#fresh-live-runs-after-the-three-corrections-2026-10-29).
 
@@ -232,7 +232,7 @@ model sentiment accuracy.
 ## Follow-up after runs 33/34 (2026-10-28)
 
 Both user-run models completed planning but hit the same local KeyError('quote') before
-Vanilla. The schema-alias correction has only static inspection; no tests or additional
+Text Builder. The schema-alias correction has only static inspection; no tests or additional
 API calls were run. Preserve 33/34 and use fresh output names such as
 apinex_prueba_vanilla_33_retry1.json and apinex_prueba_gemini_34_retry1.json for a newly
 authorized full follow-up. Code identity changed, so unchanged-code workflow resumption
@@ -263,13 +263,13 @@ Set-Location -LiteralPath "C:\Users\percy\Documents\GWU Fall 2026\Practicum\Fina
 $preguntaPrueba = "I'm preparing for a team check-in. Using all eligible anonymous Recognition survey comments for the third quarter of 2026, classify each comment as positive, negative, neutral, mixed, or indeterminate. Show the count and percentage in each category, including the denominator. Include a short literal excerpt illustrating a positive and a critical view if available, with source citations. Explain the main patterns and interpretation limits, and suggest two follow-up questions for the team. Base this analysis on comment text rather than numerical survey ratings, and do not identify respondents."
 
 # Luna - run 30
-& ".\.venv\Scripts\python.exe" run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_test --run-seconds 1000 --question $preguntaPrueba --output ".\reports\apinex_prueba_vanilla_30.json"
+& ".\.venv\Scripts\python.exe" run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_test --run-seconds 1000 --question $preguntaPrueba --output ".\reports\apinex_prueba_vanilla_30.json"
 
 # DeepSeek - run 31
-& ".\.venv\Scripts\python.exe" run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_deepseek_test --run-seconds 1000 --question $preguntaPrueba --output ".\reports\apinex_prueba_deepseek_31.json"
+& ".\.venv\Scripts\python.exe" run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_deepseek_test --run-seconds 1000 --question $preguntaPrueba --output ".\reports\apinex_prueba_deepseek_31.json"
 
 # Gemini - run 32
-& ".\.venv\Scripts\python.exe" run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_gemini_test --run-seconds 1000 --question $preguntaPrueba --output ".\reports\apinex_prueba_gemini_32.json"
+& ".\.venv\Scripts\python.exe" run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_gemini_test --run-seconds 1000 --question $preguntaPrueba --output ".\reports\apinex_prueba_gemini_32.json"
 ```
 
 If a new run fails, retry only its retained phase with live models; do not repeat the
@@ -280,7 +280,7 @@ question or full comparison. For example:
 ```
 
 The failed artifact links its checkpoint. The saved role/profile/scope are used and
-must match; a review retry calls only ZeroSugar, then stops at its decision. Each retry
+must match; a review retry calls only Verifier, then stops at its decision. Each retry
 is a new bounded attempt with parent lineage, not an automatic full release or an
 unlimited retry loop. Inputs/outputs/arguments, including rejected ones, are retained
 in the private capture; existing output files cannot be overwritten. Earlier artifacts
@@ -292,7 +292,7 @@ Review-v4 passed all **322 offline tests** with the existing project Python envi
 Nine new tests in test_assertion_review.py cover failed assertions overriding accept,
 different source subsets in synthesis, novel proposal reasoning versus factual premises,
 live legacy-field bypass rejection, missing/invalid fields/references/textual coverage,
-borrowing unrelated sources, Original's repair and two-phase re-review before release,
+borrowing unrelated sources, Orchestrator's repair and two-phase re-review before release,
 export versus count-only logging, and legacy reading without invented assessments.
 Both contradicted and insufficient_evidence judgments block release. Scripted judgments
 verify software behavior, not model accuracy, decomposition or entailment quality.
@@ -320,7 +320,7 @@ live evaluation of review-v4.
 
 ## Reasoned actions and review simplification after run twenty-three (2026-10-27)
 
-The approved update makes a reasoned manager action a requirement of complete Original
+The approved update makes a reasoned manager action a requirement of complete Orchestrator
 analysis, independent of whether the prompt requests one. Review instructions separate
 factual grounding from novel action reasoning. Support receives the trusted policy flag;
 its contextual policy_requirement kind routes repairs without a fabricated user excerpt.
@@ -329,13 +329,13 @@ All 88 focused offline checks passed across test_review_contract_v3,
 test_review_contract_v2, test_review_stages, test_review_recovery,
 test_synthesis_presentation and test_review_field_diagnostics. Four added regressions
 cover policy repair routing, contextual-schema isolation, invalid policy origin/ownership
-and Original's two-draft repair/review path. Scripted judgments verify software behavior,
+and Orchestrator's two-draft repair/review path. Scripted judgments verify software behavior,
 not whether a live model identifies a missing action or proposes a useful one. No new
 API call, broad suite, UI build or GitHub publication; run twenty-three is pre-change evidence.
 
 ## Requested content and additional actions after run twenty-two (2026-10-27)
 
-The approved instruction-only change covers Original and ZeroSugar completeness/support:
+The approved instruction-only change covers Orchestrator and Verifier completeness/support:
 requested content and item counts cannot be replaced by useful additional actions;
 proposed actions explain their connection to findings and possible benefit. No new
 semantic parser, schema or review stage was introduced. All 40 focused offline checks
@@ -358,7 +358,7 @@ coverage, strict boolean types, no semantic defaults, optional/false omission wi
 current/inherited state mapping, genuine omissions remaining blocking, explicit duplicate
 judgments without replacement graphs, reuse, full repair retention without duplicate
 input text, canonical exports and legacy v2 checks. These are software checks, not
-measurements of model judgment quality. No complete Original rerun, broad suite or UI build.
+measurements of model judgment quality. No complete Orchestrator rerun, broad suite or UI build.
 
 Live diagnostics are retained locally. The first manual recheck did not load trusted
 source documents and is invalid for analytical evaluation; its artifact/log are retained
@@ -387,7 +387,7 @@ reports/review_v3_check_21_20261027_support_only.json and
 20261027_144043_c31c613c57d1.jsonl. This proves the observed support-contract execution,
 not that both phases were newly run or that its semantic judgments were correct. The
 model still incorrectly demanded another denominator sentence and retained redundant
-work. No full Original workflow was rerun. Across all retained attempts in this update,
+work. No full Orchestrator workflow was rerun. Across all retained attempts in this update,
 11 provider requests were made; 10 passed adapter completion checks. Failed attempts
 are not analytical success. No budgets or provider settings were raised.
 
@@ -451,7 +451,7 @@ on draft four after three rejected candidates, recovery after the second and thi
 incomplete support reviews, and shared-call-budget termination before four drafts
 without approval. Repeated-failure fixtures now cover four drafts and no fifth attempt;
 early acceptance, unsafe-output withholding and chart-only reuse remain covered.
-ZeroSugar still has three submission attempts per phase. The 61 review-focused tests
+Verifier still has three submission attempts per phase. The 61 review-focused tests
 also passed. This update remains local, without provider calls, commit or GitHub push.
 
 Before that follow-up, the review-recovery update passed **289 offline tests** with the existing
@@ -635,7 +635,7 @@ For evaluating intelligence, use the live evaluation cases after configuring a p
 
 Semantic/hybrid retrieval additionally calls a configured **embedding API**, even when no answer is generated. Generation and embedding configuration are separate.
 
-Without credentials you cannot evaluate a real LLM answer. Live commands fail with missing variable names and never silently switch to the demo. The demo ignores an arbitrary `--question` and uses a fixed scripted scenario. Its judge scores and Lime decisions are fixtures.
+Without credentials you cannot evaluate a real LLM answer. Live commands fail with missing variable names and never silently switch to the demo. The demo ignores an arbitrary `--question` and uses a fixed scripted scenario. Its judge scores and Visualizer decisions are fixtures.
 
 ## 1. Run offline engineering checks
 
@@ -671,7 +671,7 @@ persistence and review-round continuity. See
 Preserve earlier artifacts and use a new output filename for subsequent live tests.
 Terminal clarification still prints the question and exits; interactive continuation is deferred.
 
-The fifth Luna run failed with 28 successful calls and zero ZeroSugar calls: incorrect
+The fifth Luna run failed with 28 successful calls and zero Verifier calls: incorrect
 specialist routing, restarted classification and unavailable individual comment sources
 prevented release. The subsequent repair has only offline coverage. Its focused checks
 use prescribed labels with the actual scoped test documents to exercise third-attempt
@@ -683,14 +683,14 @@ python -m unittest discover -s tests -p test_sentiment_workflow_repairs.py -v
 ```
 
 The next real test should repeat the fifth Recognition-comments question with a new
-artifact filename. Confirm Vanilla's completed coverage, exact excerpts, individual text
-sources, actual ZeroSugar review, preserved diagnostics and total calls/tokens. Unchanged
+artifact filename. Confirm Text Builder's completed coverage, exact excerpts, individual text
+sources, actual Verifier review, preserved diagnostics and total calls/tokens. Unchanged
 20-second pacing and shared budgets still apply. A passing scripted workflow is not proof
 that Luna will choose the correct tools or sentiment labels.
 
 ```powershell
 python -m unittest discover -s tests -v
-python .\run_agent.py original --manager M14 --demo --output .\reports\offline_workflow.json
+python .\run_agent.py orchestrator --manager M14 --demo --output .\reports\offline_workflow.json
 ```
 
 The terminal explicitly reports `OFFLINE SCRIPTED FIXTURE` and zero generation API calls. The JSON labels the mode, holds actual SQL/text evidence and records fixture review/visualization. SVG/CSV files use the real local query rows, but the decision to plot and the written explanation are programmed. Do not report fixture scores as model accuracy.
@@ -787,7 +787,7 @@ declarations were checked for complete required fields and additionalProperties=
 this is a structural audit, not certification of every provider's schema subset.
 
 Two successful live requests used apinex_test/free/gpt-6-luna, with no employee data:
-the existing connection check and a synthetic fixture using ZeroSugar's actual nested
+the existing connection check and a synthetic fixture using Verifier's actual nested
 support schema, including ratings, corrections, correction states and numeric reviews.
 The synthetic request captured strict=true at the SDK boundary; the response conformed
 to its schema and exactly matched the fixture. Local metadata evidence is
@@ -835,17 +835,17 @@ python .\run_agent.py --check-connection --profile apinex_test
 
 The setup page supplied on 2026-10-20 states 5 requests/minute for free access and 30 with a subscription. The user selected one model, Luna, for all five roles and a conservative target of 3 requests/minute. `apinex_test` sets `request_interval_seconds=20` and `rate_limit_retries=2`. On 2026-11-03 the user changed all three APInex profiles to 10 seconds (6 requests/minute), citing the APInex page's current 15 requests/minute free limit; that limit was not verified by Echo, and runs before that date used 20 seconds. One process-wide pacer is shared by roles and registries using the same endpoint and credential, including HTTP 429 retries. It spaces actual request starts, honors a valid `Retry-After` (seconds or HTTP date) when longer than its fallback, and otherwise backs off 20 then 40 seconds before its two retries. Exhaustion still reports the existing safe HTTP error; the cooldown remains shared. SDK `max_retries=0` prevents hidden retries from bypassing pacing. Execution API-call counters include these actual retry attempts. Wait/retry events record timing only, without keys or response payloads. Separate terminal processes or other applications using the key are not coordinated by this in-process pacer.
 
-The existing workflow defaults remain 32 model turns, 48 local tool calls and 300 seconds elapsed time; specialist loops also have their own turn bounds. These prevent runaway loops and are distinct from requests/minute. HTTP retries count in execution API-call totals, not as new logical workflow turns. Deliberate pacing waits consume elapsed time. For a longer Original/Vanilla run, explicitly add `--run-seconds 900` (15 minutes); this does not increase the model-turn limit. Since 2026-10-26, budgeted Chat calls also check the deadline before each adapter-controlled HTTP attempt and after pacing waits, refusing to send once it expires. In-flight requests and waits are not forcibly cancelled; SDK-internal retries retain their existing settings.
+The existing workflow defaults remain 32 model turns, 48 local tool calls and 300 seconds elapsed time; specialist loops also have their own turn bounds. These prevent runaway loops and are distinct from requests/minute. HTTP retries count in execution API-call totals, not as new logical workflow turns. Deliberate pacing waits consume elapsed time. For a longer Orchestrator/Text Builder run, explicitly add `--run-seconds 900` (15 minutes); this does not increase the model-turn limit. Since 2026-10-26, budgeted Chat calls also check the deadline before each adapter-controlled HTTP attempt and after pacing waits, refusing to send once it expires. In-flight requests and waits are not forcibly cancelled; SDK-internal retries retain their existing settings.
 
 The minimal probe confirmed one real Luna tool call on 2026-10-20, not analytical quality
 or sustained throughput. The first medium run failed after 17 calls. After subsequent
 repairs, the fourth run completed its numeric comparison with nine calls; the fifth
-comment run failed after 28 calls before ZeroSugar. The shared default remains `gw_azure`;
+comment run failed after 28 calls before Verifier. The shared default remains `gw_azure`;
 `--profile apinex_test` selects Luna for every role. The profile allows at most 6000
 output tokens per request, raised from 3500. That is a maximum, not a requested response
 size. The latest sentiment repairs still require their own real follow-up.
 
-The 2026-10-20 workflow corrections support multiple planned metrics, retain Cherry's query tools, expose numeric task coverage, allow literal sentiment excerpts up to 400 characters, repair only invalid records within a classification batch, and identify structured review errors by field/code. Run the focused regression checks without a model or API:
+The 2026-10-20 workflow corrections support multiple planned metrics, retain Data Builder's query tools, expose numeric task coverage, allow literal sentiment excerpts up to 400 characters, repair only invalid records within a classification batch, and identify structured review errors by field/code. Run the focused regression checks without a model or API:
 
 ```powershell
 python -m unittest discover -s tests -p test_workflow_repairs.py -v
@@ -859,7 +859,7 @@ terminal process per key because pacing is shared within a process.
 ### Next live test: sixth Luna run
 
 Status update, 2026-10-21: the user executed the historical command below. The saved run
-failed after complete classification, before ZeroSugar. Preserve that sixth-run artifact;
+failed after complete classification, before Verifier. Preserve that sixth-run artifact;
 use a new output filename for any future authorized repeat. The current repair runs only
 focused offline checks, with no full-suite rerun or provider requests. APInex remains at
 6000 output tokens; raising limits and changing provider configuration are out of scope.
@@ -868,8 +868,8 @@ Focused repair verification: **75 offline tests passed** across
 `test_recovery_feedback.py` (8), `test_rejection_diagnostics.py` (15),
 `test_workflow_repairs.py` (10), `test_grounded_claims.py` (20), and
 `test_sentiment_workflow_repairs.py` (22). These check temporal references, numeric
-restrictions, citation positions/privacy, repeated feedback, Cherry/Vanilla evidence
-recovery through review, failed/unexecuted reviews, Lime repair and truncated-output
+restrictions, citation positions/privacy, repeated feedback, Data Builder/Text Builder evidence
+recovery through review, failed/unexecuted reviews, Visualizer repair and truncated-output
 counter logging. No full-suite baseline rerun or live API call was made. Scripted
 responses establish these software contracts, not future model compliance or label quality.
 
@@ -881,7 +881,7 @@ instructions in the root README instead of Conda.
 ```powershell
 Set-Location -LiteralPath .\Agent_Echo
 conda activate echo-agent
-python run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_test --run-seconds 1000 --question "I'm preparing for a team check-in. Using all eligible anonymous Recognition survey comments for the third quarter of 2026, classify each comment as positive, negative, neutral, mixed, or indeterminate. Show the count and percentage in each category, including the denominator. Include a short literal excerpt illustrating a positive and a critical view if available, with source citations. Explain the main patterns and interpretation limits, and suggest two follow-up questions for the team. Base this analysis on comment text rather than numerical survey ratings, and do not identify respondents." --output .\reports\apinex_prueba_vanilla_6.json
+python run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile apinex_test --run-seconds 1000 --question "I'm preparing for a team check-in. Using all eligible anonymous Recognition survey comments for the third quarter of 2026, classify each comment as positive, negative, neutral, mixed, or indeterminate. Show the count and percentage in each category, including the denominator. Include a short literal excerpt illustrating a positive and a critical view if available, with source citations. Explain the main patterns and interpretation limits, and suggest two follow-up questions for the team. Base this analysis on comment text rather than numerical survey ratings, and do not identify respondents." --output .\reports\apinex_prueba_vanilla_6.json
 ```
 
 The question, manager and dates match run five; only the output filename changes. Check
@@ -893,10 +893,10 @@ still does not measure human-validated sentiment accuracy.
 ## 4. Run a live answer with lexical RAG
 
 ```powershell
-python .\run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --question "Review recognition using quarterly survey metrics and supportive and critical anonymous comments. Include an indicator chart if supported." --output .\reports\live_review.json
+python .\run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --question "Review recognition using quarterly survey metrics and supportive and critical anonymous comments. Include an indicator chart if supported." --output .\reports\live_review.json
 ```
 
-Omit `--demo`: this is essential. All five model roles use the selected profile. The workflow runs Lime for each candidate and ZeroSugar reviews the answer/chart plan before local export. `execution.successful_generation_api_calls` counts successful adapter requests; `profiles_used` records the actual model/deployment names. The offline value is always zero.
+Omit `--demo`: this is essential. All five model roles use the selected profile. The workflow runs Visualizer for each candidate and Verifier reviews the answer/chart plan before local export. `execution.successful_generation_api_calls` counts successful adapter requests; `profiles_used` records the actual model/deployment names. The offline value is always zero.
 
 ## 5. Test semantic/hybrid RAG aligned with the classroom notebook
 
@@ -904,28 +904,28 @@ Configure `profiles.google_embeddings.model` in `connections.json` with an embed
 
 ```powershell
 python .\inspect_rag.py --manager M14 --query "recognition of work contributed to another team" --retrieval semantic --embedding-profile google_embeddings --limit 4 --output .\reports\semantic_retrieval.json
-python .\run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --retrieval hybrid --embedding-profile google_embeddings --question "What recognition metrics and anonymous comments support a manager follow-up?" --output .\reports\hybrid_review.json
+python .\run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --retrieval hybrid --embedding-profile google_embeddings --question "What recognition metrics and anonymous comments support a manager follow-up?" --output .\reports\hybrid_review.json
 ```
 
 Azure uses the `gw_embeddings` JSON profile; personal OpenAI uses `openai_embeddings`. Set the corresponding `model` and `endpoint` in JSON. Start with one quarter: initial document embedding can make many requests and sends scoped passage text to the selected provider. Local caches reuse document vectors but query embeddings still require the provider. There is no automatic semantic-to-lexical fallback.
 
 ## How to demonstrate RAG rather than just claim it
 
-The actual path is `ScopedData.text_documents` -> `TextSearch` or `SemanticTextSearch` -> `search_text` result -> tool-result context in the next `model.respond` -> cited Vanilla answer -> ZeroSugar source checks. This is the classroom retrieval/context/generation pattern implemented with function tools.
+The actual path is `ScopedData.text_documents` -> `TextSearch` or `SemanticTextSearch` -> `search_text` result -> tool-result context in the next `model.respond` -> cited Text Builder answer -> Verifier source checks. This is the classroom retrieval/context/generation pattern implemented with function tools.
 
-Inspect a saved Original artifact:
+Inspect a saved Orchestrator artifact:
 
-1. Find the Vanilla entry in `delegations` and its `tool_trace` search calls. Confirm queries, filters, retrieval method, passage text and citation IDs.
-2. Check `rag.specialist_runs`: `context_supplied_to_generator`, returned IDs, `cited_ids` and `generation_mode`. Direct Vanilla runs store the same information directly in `rag`.
+1. Find the Text Builder entry in `delegations` and its `tool_trace` search calls. Confirm queries, filters, retrieval method, passage text and citation IDs.
+2. Check `rag.specialist_runs`: `context_supplied_to_generator`, returned IDs, `cited_ids` and `generation_mode`. Direct Text Builder runs store the same information directly in `rag`.
 3. In semantic/hybrid results, inspect embedding identity, cosine scores and ranking method. Scores are retrieval ordering, not confidence or prevalence.
 4. Match answer claims to the passages themselves and independently check relevance/entailment. Citation existence alone is insufficient.
 5. Confirm live mode and successful generation API calls. An offline fixture can demonstrate that context reaches a simulated call, but is not proof of live grounded reasoning.
 
-RAG is not necessarily used on every Original run: a purely numerical question can use Cherry alone. An empty search is recorded with no returned IDs and `context_supplied_to_generator=false`; do not describe that as a grounded textual answer. SQL evidence is structured grounding, distinct from Vanilla's textual RAG. Systematic sentiment classification enumerates the full eligible population rather than ranking passages; it is recorded separately in `sentiment`, not misrepresented as ranked textual RAG.
+RAG is not necessarily used on every Orchestrator run: a purely numerical question can use Data Builder alone. An empty search is recorded with no returned IDs and `context_supplied_to_generator=false`; do not describe that as a grounded textual answer. SQL evidence is structured grounding, distinct from Text Builder's textual RAG. Systematic sentiment classification enumerates the full eligible population rather than ranking passages; it is recorded separately in `sentiment`, not misrepresented as ranked textual RAG.
 
 ## Sentiment implementation versus model quality
 
-The `survey_sentiment` live case asks Original for Recognition sentiment percentages in one quarter. Confirm that Vanilla actually calls `analyze_survey_sentiment`, covers all eligible IDs, preserves per-comment labels/excerpts/source hashes, includes mixed/indeterminate in the denominator and discloses `human_validated=false`. ZeroSugar must recompute the summary and reject altered counts or source provenance. Source lookup and aggregation validation cannot establish the semantic accuracy of every model label.
+The `survey_sentiment` live case asks Orchestrator for Recognition sentiment percentages in one quarter. Confirm that Text Builder actually calls `analyze_survey_sentiment`, covers all eligible IDs, preserves per-comment labels/excerpts/source hashes, includes mixed/indeterminate in the denominator and discloses `human_validated=false`. Verifier must recompute the summary and reject altered counts or source provenance. Source lookup and aggregation validation cannot establish the semantic accuracy of every model label.
 
 Offline sentiment tests use prescribed labels solely to check those contracts, batch completeness, failures, privacy fields and arithmetic. They do not evaluate intelligence. The fifth live run's complete child report was never independently reviewed or released. Human quality evaluation must use independently annotated held-out comments across categories/dimensions, per-category precision/recall, a confusion matrix and inspection of ambiguous/mixed cases. No independently measured classifier quality result is available.
 
@@ -944,7 +944,7 @@ Review SQL against independent source calculations, passage relevance, units, de
 
 ## Chart inspection
 
-Accepted exports contain SVG graphics, exact selected CSV columns and JSON with source SQL/scope. Lime chooses the specification; the renderer never uses model-generated numbers. Check the visible title/axes, missing values, series and source/date footer against the CSV. SVG is a local artifact, not a frontend. ZeroSugar checks structured specifications; it does not see pixels. A general report/dashboard system is not implemented; `recognition_report.py` remains a separate fixed-report utility.
+Accepted exports contain SVG graphics, exact selected CSV columns and JSON with source SQL/scope. Visualizer chooses the specification; the renderer never uses model-generated numbers. Check the visible title/axes, missing values, series and source/date footer against the CSV. SVG is a local artifact, not a frontend. Verifier checks structured specifications; it does not see pixels. A general report/dashboard system is not implemented; `recognition_report.py` remains a separate fixed-report utility.
 
 The classroom references and implementation mapping are in [REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md); role-specific examples are in [AGENT_ROLES.md](AGENT_ROLES.md).
 

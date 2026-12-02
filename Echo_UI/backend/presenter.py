@@ -1,7 +1,7 @@
 """Answer card for Live answers: story fields built only from numbers and findings Echo already produced.
 
-Sources: Cherry's `cross_team_contributions` (v2) and `survey_trend` (Recognition) metric evidence, cited by at
-least one finding with status "supported"; Vanilla's sentiment counts; Discovery's code-checked findings.
+Sources: Data Builder's `cross_team_contributions` (v2) and `survey_trend` (Recognition) metric evidence, cited by at
+least one finding with status "supported"; Text Builder's sentiment counts; Discovery's code-checked findings.
 The UI only reorders and does arithmetic on these numbers; it never queries the database. A missing source
 omits its fields. Wording is a fixed template, never model output, so Demo and Live cards look alike.
 """
@@ -56,7 +56,7 @@ def _survey(artifact, supported, team):
 
 
 def _voice(artifact, supported):
-    """Vanilla's counts for the latest group (Recognition preferred), only from a report a supported finding cites."""
+    """Text Builder's counts for the latest group (Recognition preferred), only from a report a supported finding cites."""
     rows = [r for cid, report in (artifact.get("sentiment") or {}).items() if cid in supported and isinstance(report, dict)
             for r in report.get("rows") or [] if _num(r, "Eligible_Comments") and _num(r, "positive_percent") is not None
             and _num(r, "negative_percent") is not None]
@@ -174,9 +174,9 @@ def live_story(artifact):
                     f"The records and the survey point the same way: {recognized_pct:.0f}% recognized by a manager, "
                     f"{favorable:.0f}% favorable in the Recognition survey.")
             story["triangle"] = {
-                "work": {"value": str(total), "label": "contributions to other teams", "tone": "neutral", "agent": "Cherry"},
-                "feedback": {"value": f"{recognized_pct:.0f}%", "label": "of that work recognized by a manager", "tone": feedback_tone, "agent": "Cherry"},
-                "voice": {"value": f"{favorable:.0f}%", "label": "say recognition is good", "tone": voice_tone, "agent": "Cherry"},
+                "work": {"value": str(total), "label": "contributions to other teams", "tone": "neutral", "agent": "DataBuilder"},
+                "feedback": {"value": f"{recognized_pct:.0f}%", "label": "of that work recognized by a manager", "tone": feedback_tone, "agent": "DataBuilder"},
+                "voice": {"value": f"{favorable:.0f}%", "label": "say recognition is good", "tone": voice_tone, "agent": "DataBuilder"},
                 "agreement": "conflict" if conflict else "aligned", "note": f"{note} {found}" if found else note}
 
         watch = [{"metric": "Cross-team work unnoticed", "baseline": f"{100 * unnoticed / total:.0f}%", "goal": "lower each quarter"}]

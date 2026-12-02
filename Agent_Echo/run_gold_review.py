@@ -1,7 +1,7 @@
-"""M1: run the frozen gold reviewer cases through ZeroSugar (results label it "v8", as in the earlier v7/v8 comparison).
+"""M1: run the frozen gold reviewer cases through Verifier (results label it "v8", as in the earlier v7/v8 comparison).
 
 LIVE MODE MAKES MODEL API CALLS with the selected profile's credentials (from .env). Only
-ZeroSugar runs; Original, Vanilla and the specialists are not called. Each review gets its own
+Verifier runs; Orchestrator, Text Builder and the specialists are not called. Each review gets its own
 budget. Results are written after every review, so an interrupted run keeps its progress.
 
     python gold_cases.py                                     # once: build reports_gold/cases.json
@@ -15,7 +15,7 @@ from pathlib import Path
 from agents.connections import DEFAULT_CONFIG, ModelRegistry
 from agents.execution_log import RunLog, record, error_summary
 from agents.runtime import RunBudget
-from agents.zero_sugar import ZeroSugarAgent, ReviewRepairNeeded
+from agents.verifier import VerifierAgent, ReviewRepairNeeded
 from gold_cases import CASEBOOK_HASHES, CASEBOOK_SHA256, OUTPUT as CASES, prepared_reviewer
 import argparse
 import json
@@ -25,7 +25,7 @@ import time
 HERE = Path(__file__).resolve().parent
 DATABASE = HERE / "data" / "echo.db"
 LOGS = HERE / "reports" / "logs"
-REVIEWERS = {"v8": ZeroSugarAgent}
+REVIEWERS = {"v8": VerifierAgent}
 MODEL_CALLS, SECONDS = 8, 600   # per review: two phases, three attempts each, the shared extra attempt
 
 
@@ -84,7 +84,7 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", required=True, help="Model profile for ZeroSugar, e.g. apinex_test or apinex_gemini_test.")
+    parser.add_argument("--profile", required=True, help="Model profile for Verifier, e.g. apinex_test or apinex_gemini_test.")
     parser.add_argument("--cases", default=",".join(f"B{i}" for i in range(1, 17)), help="Comma-separated, default B1-B16.")
     parser.add_argument("--versions", default="v8", help="Result label; only v8 exists now.")
     parser.add_argument("--repeats", type=int, default=1, help="Runs per case and version (default 1).")
@@ -133,7 +133,7 @@ def main(argv=None):
             for index, (case, version, repeat) in enumerate(steps, 1):
                 print(f"[{index}/{len(steps)}] {case} {version} repeat {repeat} ...", end=" ", flush=True)
                 record("gold_review_started", case=case, agent_version=version, repeat=repeat)
-                outcome = run_one({**data["cases"][case], "question": data["question"]}, version, registry.get("ZeroSugar"))
+                outcome = run_one({**data["cases"][case], "question": data["question"]}, version, registry.get("Verifier"))
                 results["runs"].append({"case": case, "agent_version": version, "profile": args.profile,
                                         "repeat": repeat, **outcome})
                 save(output, results)

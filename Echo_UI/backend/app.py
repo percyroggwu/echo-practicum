@@ -603,7 +603,7 @@ def start_run(request: RunRequest):
         if recording and (RUNS / recording["run_id"] / "artifact.json").is_file():
             return replay_run(run_id, path, request, recording)
         return offline_run(run_id, path, request)
-    command = [str(PYTHON if PYTHON.is_file() else sys.executable), "-u", "run_agent.py", "original",
+    command = [str(PYTHON if PYTHON.is_file() else sys.executable), "-u", "run_agent.py", "orchestrator",
                "--manager", request.manager_id, "--start", request.start_date, "--end", request.end_date,
                "--output", str(path / "artifact.json"), "--charts-dir", str(path / "charts")]
     if DISCOVERY:
@@ -771,7 +771,7 @@ def with_drawn_rows(artifact):
 
 
 def chart_table(run_id, source_id):
-    """The rows behind one of a run's charts (as drawn, after Lime's prep), limited to the columns that chart plots (never other fields)."""
+    """The rows behind one of a run's charts (as drawn, after Visualizer's prep), limited to the columns that chart plots (never other fields)."""
     artifact = read_json(run_dir(run_id) / "artifact.json") or {}
     charts = (artifact.get("visualization") or {}).get("charts") or []
     spec = next((c for c in charts if c.get("source_id") == source_id), None)
@@ -825,7 +825,7 @@ def chart_story(spec, artifact, info, x_col, y_col, series_col, bar):
         if lines:
             sections.append((heading, lines, True))
     footer = (("Not fully verified: read with care. " if not verified else "Demo answer: numbers recomputed from the data. "
-               if (info or {}).get("mode") == "offline" else "Checked by the Reviewer, Echo's fact-checker, before release. ")
+               if (info or {}).get("mode") == "offline" else "Checked by the Verifier, Echo's fact-checker, before release. ")
               + "Team-level numbers only; no individual survey responses.")
     return sections, footer
 
@@ -1731,7 +1731,7 @@ def build_presentation(manager, results, summary=None):
                 bullets(slide, 0.67, 4.15 if has_chart else 3.7, left_w, 2.2 if has_chart else 2.6, rest, colour, size=14 if has_chart else 16)
             verified = (a.get("verification") or {}).get("decision") == "accept"
             check = ("Not fully verified: read with care" if not verified else "✓ Demo: numbers recomputed from the data"
-                     if (meta or {}).get("mode") == "offline" else "✓ Checked by the Reviewer, Echo's fact-checker")
+                     if (meta or {}).get("mode") == "offline" else "✓ Checked by the Verifier, Echo's fact-checker")
             text(slide, 0.67, 6.45, left_w, 0.3, check, size=11, colour=PPT_MUTED)
             if has_chart:
                 box(slide, 5.95, 1.85, 6.72, 4.85, fill="FFFFFF", line=PPT_LINE, radius=0.05)

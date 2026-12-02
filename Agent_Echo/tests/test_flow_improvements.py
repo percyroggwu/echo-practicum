@@ -5,15 +5,15 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from agents import AccessScope, OriginalAgent, ZeroSugarAgent
+from agents import AccessScope, OrchestratorAgent, VerifierAgent
 from agents.execution_log import RunLog
 from agents.findings import cited_findings, clarification_question, normalize_citations
 from agents.metrics import MetricCatalog
 from agents.model import ModelTurn, ScriptedDemoModel
 from agents.runtime import Specialist, function_tool, RunBudget, AgentRunError, AgentResult, reject_calls
 from agents.tools import SQLReader
-from agents.zero_sugar import DIMENSIONS
-from agents.cherry import CherryAgent
+from agents.verifier import DIMENSIONS
+from agents.data_builder import DataBuilderAgent
 from test_agents import DATABASE, live_fixture, fixture_specialist, SequenceModel, tool_turn, completeness_turn, assertion_reviews
 
 
@@ -41,9 +41,9 @@ def plan(numbers=True, text=False, chart=False, question=None, metric="none", di
                                     "subject_kind": "team", "subject_names": [], "period_hint": None, "focus_hint": None})
 
 
-class FixtureCherry(Specialist):
-    numeric_coverage = CherryAgent.numeric_coverage
-    has_pending_work = CherryAgent.has_pending_work
+class FixtureDataBuilder(Specialist):
+    numeric_coverage = DataBuilderAgent.numeric_coverage
+    has_pending_work = DataBuilderAgent.has_pending_work
     def __init__(self, database, scope, model, mode, budget=None):
         self.reader = SQLReader(tables(), scope)
         self.metric_calls = 0
@@ -51,7 +51,7 @@ class FixtureCherry(Specialist):
             self.metric_calls += 1
             return MetricCatalog(self.reader).run(metric, dimension)
         definitions = [function_tool("run_metric", "Validated metric", {"metric": {"type": "string"}, "dimension": {"type": ["string", "null"]}})]
-        super().__init__("Cherry", "Use evidence.", model, scope, definitions, {"run_metric": run_metric}, mode, budget)
+        super().__init__("DataBuilder", "Use evidence.", model, scope, definitions, {"run_metric": run_metric}, mode, budget)
 
     def close(self):
         self.reader.close()
@@ -76,7 +76,7 @@ class ReviewModel:
             "finding_reviews": [{"finding_id": b["finding_id"],
                 "decision": "revise" if "fabricated" in b["text"] else "supported",
                 "reason": "Controlled test decision.", "assertions": assertion_reviews(b, evidence=payload.get("evidence"))} for b in payload["findings"]],
-            "repair_targets": [] if outcome == "accept" else ["Lime" if outcome == "chart" else "Original"],
+            "repair_targets": [] if outcome == "accept" else ["Visualizer" if outcome == "chart" else "Orchestrator"],
             "clarification_question": None,
             "correction_reviews": [{"correction_id": item["correction_id"], "status": "resolved",
                                     "reason": "Scripted resolution against the revised fixture."}
@@ -126,7 +126,7 @@ class MetricTests(unittest.TestCase):
     def test_metric_metadata_tampering_is_detected_beyond_sql_replay(self):
         result = MetricCatalog(self.reader).run("cross_team_contributions")
         result["metric_definition"] = "Missing notes prove unfair treatment."
-        verifier = ZeroSugarAgent(SCOPE, ScriptedDemoModel("ZeroSugar"), "offline-unit-test", sql_reader=self.reader)
+        verifier = VerifierAgent(SCOPE, ScriptedDemoModel("Verifier"), "offline-unit-test", sql_reader=self.reader)
         self.assertIn("Metric evidence differs from its validated definition.", verifier.audit("Two [SQL1].", [result]))
 
     def test_survey_dimension_case_and_whitespace_preserve_rows_and_replay(self):
@@ -137,7 +137,7 @@ class MetricTests(unittest.TestCase):
                 result = MetricCatalog(self.reader).run("survey_trend", dimension)
                 self.assertEqual(result["rows"], expected)
                 self.assertEqual(result["metric_version"], 2)
-                verifier = ZeroSugarAgent(SCOPE, None, sql_reader=self.reader)
+                verifier = VerifierAgent(SCOPE, None, sql_reader=self.reader)
                 self.assertEqual(verifier.audit("Survey results [" + result["citation_id"] + "].", [result]), [])
         for dimension in ("Recognitio", "Unknown", "Recognition' OR 1=1 --"):
             self.assertEqual(MetricCatalog(self.reader).run("survey_trend", dimension)["rows"], [])
@@ -166,7 +166,7 @@ class ClosingTests(unittest.TestCase):
                 self_payload = json.loads(history[-1]["content"].split("\n", 1)[1])
                 row = self_payload["evidence"][0]["rows"][0]
                 return ModelTurn(text=f"Mean {row['Mean_Score']} from {row['Responses']} responses [SQL1].")
-        agent = fixture_specialist("Cherry", "Use evidence.", EvidenceModel(), SCOPE, [], {})
+        agent = fixture_specialist("DataBuilder", "Use evidence.", EvidenceModel(), SCOPE, [], {})
         result = agent.run("Show survey scores.", initial_evidence=[evidence])
         self.assertEqual(result.answer, "Mean 3.53 from 32 responses [SQL1].")
         self.assertEqual(result.evidence, [evidence])
@@ -196,7 +196,7 @@ class ClosingTests(unittest.TestCase):
                 self.last_instructions = instructions
                 return super().respond(instructions, history, tools, require_tool)
         model = Observed(turns)
-        agent = fixture_specialist("Cherry", "", model, SCOPE, [{"name": "query"}],
+        agent = fixture_specialist("DataBuilder", "", model, SCOPE, [{"name": "query"}],
                            {"query": lambda index: {"citation_id": f"SQL{index+1}"}})
         result = agent.run("Query and finish.")
         self.assertEqual(result.answer, "Evidence is available [SQL6].")
@@ -209,22 +209,22 @@ class ClosingTests(unittest.TestCase):
         def query():
             calls.append(1)
             return {"citation_id": "SQL1"}
-        result = fixture_specialist("Cherry", "", model, SCOPE, [{"name": "query"}], {"query": query}).run("Count.")
+        result = fixture_specialist("DataBuilder", "", model, SCOPE, [{"name": "query"}], {"query": query}).run("Count.")
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(result.evidence), 1)
 
 
 class OutcomeTests(unittest.TestCase):
     def test_survey_plan_repairs_nonexistent_dimension_before_preparing_metric(self):
-        with patch("agents.original.CherryAgent", FixtureCherry):
+        with patch("agents.orchestrator.DataBuilderAgent", FixtureDataBuilder):
             coordinator = SequenceModel([plan(metric="survey_trend", dimension="quarter"),
                                          plan(metric="survey_trend", dimension=" recognition ")])
-            agent = OriginalAgent(DATABASE, SCOPE, lambda name: coordinator, "offline-unit-test")
+            agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: coordinator, "offline-unit-test")
             agent.budget = RunBudget()
             try:
                 result = agent.plan("Show Recognition scores by quarter.")
                 self.assertEqual(result["metrics"][0]["dimension"], "Recognition")
-                self.assertEqual(agent.specialists["Cherry"].metric_calls, 0)
+                self.assertEqual(agent.specialists["DataBuilder"].metric_calls, 0)
             finally:
                 agent.close()
 
@@ -235,34 +235,34 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(clarification_question("None of the dates are given; which quarter?"),
                          "None of the dates are given; which quarter?")
         model = SequenceModel([plan(False, False, False, "None")])
-        agent = OriginalAgent(DATABASE, SCOPE, lambda name: model, "offline-unit-test")
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: model, "offline-unit-test")
         agent.budget = RunBudget()
         self.assertIsNone(agent.plan("Explain the boundary.")["clarification_question"])
 
     def test_chart_without_numbers_is_normalized_without_spending_an_attempt(self):
         model = SequenceModel([plan(False, True, True)])   # one response only: a rejection would fail
-        agent = OriginalAgent(DATABASE, SCOPE, lambda name: model, "offline-unit-test")
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: model, "offline-unit-test")
         agent.budget = RunBudget()
         result = agent.plan("Summarize the comments.")
         self.assertEqual((result["include_chart"], result["needs_text"]), (False, True))
 
     def workflow(self, outcomes, texts, chart=False, prepared=False):
-        coordinator = SequenceModel([plan(chart=chart, metric="cross_team_contributions" if prepared else "none"), tool_turn("ask_cherry", {"question": "Count distinct cross-team contributions."})]
+        coordinator = SequenceModel([plan(chart=chart, metric="cross_team_contributions" if prepared else "none"), tool_turn("ask_data_builder", {"question": "Count distinct cross-team contributions."})]
                                     + [ModelTurn(text=text) for text in texts])
         reviewer = ReviewModel(outcomes)
-        cherry = SequenceModel([tool_turn("run_metric", {"metric": "cross_team_contributions", "dimension": None}),
+        data_builder = SequenceModel([tool_turn("run_metric", {"metric": "cross_team_contributions", "dimension": None}),
                                 ModelTurn(text="Two distinct contributions [SQL1].")])
         if prepared:
-            cherry = SequenceModel([ModelTurn(text="Two distinct contributions [SQL1].")])
+            data_builder = SequenceModel([ModelTurn(text="Two distinct contributions [SQL1].")])
         requested = []
         def factory(name):
             requested.append(name)
-            if name == "Original": return coordinator
-            if name == "Cherry": return cherry
-            if name == "ZeroSugar": return reviewer
-            if name == "Lime" and chart: return ScriptedDemoModel("Lime")
+            if name == "Orchestrator": return coordinator
+            if name == "DataBuilder": return data_builder
+            if name == "Verifier": return reviewer
+            if name == "Visualizer" and chart: return ScriptedDemoModel("Visualizer")
             raise AssertionError("Unneeded role constructed: " + name)
-        return OriginalAgent(DATABASE, SCOPE, factory, "offline-unit-test"), reviewer, requested
+        return OrchestratorAgent(DATABASE, SCOPE, factory, "offline-unit-test"), reviewer, requested
 
 
 
@@ -271,7 +271,7 @@ class OutcomeTests(unittest.TestCase):
 
 
     def test_unsafe_package_cannot_release_partial_findings(self):
-        with patch("agents.original.CherryAgent", FixtureCherry):
+        with patch("agents.orchestrator.DataBuilderAgent", FixtureDataBuilder):
             agent, reviewer, requested = self.workflow(["unsafe"] * 4, ["Two contributions [SQL1]."] * 4)
             try:
                 result = agent.run("Count.")
@@ -292,10 +292,10 @@ class OutcomeTests(unittest.TestCase):
         def factory(name):
             requested.append(name)
             return model
-        agent = OriginalAgent(DATABASE, SCOPE, factory, "offline-unit-test")
+        agent = OrchestratorAgent(DATABASE, SCOPE, factory, "offline-unit-test")
         result = agent.run("Check recognition.")
         self.assertEqual(result.status, "needs_clarification")
-        self.assertEqual(requested, ["Original"])
+        self.assertEqual(requested, ["Orchestrator"])
 
 
 

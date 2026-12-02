@@ -18,7 +18,7 @@ Current review contract, 2026-10-27: [review-v3 correction judgments](../Agent_E
 
 A local web interface for the Echo multi-agent prototype. Echo's agents are not modified: every
 analysis runs `Agent_Echo/run_agent.py` as a subprocess, so the console gets exactly the same scope
-checks, evidence rules and ZeroSugar verification as the terminal. Progress streams to the browser
+checks, evidence rules and Verifier verification as the terminal. Progress streams to the browser
 from Echo's own JSONL execution log.
 
 ## Run it
@@ -62,10 +62,10 @@ checks (see [the testing guide](../Agent_Echo/TESTING_AND_RAG.md#ui-question-sta
 - **Live agent pipeline** — the five agents light up as the execution log streams in, with a
   readable event timeline. Offline demos and finished runs can be replayed.
 - **Cited answers** — `[SQL1]` / `[survey:CMT…]` citations open the exact query and result rows
-  or the anonymous comment in a side panel. Findings show ZeroSugar's supported/withheld status.
+  or the anonymous comment in a side panel. Findings show Verifier's supported/withheld status.
 - **Evidence, charts, review, sentiment** — SQL with copy and CSV export, interactive charts built
-  from Lime's evidence-bound chart specs (plus Lime's own SVG/CSV files), the seven rubric ratings,
-  and stacked sentiment percentages when Vanilla's classifier ran.
+  from Visualizer's evidence-bound chart specs (plus Visualizer's own SVG/CSV files), the seven rubric ratings,
+  and stacked sentiment percentages when Text Builder's classifier ran.
 - **Runs** — searchable history, delete, and side-by-side comparison of two runs (for example, the
   same question on two models).
 - **Your team panel (manager view)** — one slide-out panel with four tabs: *What changed* (latest survey

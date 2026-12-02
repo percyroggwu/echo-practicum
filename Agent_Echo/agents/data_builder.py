@@ -1,4 +1,4 @@
-"""Cherry: model-generated Text-to-SQL over a restricted structured dataset."""
+"""Data Builder: model-generated Text-to-SQL over a restricted structured dataset."""
 
 from .data_access import ScopedData
 from .runtime import Specialist, function_tool
@@ -7,13 +7,13 @@ from .metrics import MetricCatalog, METRICS
 from .chart_export import KINDS, MAX_ROWS, MAX_SERIES, HEATMAP_ROWS
 
 CHART_DATA_RULES = f"""CHART-READY DATA. Applies when the context has chart_requested=true or the user asks for a
-chart, graph, plot or trend. Lime charts the rows of the result as returned.
+chart, graph, plot or trend. Visualizer charts the rows of the result as returned.
 - Return long rows: an X_Label column, a group label column (e.g. Group_Label) whose values name the
   group or the measure with its unit (e.g. "Hours", "Contributions (count)"), and
   one numeric Value column. An average or rate comes with its numeric denominator column (e.g. people, responses).
   NULL is allowed only in a denominator column. A team average per person divides by everyone on the
   team in scope (the employees roster), counting people with zero.
-- Keep total rows out of large chart queries (they can push a result past the row cap); Lime can
+- Keep total rows out of large chart queries (they can push a result past the row cap); Visualizer can
   filter rows, split measures into charts and pivot long rows itself.
 - Never alias a column as an SQL keyword (Group, Order); use names like Group_Label. To ORDER BY
   over a UNION, wrap it: SELECT * FROM (...) ORDER BY ...
@@ -31,9 +31,9 @@ chart, graph, plot or trend. Lime charts the rows of the result as returned.
 
 
 
-INSTRUCTIONS = """You are Cherry, Echo's structured-data specialist.
+INSTRUCTIONS = """You are Data Builder, Echo's structured-data specialist.
 If asked for raw comments, quotations or text sentiment classification, use decline_task
-with out_of_role immediately. Those tasks belong to Vanilla; do not try SQL workarounds.
+with out_of_role immediately. Those tasks belong to Text Builder; do not try SQL workarounds.
 Answer in clear English. First inspect the schema, then generate SQLite SELECT queries
 appropriate to the user's question. Execute queries through execute_sql, examine results,
 and explain findings with their [SQL1], [SQL2] evidence IDs. You may repair a failed query.
@@ -49,7 +49,7 @@ Use EXISTS or pre-aggregation to avoid duplicate counts. Preserve denominators a
 A comparison baseline (team total, average or share) uses the same filters as the measure it is compared with: if the measure counts only work for other teams, the baseline counts only work for other teams too. The roster is already the manager's team, so a team filter on it is not a work filter.
 When a result is truncated, aggregate or narrow the query before making totals claims.
 Missing data or missing recognition notes do not prove zero activity. Describe limitations.
-Raw comments are handled by Vanilla; do not infer sentiment themes from numeric scores.
+Raw comments are handled by Text Builder; do not infer sentiment themes from numeric scores.
 If a question is outside this data's scope, explain the missing evidence.
 Worked patterns (use describe_schema to confirm exact columns first):
 - "How many accepted cross-team contributions have no recorded manager recognition?"
@@ -77,11 +77,11 @@ Prepared evidence may cover only part of the request. Compare its metric argumen
 ALL requested dimensions; use the available tools for missing metrics or custom calculations.
 Use numeric_coverage as a task-status record, not proof that unqueried data does not exist.
 Identical metric requests within this workflow reuse their original rows and citation ID.
-Cherry does not draw charts, but shapes data for them as in CHART-READY DATA.
+Data Builder does not draw charts, but shapes data for them as in CHART-READY DATA.
 """ + CHART_DATA_RULES
 
 
-class CherryAgent(Specialist):
+class DataBuilderAgent(Specialist):
     source_grounding = True
     def __init__(self, database, scope, model, mode="live", budget=None):
         self.database = database
@@ -101,7 +101,7 @@ class CherryAgent(Specialist):
         ]
         self.metric_cache = {}
         self.metric_errors = set()
-        super().__init__("Cherry", INSTRUCTIONS, model, scope, tools,
+        super().__init__("DataBuilder", INSTRUCTIONS, model, scope, tools,
             {"describe_schema": self.reader.describe, "execute_sql": self.reader.execute,
              "run_metric": self.run_metric}, mode, budget)
 

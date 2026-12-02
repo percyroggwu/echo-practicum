@@ -1,13 +1,13 @@
 import { BarChart3, Compass, Database, MessageSquareText, ShieldCheck, Workflow, type LucideIcon } from 'lucide-react'
 
-export type AgentName = 'Original' | 'Cherry' | 'Vanilla' | 'Lime' | 'ZeroSugar' | 'Discovery'
+export type AgentName = 'Orchestrator' | 'DataBuilder' | 'TextBuilder' | 'Visualizer' | 'Verifier' | 'Discovery'
 
 export const AGENTS: { name: AgentName; label: string; role: string; detail: string; color: string; icon: LucideIcon }[] = [
-  { name: 'Original', label: 'Coordinator', role: 'Coordinator', detail: 'Plans the work, delegates and writes the cited answer.', color: 'var(--color-original)', icon: Workflow },
-  { name: 'Cherry', label: 'Text-to-SQL', role: 'Text-to-SQL', detail: 'Turns questions into scoped SQL over the HR and operations tables.', color: 'var(--color-cherry)', icon: Database },
-  { name: 'Vanilla', label: 'Text analyst', role: 'Text RAG & sentiment', detail: 'Retrieves anonymous comments and labels survey sentiment.', color: 'var(--color-vanilla)', icon: MessageSquareText },
-  { name: 'Lime', label: 'Chart builder', role: 'Charts', detail: 'Chooses evidence-bound charts, or explains why none fits.', color: 'var(--color-lime)', icon: BarChart3 },
-  { name: 'ZeroSugar', label: 'Reviewer', role: 'Reviewer', detail: 'Checks citations, scope, SQL replay and rates the answer.', color: 'var(--color-zerosugar)', icon: ShieldCheck },
+  { name: 'Orchestrator', label: 'Orchestrator', role: 'Plans and answers', detail: 'Plans the work, delegates and writes the cited answer.', color: 'var(--color-orchestrator)', icon: Workflow },
+  { name: 'DataBuilder', label: 'Data Builder', role: 'Text-to-SQL', detail: 'Turns questions into scoped SQL over the HR and operations tables.', color: 'var(--color-data-builder)', icon: Database },
+  { name: 'TextBuilder', label: 'Text Builder', role: 'Text RAG & sentiment', detail: 'Retrieves anonymous comments and labels survey sentiment.', color: 'var(--color-text-builder)', icon: MessageSquareText },
+  { name: 'Visualizer', label: 'Visualizer', role: 'Charts', detail: 'Chooses evidence-bound charts, or explains why none fits.', color: 'var(--color-visualizer)', icon: BarChart3 },
+  { name: 'Verifier', label: 'Verifier', role: 'Fact-check', detail: 'Checks citations, scope, SQL replay and rates the answer.', color: 'var(--color-verifier)', icon: ShieldCheck },
 ]
 
 /** The sixth agent. It is not in AGENTS: the stage adds it only when the run's events name it (see events.ts). */

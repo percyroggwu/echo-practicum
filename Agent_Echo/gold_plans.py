@@ -33,7 +33,7 @@ def load(path=CASEBOOK):
 
 
 def observed(plan):
-    """The compared view of a final plan from OriginalAgent.plan()."""
+    """The compared view of a final plan from OrchestratorAgent.plan()."""
     return {**{k: plan[k] for k in FIELDS[:4]}, "clarify": plan["clarification_question"] is not None,
             "metrics": sorted([r["metric"], r["dimension"]] for r in plan["metrics"])}
 

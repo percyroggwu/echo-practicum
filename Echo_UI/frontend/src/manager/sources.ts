@@ -40,11 +40,11 @@ export function runOutcomes(meta: RunMeta, artifact: Artifact): { agents: Partia
       : 'Did not fully verify this answer'
   return {
     agents: {
-      Original: 'Wrote the brief',
-      Cherry: `${plural(queries.length, 'query', 'queries')} on your team's records`,
-      Vanilla: usedSurvey ? "Added your team's survey results" : 'Not needed for this question',
-      Lime: charts ? plural(charts, 'chart') : 'No chart needed',
-      ZeroSugar: checker,
+      Orchestrator: 'Wrote the brief',
+      DataBuilder: `${plural(queries.length, 'query', 'queries')} on your team's records`,
+      TextBuilder: usedSurvey ? "Added your team's survey results" : 'Not needed for this question',
+      Visualizer: charts ? plural(charts, 'chart') : 'No chart needed',
+      Verifier: checker,
     },
     headline: `Done · ${plural(queries.length, 'query', 'queries')} on your records · ${demo ? 'numbers recomputed' : accepted ? `${plural(claims, 'claim')} fact-checked` : 'see Limitations'}`,
   }

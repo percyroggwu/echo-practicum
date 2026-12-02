@@ -1,4 +1,4 @@
-"""Lime: an independent model chooses evidence-bound indicator charts."""
+"""Visualizer: an independent model chooses evidence-bound indicator charts."""
 
 from dataclasses import dataclass, asdict, field
 import json
@@ -12,12 +12,12 @@ from .capture import checkpoint, checkpoint_progress
 from .policies import with_policies
 from .validation import ValidationError, repair_feedback, rejection_diagnostic
 
-INSTRUCTIONS = """You are Lime, Echo's indicator-visualization specialist.
+INSTRUCTIONS = """You are Visualizer, Echo's indicator-visualization specialist.
 Use decline_task for a non-chart task or a requested chart outside the supported source
 contract; do not fabricate numeric evidence. When no chart was requested, a useful decision
 not to add an optional chart is still submit_visuals with charts=[], not a task decline.
-Your input is the manager question, the candidate answer, Cherry's scoped SQL evidence and optional
-review feedback. Decide yourself whether a chart helps answer this question. Original
+Your input is the manager question, the candidate answer, Data Builder's scoped SQL evidence and optional
+review feedback. Decide yourself whether a chart helps answer this question. Orchestrator
 does not choose chart types, axes or indicators. Read the numeric SQL rows before deciding.
 Use submit_visuals to return zero to three charts and a concrete reason. Each chart must
 reference one existing SQL citation and exact column names. You cannot query the database,
@@ -26,6 +26,7 @@ external images. A deterministic exporter will draw the referenced rows after re
 Choose the chart kind from the Chart rules below. Split metrics with DIFFERENT units into
 separate charts; series that share one unit and value column go in one chart. Preserve the exact
 team/period, denominators and units. One person's own total and a team average per person are the same unit (a person's total is that person's per-person value), so they share one y axis. Use series only for a real column, such as Team.
+When review feedback objects to units on a shared axis, you may make the unit visible in the series labels or axis label, draw the series as separate charts (prep where/in keeps one label per chart), or keep the plan and state why in your reason; a chart has one y axis only.
 Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a roster, count or average built from it covers the team, never the whole company.
 Do not turn retrieved comments or cosine similarity into sentiment percentages or business
 indicators. Never chart a truncated result, identify anonymous respondents, rank employee
@@ -38,7 +39,7 @@ Examples (column names apply only if present in the supplied SQL rows):
    line; x=Survey_Date, y=Mean_Score, series=Team, unit=Score (1-5), denominator=Responses.
 2. Recorded contributions by beneficiary team: SQL2 with Beneficiary_Team and Count ->
    bar; x=Beneficiary_Team, y=Count, series=null, unit=Contributions, denominator=null.
-3. Program participation rates: require a rate computed by Cherry and its denominator;
+3. Program participation rates: require a rate computed by Data Builder and its denominator;
    do not derive a rate here or confuse eligible records with unique employees.
 4. Anonymous comment examples only, no chart requested -> charts=[]; explain that no indicator table exists.
 5. A causal question -> do not choose a title that asserts causation or measured real impact.
@@ -47,7 +48,7 @@ chart relates to the question, or what evidence is missing. A failed schema chec
 feedback: correct the plan using existing rows, never disguise an unsupported indicator.
 """ + f"""Chart rules: supported kinds are {', '.join(KINDS)}. line: an ordered temporal trend (x must match
 YYYY-MM-DD, YYYY-MM or YYYY-Qn, one format per chart). bar: category comparison. histogram: a
-distribution over bins Cherry already computed (x = bin label in row order, y = count >= 0, series
+distribution over bins Data Builder already computed (x = bin label in row order, y = count >= 0, series
 null). stacked_bar: parts of a whole per category (series required, y >= 0). scatter: the relation of
 two numeric measures per entity (x and y numeric columns, series optional). bubble: scatter plus a
 third measure as size (size = numeric column >= 0, required). pie: shares of one whole with few
@@ -59,7 +60,7 @@ asks for several measures; when a comparison is asked and the series share one v
 chart with series. Do not repeat a chart or submit it with swapped axes. Never return charts=[] when a
 chart was requested: use decline_task with reason_code out_of_role for an unsupported chart type, or
 insufficient_evidence when the rows cannot be charted (name the missing columns or rows). A histogram is
-never declined as unsupported; if the bins are missing, use insufficient_evidence and say that Cherry
+never declined as unsupported; if the bins are missing, use insufficient_evidence and say that Data Builder
 must bin the values. A NULL denominator means not
 applicable; only a non-null denominator that is negative, non-numeric or 0 where y is present is invalid.
 Before declining, fix the rows with prep (code applies it before validation; row caps apply after it). Each op is {{"op":..}}, at most 4, in order:
@@ -67,7 +68,7 @@ where {{"op":"where","column":"X_Label","not_in":["2026-Q2"]}} drops total rows;
 pivot {{"op":"pivot","label":"Group_Label","value":"Value"}} long to wide (e.g. bubble x=Hours, y=Contributions, size=People)
 unpivot {{"op":"unpivot","columns":["A","B"],"label":"Label","value":"Value"}} wide to long
 select / sort {{"op":"sort","column":"Value","desc":true,"limit":10}}
-Facts list each text column's distinct values and unit kind; copy values exactly. Labels of the same unit kind (e.g. a person's count and a team's count per person) may share one axis. Decline only when no prep yields a valid chart; then state in data_needed which rows Cherry must supply.
+Facts list each text column's distinct values and unit kind; copy values exactly. Labels of the same unit kind (e.g. a person's count and a team's count per person) may share one axis. Decline only when no prep yields a valid chart; then state in data_needed which rows Data Builder must supply.
 Limits, checked by code (the facts block in your input holds the real row, column and distinct-value counts: compare them with these numbers, do not estimate):
 A source has at most {MAX_ROWS} rows; a heatmap source has at most {HEATMAP_ROWS} rows because each row is one cell.
 A non-heatmap chart has at most {MAX_SERIES} series.
@@ -75,7 +76,7 @@ Maximum distinct x categories per kind: {', '.join(f'{kind} {limit}' for kind, l
 The facts block gives, per source, how code will orient a heatmap and whether it fits; judge a heatmap by that entry, not by raw distinct counts.
 Decline with insufficient_evidence only when a limit is really exceeded.
 """
-CHART_RULES_FOR_LIME = INSTRUCTIONS
+CHART_RULES_FOR_VISUALIZER = INSTRUCTIONS
 UNIT_WORDS = {"hours": r"\bhours?\b|\bhrs\b", "percent": r"%|\bpercent(age)?\b|\brates?\b|\bshares?\b",
               "score": r"\bscores?\b|\bratings?\b",
               "count": r"\bcounts?\b|\bcontributions?\b|\bnumber of\b|\bsubmissions?\b"}  # whole words: team names must not match
@@ -141,7 +142,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
         if not isinstance(chart, dict) or set(chart) != CHART_FIELDS:
             raise ValueError("Chart fields differ from the required schema.")
         if chart["kind"] not in KINDS:
-            raise ChartError(f"charts[{index}].kind={chart['kind']!r} is unsupported; supported kinds: {', '.join(KINDS)}.", "Lime")
+            raise ChartError(f"charts[{index}].kind={chart['kind']!r} is unsupported; supported kinds: {', '.join(KINDS)}.", "Visualizer")
         for key in CHART_FIELDS - {"series", "denominator", "size", "prep"}:
             if not isinstance(chart[key], str) or not 1 <= len(chart[key].strip()) <= 160:
                 raise ValueError("Chart references and labels must be nonempty bounded strings.")
@@ -155,21 +156,21 @@ def validate_visuals(plan, evidence, scope, failed=None):
         if kind != "bubble" and chart["size"]:
             spec.append(f"size must be null for {kind} (only bubble uses it)")
         if spec:
-            raise ChartError(f"charts[{index}]: " + "; ".join(spec) + ".", "Lime")
+            raise ChartError(f"charts[{index}]: " + "; ".join(spec) + ".", "Visualizer")
         source = sources.get(chart["source_id"])
-        if source is None or "sql" not in source or source.get("producer") != "Cherry" or source.get("scope") != scope.__dict__:
-            raise ValidationError("visual_source", f"charts[{index}].source_id", "Select existing SQL evidence produced by Cherry in the authorized scope.", item_index=index)
+        if source is None or "sql" not in source or source.get("producer") != "DataBuilder" or source.get("scope") != scope.__dict__:
+            raise ValidationError("visual_source", f"charts[{index}].source_id", "Select existing SQL evidence produced by Data Builder in the authorized scope.", item_index=index)
         rows = source_rows(source)
         if source.get("truncated_chart") or (source.get("truncated") and "chart_rows" not in source) or not isinstance(rows, list) or not rows:
             raise ChartError(f"charts[{index}]: {chart['source_id']} must have complete rows (truncated={bool(source.get('truncated_chart') or source.get('truncated'))}, "
-                             f"rows={len(rows) if isinstance(rows, list) else 'invalid'}); ask Cherry to aggregate or filter larger results.", "Cherry")
+                             f"rows={len(rows) if isinstance(rows, list) else 'invalid'}); ask Data Builder to aggregate or filter larger results.", "DataBuilder")
         if any(not isinstance(row, dict) for row in rows):
             raise ValueError(f"charts[{index}]: every source row must be an object.")
         rows = apply_prep(rows, chart["prep"])
         cap = HEATMAP_ROWS if kind == "heatmap" else MAX_ROWS  # a heatmap is one row per cell; the cap applies to the prepared rows
         if len(rows) > cap:
             raise ChartError(f"charts[{index}]: {chart['source_id']} must have 1-{cap} complete rows after prep (rows={len(rows)}, truncated=False). "
-                             "Filter or aggregate with prep (where, sort with limit), or ask Cherry to aggregate larger results.", "Cherry")
+                             "Filter or aggregate with prep (where, sort with limit), or ask Data Builder to aggregate larger results.", "DataBuilder")
         if kind == "heatmap" and all(chart[k] in rows[0] for k in ("x", "series")) and                 len({str(r.get(chart["x"])) for r in rows}) < len({str(r.get(chart["series"])) for r in rows}):
             # Orientation is presentation, not data: the larger category goes on x (live run 2026-11-28 declined 31 teams as series).
             chart["x"], chart["series"] = chart["series"], chart["x"]
@@ -183,9 +184,9 @@ def validate_visuals(plan, evidence, scope, failed=None):
             if not any(chart[key] in row for row in rows):
                 # The submitted value is model text (it was a sentence naming an employee once): never echo it.
                 raise ChartError(f"charts[{index}].{key} is not a column of {chart['source_id']}. Available columns: {sorted(rows[0])}. "
-                                 "series, denominator and size must be exact column names or null, never prose.", "Lime")
+                                 "series, denominator and size must be exact column names or null, never prose.", "Visualizer")
         if not xy and any(token in chart["y"].lower() for token in ("percent", "rate", "mean", "avg")) and not chart["denominator"]:
-            raise ChartError(f"charts[{index}].denominator is null but y={chart['y']!r} is a rate/mean; name the source denominator column.", "Lime")
+            raise ChartError(f"charts[{index}].denominator is null but y={chart['y']!r} is a rate/mean; name the source denominator column.", "Visualizer")
         problems = []
         def flag(message, found):
             if found:
@@ -194,7 +195,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
             flag(f"column {chart[key]!r} ({key}) is absent", [i for i, row in enumerate(rows) if chart[key] not in row])
         if problems:
             problems.append("a column present in only some rows usually means mixed row types (e.g. monthly rows plus total rows); filter them with prep where, or re-query")
-            raise ChartError(f"charts[{index}]: " + "; ".join(problems) + ".", "Cherry")
+            raise ChartError(f"charts[{index}]: " + "; ".join(problems) + ".", "DataBuilder")
         values, keys, groups, categories, formats, bad = [], set(), set(), set(), set(), {}
         dup, bad_x, bad_y, bad_den, bad_neg, bad_size, long_label, plotted = [], [], [], [], [], [], [], 0
         for position, row in enumerate(rows):
@@ -261,7 +262,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
             column = chart[key]
             names = {str(row[column]) for row in rows} if column else set()
             # shortcut: keyword/column-name heuristic on the x/series labels; misses unit words outside UNIT_WORDS and
-            # needs a per-row unit column to be exact. Upgrade if Cherry adds a unit column.
+            # needs a per-row unit column to be exact. Upgrade if Data Builder adds a unit column.
             # One unit kind per label, first match wins: "Contribution hours" is hours, not hours and count.
             unit_of = {name: next((k for k, word in UNIT_WORDS.items() if re.search(word, name, re.I)), None) for name in names}
             kinds = set(unit_of.values())
@@ -282,7 +283,7 @@ def validate_visuals(plan, evidence, scope, failed=None):
             problems.append(f"{len(categories)} x categories exceed the {kind} maximum of {KINDS[kind]}")
         if problems:
             # The rows are fine when only a scatter/bubble series count is wrong: the spec is.
-            owner = "Lime" if xy and len(problems) == 1 and "series exceed" in problems[0] else "Cherry"
+            owner = "Visualizer" if xy and len(problems) == 1 and "series exceed" in problems[0] else "DataBuilder"
             raise ChartError(f"charts[{index}] on {chart['source_id']}: " + "; ".join(problems) + ".", owner)
     errors = {}
     for index, chart in enumerate(plan["charts"]):
@@ -294,9 +295,9 @@ def validate_visuals(plan, evidence, scope, failed=None):
         for i, earlier in enumerate(plan["charts"][:j]):
             if j not in errors and i not in errors and earlier["source_id"] == later["source_id"] and earlier["series"] == later["series"] and earlier["prep"] == later["prep"]:
                 if (earlier["y"], earlier["x"]) == (later["y"], later["x"]):
-                    errors[j] = ChartError(f"charts[{j}] duplicates charts[{i}] (same source, y, x and series); submit distinct charts.", "Lime")
+                    errors[j] = ChartError(f"charts[{j}] duplicates charts[{i}] (same source, y, x and series); submit distinct charts.", "Visualizer")
                 elif (earlier["y"], earlier["x"]) == (later["x"], later["y"]):
-                    errors[j] = ChartError(f"charts[{j}] repeats charts[{i}] with the axes inverted (x and y swapped); submit distinct charts.", "Lime")
+                    errors[j] = ChartError(f"charts[{j}] repeats charts[{i}] with the axes inverted (x and y swapped); submit distinct charts.", "Visualizer")
     if errors and failed is None:
         raise errors[min(errors)]
     if failed is not None:
@@ -316,7 +317,7 @@ def heatmap_fit(rows, a, b):
 
 
 def source_facts(evidence, roster_size=None):
-    """Code-computed counts per SQL source and the limits the charts are checked against (information for Lime, not a verdict)."""
+    """Code-computed counts per SQL source and the limits the charts are checked against (information for Visualizer, not a verdict)."""
     sources = []
     for item in evidence:
         rows = [row for row in (item.get("chart_rows") if "chart_rows" in item else item.get("rows")) or [] if isinstance(row, dict)]
@@ -325,7 +326,7 @@ def source_facts(evidence, roster_size=None):
             values = [row[name] for row in rows if row.get(name) is not None]
             numeric = bool(values) and all(type(v) in (int, float) for v in values)
             columns[name] = {"type": "numeric" if numeric else "text", "distinct": len({str(v) for v in values})}
-            if not numeric:  # Lime copies these values into prep ops; code names each value's unit kind (information, not a verdict)
+            if not numeric:  # Visualizer copies these values into prep ops; code names each value's unit kind (information, not a verdict)
                 found = list(dict.fromkeys(str(v) for v in values))
                 columns[name]["values"] = found[:20]
                 kinds = {v: next((k for k, word in UNIT_WORDS.items() if re.search(word, v, re.I)), None) for v in found[:20]}
@@ -336,7 +337,7 @@ def source_facts(evidence, roster_size=None):
             if "denom" in name.lower():
                 found = sorted({row[name] for row in rows if type(row.get(name)) in (int, float)})
                 entry["denominator_values"] = {name: found}
-                # Cherry's contract divides a team average per person by the whole roster; Lime picks the source, so it must see the gap.
+                # Data Builder's contract divides a team average per person by the whole roster; Visualizer picks the source, so it must see the gap.
                 if roster_size and found and found != [roster_size]:
                     entry["note"] = (f"Denominator {'/'.join(map(str, found))}; roster in scope {roster_size}. "
                                      f"An average per person over the roster divides by {roster_size}.")
@@ -348,8 +349,8 @@ def source_facts(evidence, roster_size=None):
             "max_x_categories": KINDS}}
 
 
-class LimeAgent:
-    name = "Lime"
+class VisualizerAgent:
+    name = "Visualizer"
 
     def __init__(self, scope, model, mode="live", budget=None, roster_size=None):
         self.scope, self.model, self.mode, self.roster_size = scope, model, mode, roster_size
@@ -373,8 +374,8 @@ class LimeAgent:
 
     def _plan(self, question, answer, evidence, feedback=None):
         self.diagnostics["rejected_attempts"] = []
-        # Do not supply raw passages, retrieval scores or other agents' data to Lime.
-        evidence = [item for item in evidence if item.get("producer") == "Cherry" and "sql" in item]
+        # Do not supply raw passages, retrieval scores or other agents' data to Visualizer.
+        evidence = [item for item in evidence if item.get("producer") == "DataBuilder" and "sql" in item]
         payload = json.dumps({"question": question, "answer": answer, "evidence": evidence, "facts": source_facts(evidence, self.roster_size),
                               "review_feedback": feedback, "scope": self.scope.__dict__}, ensure_ascii=False)
         if len(payload) > 150_000:
@@ -382,12 +383,12 @@ class LimeAgent:
         history, trace, failed, last, partial = [{"role": "user", "content": payload}], [], set(), None, None
         self.diagnostics.pop("failed_charts", None)
 
-        def finish_partial():  # valid charts are kept; the failed ones reach Original/Cherry through the diagnostics
+        def finish_partial():  # valid charts are kept; the failed ones reach Orchestrator/Data Builder through the diagnostics
             plan, errors = partial
             self.diagnostics["failed_charts"] = [{"index": i, "message": str(e), "owner": e.owner} for i, e in errors]
             for entry in self.diagnostics["rejected_attempts"]:
                 entry.update(resolution="accepted_partial_visual_submission")
-            record("visual_plan_partial", agent="Lime", charts=len(plan["charts"]), failed=len(errors))
+            record("visual_plan_partial", agent="Visualizer", charts=len(plan["charts"]), failed=len(errors))
             return VisualizationResult(plan["charts"], plan["reason"], self.mode, trace, diagnostics=self.diagnostics)
         for attempt in range(3):
             self.budget.consume("model")
@@ -398,16 +399,16 @@ class LimeAgent:
                 try:
                     outcome = parse_decline(turn.calls[0].arguments)
                 except (ValueError, TypeError) as error:
-                    record("structured_response_repair", agent="Lime", **error_summary(error))
+                    record("structured_response_repair", agent="Visualizer", **error_summary(error))
                     reject_calls(history, turn, "Provide a valid decline_task reason or submit_visuals.")
                     continue
                 if partial:
                     return finish_partial()
-                record("task_declined", agent="Lime", reason_code=outcome["reason_code"])
+                record("task_declined", agent="Visualizer", reason_code=outcome["reason_code"])
                 return VisualizationResult([], "Task declined: " + outcome["reason"], self.mode, trace,
                                            {"status": "declined", **outcome})
             if len(turn.calls) != 1 or turn.calls[0].name != "submit_visuals":
-                record("structured_response_repair", agent="Lime", reason="expected_one_visual_call")
+                record("structured_response_repair", agent="Visualizer", reason="expected_one_visual_call")
                 reject_calls(history, turn, "Return exactly one submit_visuals call.")
                 continue
             call = turn.calls[0]
@@ -415,7 +416,7 @@ class LimeAgent:
             if call.arguments in failed:
                 if partial:
                     return finish_partial()
-                raise ChartPlanError(str(last), getattr(last, "owner", "Lime"))
+                raise ChartPlanError(str(last), getattr(last, "owner", "Visualizer"))
             try:
                 errors = []
                 plan = validate_visuals(json.loads(call.arguments), evidence, self.scope, errors)
@@ -430,12 +431,12 @@ class LimeAgent:
                 if not plan["charts"] and CHART_REQUEST.search(question or ""):
                     raise ChartError("A chart was requested: submit at least one chart from the supplied rows, or call decline_task: "
                                      "reason_code out_of_role for an unsupported chart type, insufficient_evidence when the rows cannot "
-                                     "be charted (name the missing columns or rows).", "Lime")
+                                     "be charted (name the missing columns or rows).", "Visualizer")
             except (ValueError, TypeError, KeyError) as error:
                 failed.add(call.arguments); last = error
-                record("structured_response_repair", agent="Lime", **error_summary(error))
-                diagnostic = rejection_diagnostic(error, "Lime", call.name, attempt + 1, attempt + 1)
-                if isinstance(error, ChartError):  # code-built text: Original forwards it to Cherry instead of Lime's decline prose
+                record("structured_response_repair", agent="Visualizer", **error_summary(error))
+                diagnostic = rejection_diagnostic(error, "Visualizer", call.name, attempt + 1, attempt + 1)
+                if isinstance(error, ChartError):  # code-built text: Orchestrator forwards it to Data Builder instead of Visualizer's decline prose
                     diagnostic.update(message=str(error), owner=error.owner)
                 self.diagnostics["rejected_attempts"].append(diagnostic)
                 trace.append({"tool": call.name, "diagnostic": diagnostic})
@@ -444,13 +445,13 @@ class LimeAgent:
                                                      {"error": str(error)})})
                 continue
             trace.append({"tool": call.name, "result": plan})
-            record("visual_plan_validated", agent="Lime", charts=len(plan["charts"]))
+            record("visual_plan_validated", agent="Visualizer", charts=len(plan["charts"]))
             for entry in self.diagnostics["rejected_attempts"]:
                 entry.update(resolution="accepted_visual_submission", accepted_model_turn=attempt + 1)
             return VisualizationResult(plan["charts"], plan["reason"], self.mode, trace, diagnostics=self.diagnostics)
         if partial:
             return finish_partial()
-        raise ChartPlanError(str(last) if last else "Lime did not return a valid evidence-bound chart plan.", getattr(last, "owner", "Lime"))
+        raise ChartPlanError(str(last) if last else "Visualizer did not return a valid evidence-bound chart plan.", getattr(last, "owner", "Visualizer"))
 
     @staticmethod
     def export(visualization, evidence, scope, output_dir):

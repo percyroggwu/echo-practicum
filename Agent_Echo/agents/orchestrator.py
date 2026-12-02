@@ -1,4 +1,4 @@
-"""Original: coordinator with mandatory verification and bounded revision."""
+"""Orchestrator: coordinator with mandatory verification and bounded revision."""
 
 from dataclasses import asdict, replace
 from copy import deepcopy
@@ -8,10 +8,10 @@ import hashlib
 import re
 import threading
 
-from .cherry import CherryAgent
-from .vanilla import VanillaAgent
-from .zero_sugar import ReviewRepairNeeded, candidate_id, ZeroSugarAgent
-from .lime import LimeAgent
+from .data_builder import DataBuilderAgent
+from .text_builder import TextBuilderAgent
+from .verifier import ReviewRepairNeeded, candidate_id, VerifierAgent
+from .visualizer import VisualizerAgent
 from .chart_export import CHART_REQUEST, drawn_facts
 from .runtime import RunBudget, Specialist, function_tool, AgentResult, AgentRunError, reject_calls, without_rows
 from .execution_log import record, error_summary, explain_failure
@@ -39,12 +39,12 @@ DELIVERY_VERSION = "answer-edit-v2"
 TURN_LIMIT = 7
 FACT_TEXT_LIMIT = 1200
 FEEDBACK_ERRORS = 16
-INSTRUCTIONS = """You are Original, Echo's coordinator. You own the final manager-facing answer.
+INSTRUCTIONS = """You are Orchestrator, Echo's coordinator. You own the final manager-facing answer.
 
 JOB
-1. Delegate. Numbers, SQL, survey ratings and calculations go to Cherry (ask_cherry,
+1. Delegate. Numbers, SQL, survey ratings and calculations go to Data Builder (ask_data_builder,
    task_type=numeric). Text retrieval, interpretation and full comment sentiment
-   classification go to Vanilla (ask_vanilla, task_type=text or sentiment). Send the
+   classification go to Text Builder (ask_text_builder, task_type=text or sentiment). Send the
    user's actual analytical question. Never resend a declined or identical task.
 2. Integrate. Build one answer from the specialists' evidence; choose what the reader needs.
 3. Submit. Finish with exactly one submit_answer call. Free-form text is never released.
@@ -87,10 +87,10 @@ RULES
   there, keep or replace it; never add a second copy.
 - English only."""
 PLANNING_INSTRUCTIONS = """Plan Echo's scoped analysis. Return exactly one submit_plan call.
-- needs_numbers: SQL counts, survey ratings or scores, trends or other calculations (Cherry).
-- needs_text: retrieval or interpretation of text, or literal examples (Vanilla).
+- needs_numbers: SQL counts, survey ratings or scores, trends or other calculations (Data Builder).
+- needs_text: retrieval or interpretation of text, or literal examples (Text Builder).
 - needs_sentiment: classification of every eligible comment with its counts/percentages
-  (Vanilla; requires needs_text=true). It is not a survey rating.
+  (Text Builder; requires needs_text=true). It is not a survey rating.
 - A request about comment sentiment or comment examples does not need numbers:
   needs_numbers=false and metrics=[] unless the user also asks for survey ratings or other
   calculations. A numeric request does not need text: needs_text=false unless the user asks
@@ -116,7 +116,7 @@ PLANNING_INSTRUCTIONS = """Plan Echo's scoped analysis. Return exactly one submi
 - """ + DISCOVERY_PLANNING_RULE
 REVIEW_RESERVE_CALLS = 8  # model calls kept for the final review, so a repair draft never starves it
 REPAIR_NOTE = ("REPAIR ROUND. The independent review requested changes; open_corrections in the workspace lists them. "
-    "For each one: change the answer, delegate it if the data it needs comes from Cherry or Vanilla (its owner or the facts say so), or dispute it with a reason in "
+    "For each one: change the answer, delegate it if the data it needs comes from Data Builder or Text Builder (its owner or the facts say so), or dispute it with a reason in "
     "correction_responses. Keep everything else. The complete answer is reviewed again.")
 COMPACT_REPAIR = ("\nThe previous response was cut off by the output limit. Submit only the edits: reuse or keep "
                   "unaffected blocks, remove only what you replace, keep notes short.")
@@ -158,10 +158,10 @@ def label_map(evidence):
     return {r["citation_id"]: r["label"] for e in evidence for r in e.get("classification_records", []) or []}
 
 
-class OriginalAgent(Specialist):
+class OrchestratorAgent(Specialist):
     source_grounding = True
     # Adopted 2026-11-04 after the adjudicated gold M1 (GOLD_V1_RECORD.md): review-v8.
-    reviewer_class = ZeroSugarAgent
+    reviewer_class = VerifierAgent
     def __init__(self, database, scope, model_factory, mode="live", retrieval="lexical", embedding_model=None, cache_root=None, connections=None, model_call_limit=32, run_seconds=300, discovery_enabled=True):
         self.database, self.model_factory = database, model_factory
         # False only for the plan's with/without comparison (gate 7): same subject check, no Discovery step.
@@ -171,20 +171,21 @@ class OriginalAgent(Specialist):
         self.connection_summary = connections or {}
         self.model_call_limit, self.run_seconds = model_call_limit, run_seconds
         definitions = [function_tool(name, description, {"question": {"type": "string"},
-            **({"task_type": {"type": "string", "enum": ["numeric"] if name == "ask_cherry" else ["text", "sentiment"]}}
+            **({"task_type": {"type": "string", "enum": ["numeric"] if name == "ask_data_builder" else ["text", "sentiment"]}}
                if mode == "live" else {})}) for name, description in (
-            ("ask_cherry", "Ask Cherry a bounded question about structured evidence and calculations. Name each measure with its unit "
-             "and the comparison wanted; Cherry shapes the result rows, so do not specify columns or a combined table. "
+            ("ask_data_builder", "Ask Data Builder a bounded question about structured evidence and calculations. Name each measure with its unit "
+             "and the comparison wanted; Data Builder shapes the result rows, so do not specify columns or a combined table. "
              "A requested chart's source should come back complete; keep total rows out of large chart queries."),
-            ("ask_vanilla", "Ask Vanilla for relevant textual evidence and a cited interpretation."))]
-        super().__init__("Original", INSTRUCTIONS, model_factory("Original"), scope, definitions,
-            {"ask_cherry": lambda question, task_type=None: self.delegate("Cherry", question, task_type),
-             "ask_vanilla": lambda question, task_type=None: self.delegate("Vanilla", question, task_type)}, mode)
+            ("ask_text_builder", "Ask Text Builder for relevant textual evidence and a cited interpretation."))]
+        super().__init__("Orchestrator", INSTRUCTIONS, model_factory("Orchestrator"), scope, definitions,
+            {"ask_data_builder": lambda question, task_type=None: self.delegate("DataBuilder", question, task_type),
+             "ask_text_builder": lambda question, task_type=None: self.delegate("TextBuilder", question, task_type)}, mode)
         self.all_definitions = definitions
-        self.allowed_delegations = {"Cherry", "Vanilla"}
+        self.allowed_delegations = {"DataBuilder", "TextBuilder"}
         self.declined_requests, self.asked_rounds, self.chart_failure_drafts = {}, set(), {}
-        self.last_cherry_task = None
+        self.last_data_builder_task = None
         self.prior_charts, self.drawn_line, self.charts_unchanged_since = None, "", None
+        self.visualizer_open_drafts = 0
         self.open_corrections, self.correction_responses = [], {}
         # Discovery runs only on a discovery_v1 import, whose whole range is fixed (plan 3.2).
         self.discovery_database = is_discovery_database(database)
@@ -212,7 +213,7 @@ class OriginalAgent(Specialist):
         self.planning_diagnostics = []
         tools = [function_tool("submit_plan", "Choose only the specialists needed by this question.", {
             "needs_numbers": {"type": "boolean"}, "needs_text": {"type": "boolean"},
-            "needs_sentiment": {"type": "boolean", "description": "Full comment sentiment classification by Vanilla, including its counts/percentages; not survey ratings."},
+            "needs_sentiment": {"type": "boolean", "description": "Full comment sentiment classification by Text Builder, including its counts/percentages; not survey ratings."},
             "include_chart": {"type": "boolean"}, "clarification_question": {"type": ["string", "null"]},
             "clarification_basis": {"type": ["object", "null"], "properties": {
                 "missing_field": {"type": "string", "enum": ["manager_id", "start_date", "end_date", "metric", "task", "subject", "other"]},
@@ -276,14 +277,14 @@ class OriginalAgent(Specialist):
                 if any(type(plan[k]) is not bool for k in ("needs_numbers", "needs_text", "needs_sentiment", "include_chart")):
                     raise ValueError("Plan flags must be booleans.")
                 if plan["needs_sentiment"] and not plan["needs_text"]:
-                    raise ValueError("Sentiment classification requires Vanilla (needs_text=true).")
+                    raise ValueError("Sentiment classification requires Text Builder (needs_text=true).")
                 if plan["needs_sentiment"] and plan["needs_numbers"] and not plan["metrics"]:
-                    # Sentiment counts are rendered from Vanilla's labels: live runs 63-90 planned Cherry here in
-                    # 8 of 27 runs and every Cherry call failed or declined (86, 87); M3 P1 failed on it.
-                    # shortcut: sentiment plus custom SQL loses Cherry in the plan, repairs still allow it; revisit if seen.
+                    # Sentiment counts are rendered from Text Builder's labels: live runs 63-90 planned Data Builder here in
+                    # 8 of 27 runs and every Data Builder call failed or declined (86, 87); M3 P1 failed on it.
+                    # shortcut: sentiment plus custom SQL loses Data Builder in the plan, repairs still allow it; revisit if seen.
                     plan["needs_numbers"] = plan["include_chart"] = False
                     self.record_planning_attempt(attempt, "normalized", received,
-                        {"correction": "Sentiment counts come from Vanilla; needs_numbers without metrics normalized to false."},
+                        {"correction": "Sentiment counts come from Text Builder; needs_numbers without metrics normalized to false."},
                         False, "sentiment_numbers_normalized")
                 if plan["include_chart"] and not plan["needs_numbers"]:
                     # Normalized, not rejected: runs 59/61 spent a planning attempt on it; charts are optional.
@@ -330,7 +331,7 @@ class OriginalAgent(Specialist):
                         False, "unused_clarification_basis")
                 if any(r["metric"] == "survey_trend" for r in plan["metrics"]) and q is None:
                     self.budget.consume("tool")
-                    dimensions = self.specialist("Cherry").reader.describe()["survey_dimensions"]
+                    dimensions = self.specialist("DataBuilder").reader.describe()["survey_dimensions"]
                     for request in plan["metrics"]:
                         if request["metric"] != "survey_trend":
                             continue
@@ -340,7 +341,7 @@ class OriginalAgent(Specialist):
                                              ", ".join(dimensions) + ". A quarter is a time grouping, not a survey dimension.")
                         request["dimension"] = matches[0] if matches else request["dimension"].strip()
                 plan["metrics"] = list({(r["metric"], r["dimension"]): r for r in plan["metrics"]}.values())
-                record("workflow_plan", agent="Original", needs_numbers=plan["needs_numbers"],
+                record("workflow_plan", agent="Orchestrator", needs_numbers=plan["needs_numbers"],
                        needs_text=plan["needs_text"], needs_sentiment=plan["needs_sentiment"], include_chart=plan["include_chart"], needs_clarification=q is not None,
                        metric_count=len(plan["metrics"]), subject_kind=plan["subject_kind"],
                        subject_name_count=len(plan["subject_names"]), has_period_hint=plan["period_hint"] is not None,
@@ -352,7 +353,7 @@ class OriginalAgent(Specialist):
                                              attempt < limit, **error_summary(error))
                 history.append({"type": "function_call_output", "call_id": call.call_id,
                                 "output": json.dumps(feedback)})
-        raise RuntimeError("Original did not return a valid bounded analysis plan.")
+        raise RuntimeError("Orchestrator did not return a valid bounded analysis plan.")
 
     def record_planning_attempt(self, attempt, status, received, feedback, feedback_sent,
                                 validation_code=None, **details):
@@ -365,7 +366,7 @@ class OriginalAgent(Specialist):
             entry["validation_code"] = validation_code
         self.planning_diagnostics.append(entry)
         record("structured_response_repair" if status == "rejected" else "planning_normalization",
-               agent="Original", stage="planning", **entry)
+               agent="Orchestrator", stage="planning", **entry)
 
     def validate_clarification_basis(self, basis, question):
         """Check observable contradictions; prompt reconsideration handles semantic ambiguity."""
@@ -392,10 +393,10 @@ class OriginalAgent(Specialist):
 
     def specialist(self, name):
         if name not in self.specialists:
-            if name == "Cherry":
-                child = CherryAgent(self.database, self.scope, self.model_factory(name), self.mode, budget=self.budget)
+            if name == "DataBuilder":
+                child = DataBuilderAgent(self.database, self.scope, self.model_factory(name), self.mode, budget=self.budget)
             else:
-                child = VanillaAgent(self.database, self.scope, self.model_factory(name), self.mode,
+                child = TextBuilderAgent(self.database, self.scope, self.model_factory(name), self.mode,
                     retrieval=self.retrieval, embedding_model=self.embedding_model, cache_root=self.cache_root, budget=self.budget)
                 child.workflow_reuse = True
             self.specialists[name] = child
@@ -404,21 +405,21 @@ class OriginalAgent(Specialist):
     def delegate(self, name, question, task_type=None):
         if name not in self.allowed_delegations:
             raise ValueError("This repair/plan does not require that specialist. Use the supplied evidence.")
-        if self.mode == "live" and task_type not in ({"numeric"} if name == "Cherry" else {"text", "sentiment"}):
-            raise ValueError("Delegation task_type must match the specialist: Cherry=numeric, Vanilla=text/sentiment.")
+        if self.mode == "live" and task_type not in ({"numeric"} if name == "DataBuilder" else {"text", "sentiment"}):
+            raise ValueError("Delegation task_type must match the specialist: Data Builder=numeric, Text Builder=text/sentiment.")
         self.asked_rounds.add((name, getattr(self, "repair_round", 0)))
-        if name == "Cherry":
-            self.last_cherry_task = question
+        if name == "DataBuilder":
+            self.last_data_builder_task = question
         declined_key = (name, question.strip(), task_type)
         if declined_key in getattr(self, "declined_requests", {}):
             stored = self.declined_requests[declined_key]
-            record("declined_request_reused", agent="Original", specialist=name, stored_draft=stored.get("draft"))
+            record("declined_request_reused", agent="Orchestrator", specialist=name, stored_draft=stored.get("draft"))
             return {**stored, "stored_result": f"This is the stored result of the identical earlier call (draft "
                     f"{stored.get('draft')}); {name} was not run again."}
         try:
             child = self.specialist(name)
             prepared = []
-            if name == "Cherry":
+            if name == "DataBuilder":
                 child.required_metrics = self.planned_metrics
                 child.team_metric_blocked = bool(self.resolved_people)  # person questions must not get team totals
                 if self.repair_round == 0:
@@ -429,9 +430,9 @@ class OriginalAgent(Specialist):
                             try:
                                 self.prepared_metrics[key] = child.handlers["run_metric"](**request)
                             except (ValueError, TypeError) as error:
-                                record("prepared_metric_failed", agent="Cherry", **error_summary(error))
+                                record("prepared_metric_failed", agent="DataBuilder", **error_summary(error))
                                 continue
-                            record("prepared_metric", agent="Cherry", metric_id=request["metric"], remaining=self.budget.remaining())
+                            record("prepared_metric", agent="DataBuilder", metric_id=request["metric"], remaining=self.budget.remaining())
                 prepared = list(self.prepared_metrics.values())
             previous = next((item for item in reversed(self.child_results) if item["agent"] == name), None)
             known = {(e["citation_id"], e.get("sql")) for e in (previous or {}).get("evidence", []) + prepared}
@@ -442,8 +443,8 @@ class OriginalAgent(Specialist):
                 prepared = list(retained.values())
             people = getattr(self, "resolved_people", [])
             context = ([{"role": "user", "content": json.dumps({"original_request": self.original_request,
-                        **({"chart_requested": True} if name == "Cherry" and "Lime" in self.planned_roles else {}),
-                        "note": "Use the original request as context for this bounded task and preserve your role and fixed scope. Return supported analysis and evidence in the existing format; Original owns final integration.",
+                        **({"chart_requested": True} if name == "DataBuilder" and "Visualizer" in self.planned_roles else {}),
+                        "note": "Use the original request as context for this bounded task and preserve your role and fixed scope. Return supported analysis and evidence in the existing format; Orchestrator owns final integration.",
                         **({"resolved_people": people, "people_note": "The names in the request were resolved by code to these "
                             "employees. Filter by Employee_ID; a name as written may be partial."} if people else {})})}]
                        if getattr(self, "original_request", None) else [])
@@ -455,12 +456,12 @@ class OriginalAgent(Specialist):
                     isinstance(failure.get("http_status"), int) and failure['http_status'] >= 500):
                 # Exhausted transport retries suspend the same task; the coordinator must not rephrase it.
                 raise
-            result.diagnostics["numeric_coverage"] = child.numeric_coverage(result.evidence) if name == "Cherry" else []
+            result.diagnostics["numeric_coverage"] = child.numeric_coverage(result.evidence) if name == "DataBuilder" else []
             self.child_results.append(asdict(result))
             return {"agent": name, "status": "failed", "error": "Specialist execution did not finish; see failure.stage. Retained evidence is available, not independently approved. Reuse it, resolve missing work and submit a candidate for review.",
                     "task_outcome": result.task_outcome,
                     "evidence": result.evidence, "failure": result.failure,
-                    "numeric_coverage": child.numeric_coverage(result.evidence) if name == "Cherry" else []}
+                    "numeric_coverage": child.numeric_coverage(result.evidence) if name == "DataBuilder" else []}
         if result.scope != self.scope.__dict__:
             raise ValidationError("specialist_scope_binding", "scope", "Specialist output differs from the authorized workflow scope.")
         self.reusable_blocks.update(child.draft_blocks)
@@ -475,21 +476,21 @@ class OriginalAgent(Specialist):
                     "rubric_version": e['rubric_version'], "scope": e['scope'],
                     "classification_binding": e['classification_binding'],
                     "records": e['classification_records']} for e in result.evidence if 'classification_records' in e],
-                "numeric_coverage": child.numeric_coverage(result.evidence) if name == "Cherry" else []}
+                "numeric_coverage": child.numeric_coverage(result.evidence) if name == "DataBuilder" else []}
         if result.status == "declined":
             self.declined_requests[declined_key] = {**response, "draft": getattr(self, "repair_round", 0) + 1}
             if result.task_outcome.get("reason_code") == "out_of_role":
-                self.set_delegations({"Cherry", "Vanilla"})
+                self.set_delegations({"DataBuilder", "TextBuilder"})
         elif result.status == "incomplete":
             self.declined_requests[declined_key] = {**response, "draft": getattr(self, "repair_round", 0) + 1}
         returned = [e["citation_id"] for e in result.evidence]
-        if name == "Cherry" and returned and all((e["citation_id"], e.get("sql")) in known for e in result.evidence):
-            response["no_new_evidence"] = f"Cherry returned no new evidence for this task: {', '.join(returned)} were already retained."
+        if name == "DataBuilder" and returned and all((e["citation_id"], e.get("sql")) in known for e in result.evidence):
+            response["no_new_evidence"] = f"Data Builder returned no new evidence for this task: {', '.join(returned)} were already retained."
         return response
 
     def run(self, question, clarification=None):
         if getattr(self, 'resume_workflow_state', None) is not None:
-            raise ValueError("Original workflows cannot be resumed from a checkpoint; start a fresh workflow.")
+            raise ValueError("Orchestrator workflows cannot be resumed from a checkpoint; start a fresh workflow.")
         if clarification is not None and (not isinstance(clarification, dict) or set(clarification) != {"name_as_written", "employee_id"}
                                           or not all(isinstance(v, str) and v.strip() for v in clarification.values())):
             raise ValueError("A clarification carries name_as_written and employee_id.")
@@ -508,9 +509,10 @@ class OriginalAgent(Specialist):
         self.review_history = []
         self.planned_metrics, self.prepared_metrics, self.repair_round = [], {}, 0
         self.chart_failure_drafts, self.asked_rounds = {}, set()  # (fingerprint, reason_code) -> first draft; (specialist, round) asked
-        self.lime_reason, self.last_cherry_task = None, None  # Lime's own reason when some chart was built, kept for the note
+        self.visualizer_reason, self.last_data_builder_task = None, None  # Visualizer's own reason when some chart was built, kept for the note
         self.prior_charts, self.drawn_line, self.charts_unchanged_since = None, "", None
-        self.chart_reuse = ""  # why the last draft reused the prior chart, told to Original
+        self.visualizer_open_drafts = 0
+        self.chart_reuse = ""  # why the last draft reused the prior chart, told to Orchestrator
         self.coordinator_diagnostics = {}
         self.planning_diagnostics = []
         self.declined_requests = {}
@@ -578,7 +580,7 @@ class OriginalAgent(Specialist):
             result.discovery_section = deepcopy(self.discovery_section)
         if result.discovery_section.get("rendered") and result.discovery_section["rendered"] in (result.answer or ""):
             raise ValueError("The Discovery section must not be part of the reviewed answer.")
-        record("discovery_section_attached", agent="Original", discovery_applied=bool(self.discovery),
+        record("discovery_section_attached", agent="Orchestrator", discovery_applied=bool(self.discovery),
                status=result.discovery_section["status"],
                present=result.discovery_section["present"], findings=len(result.discovery_section["finding_ids"]))
         return result
@@ -614,7 +616,7 @@ class OriginalAgent(Specialist):
     def workflow_failure(self, question, error):
         full_trace('workflow_exception', **exception_context(error))
         self.save_workflow(status='failed')
-        candidate = self.last_result or AgentResult("Original", question, "", self.scope.__dict__, mode=self.mode)
+        candidate = self.last_result or AgentResult("Orchestrator", question, "", self.scope.__dict__, mode=self.mode)
         candidate.failure = error_summary(error)
         candidate.failure["stage"] = candidate.diagnostics.get("stage", self.active_stage) if self.active_stage == "coordination" else self.active_stage
         candidate.diagnostics["verification"] = self.verification_diagnostics
@@ -626,7 +628,7 @@ class OriginalAgent(Specialist):
         candidate.verification = {"decision": "revise", "status": "failed" if self.active_stage == "verification" else
                                   "completed" if self.attempt_reviews else "not_run", "reviews": self.attempt_reviews,
                                   "drafts_checked": len(self.drafts), "rejected_drafts": self.drafts}
-        record("workflow_failed", agent="Original", **candidate.failure, remaining=self.budget.remaining())
+        record("workflow_failed", agent="Orchestrator", **candidate.failure, remaining=self.budget.remaining())
         return self.incomplete(candidate, self.last_verdict)
 
     def incomplete(self, candidate, verdict):
@@ -645,7 +647,7 @@ class OriginalAgent(Specialist):
             candidate.verification["unreviewed_candidate"] = latest
         candidate.findings = [{**finding, "finding_id": finding.get("finding_id", f"F{index + 1}")}
                               for index, finding in enumerate(verdict.findings)] if verdict else []
-        targets = verdict.repair_targets if verdict else ["Original"]
+        targets = verdict.repair_targets if verdict else ["Orchestrator"]
         statuses = {c["agent"]: c.get("status") for c in getattr(self, "child_results", [])}
         declined = {name for name, status in statuses.items() if status == "declined"}
         candidate.limitations = (unresolved_follow_up(verdict) if verdict else []) or ([
@@ -654,18 +656,18 @@ class OriginalAgent(Specialist):
         if candidate.failure:
             candidate.limitations.insert(0, explain_failure(candidate.failure))
         if candidate.diagnostics.get('verification', {}).get('explanation_quality', {}).get('status') == 'incomplete':
-            candidate.limitations.insert(0, 'The model acting as ZeroSugar did not supply complete rating explanations. This is a reviewer limitation, not a request to rewrite supported analysis.')
+            candidate.limitations.insert(0, 'The model acting as Verifier did not supply complete rating explanations. This is a reviewer limitation, not a request to rewrite supported analysis.')
         verification_diagnostics = candidate.diagnostics.get("verification", {})
         protocol_stop = verification_diagnostics.get("protocol_recovery", {}) if isinstance(verification_diagnostics, dict) else {}
         if protocol_stop and not protocol_stop.get("support_review_completed"):
             provisional = protocol_stop.get("provisional_findings") or {}
             finding_count = provisional.get("finding_count", protocol_stop.get("retained_findings", 0))
-            detail = (f"The model acting as ZeroSugar did not complete its structured review after "
+            detail = (f"The model acting as Verifier did not complete its structured review after "
                       f"{protocol_stop.get('attempts_used', protocol_stop.get('attempt_limit', 3))} submission attempts. "
                       f"Echo retained provisional judgments for {finding_count} findings, but released "
                       f"{protocol_stop.get('released_finding_count', 0)} findings because no complete review passed validation.")
             if provisional:
-                detail = (f"The model acting as ZeroSugar did not complete its structured review after "
+                detail = (f"The model acting as Verifier did not complete its structured review after "
                           f"{protocol_stop.get('attempts_used', protocol_stop.get('attempt_limit', 3))} submission attempts. "
                           f"It provisionally judged {finding_count} findings ({provisional.get('supported_count', 0)} supported, "
                           f"{provisional.get('withheld_count', 0)} withheld); Echo released "
@@ -762,7 +764,7 @@ class OriginalAgent(Specialist):
         # No challenge tool: disputes travel inside submit_answer.
         self.allowed_delegations = set(names)
         self.definitions = [tool for tool in self.all_definitions
-            if {"ask_cherry": "Cherry", "ask_vanilla": "Vanilla"}[tool["name"]] in self.allowed_delegations]
+            if {"ask_data_builder": "DataBuilder", "ask_text_builder": "TextBuilder"}[tool["name"]] in self.allowed_delegations]
 
     def workspace(self, evidence):
         catalog = FactCatalog(evidence, self.scope.__dict__)
@@ -988,7 +990,7 @@ class OriginalAgent(Specialist):
             except OutputTokenLimit:
                 if not getattr(self, "repair_round", 0):
                     raise
-                record("original_answer_truncation_retry", agent=self.name, turn=step + 1, remaining=self.budget.remaining())
+                record("orchestrator_answer_truncation_retry", agent=self.name, turn=step + 1, remaining=self.budget.remaining())
                 self.budget.consume("model")
                 turn = self.budget.respond(self.model, text + COMPACT_REPAIR, history, tools, require_tool=True)
             answers = [call for call in turn.calls if call.name == "submit_answer"]
@@ -1146,12 +1148,12 @@ class OriginalAgent(Specialist):
         return result
 
     def reviewer(self, candidate):
-        cherry, vanilla = self.specialists.get("Cherry"), self.specialists.get("Vanilla")
-        return self.reviewer_class(self.scope, self.model_factory("ZeroSugar"), self.mode, budget=self.budget,
-            sql_reader=cherry.reader if cherry else None,
-            document_lookup={doc["citation_id"]: doc for doc in vanilla.searcher.documents} if vanilla else None,
-            sentiment_reports=candidate.sentiment, sentiment_documents=vanilla.sentiment_documents if vanilla else None,
-            authorized_teams=getattr(vanilla or cherry, "authorized_teams", None))
+        data_builder, text_builder = self.specialists.get("DataBuilder"), self.specialists.get("TextBuilder")
+        return self.reviewer_class(self.scope, self.model_factory("Verifier"), self.mode, budget=self.budget,
+            sql_reader=data_builder.reader if data_builder else None,
+            document_lookup={doc["citation_id"]: doc for doc in text_builder.searcher.documents} if text_builder else None,
+            sentiment_reports=candidate.sentiment, sentiment_documents=text_builder.sentiment_documents if text_builder else None,
+            authorized_teams=getattr(text_builder or data_builder, "authorized_teams", None))
 
     def workflow(self, question):
         if not isinstance(question, str) or not question.strip() or len(question) > 4000:
@@ -1163,7 +1165,7 @@ class OriginalAgent(Specialist):
         self.planned_metrics = plan["metrics"]
         if plan["clarification_question"]:
             q = plan["clarification_question"]
-            return AgentResult("Original", question, "Clarification needed: " + q, self.scope.__dict__, mode=self.mode,
+            return AgentResult("Orchestrator", question, "Clarification needed: " + q, self.scope.__dict__, mode=self.mode,
                 status="needs_clarification", clarification_questions=[q],
                 verification={"decision": "needs_clarification", "reviews": [], "drafts_checked": 0},
                 diagnostics={"clarification_basis": plan["clarification_basis"], "planning_attempts": self.planning_diagnostics})
@@ -1174,7 +1176,7 @@ class OriginalAgent(Specialist):
             data = DiscoveryData(self.database, DiscoveryScope(self.scope.manager_id, self.scope.start_date, self.scope.end_date))
             try:
                 resolution = resolve_subject(data, plan, self.clarification)
-                record("subject_resolved", agent="Original", status=resolution["status"],
+                record("subject_resolved", agent="Orchestrator", status=resolution["status"],
                        subject_kind=(resolution.get("subject") or {}).get("kind"))
                 if resolution["status"] == "declined":
                     return self.declined_subject(question, resolution)
@@ -1189,26 +1191,26 @@ class OriginalAgent(Specialist):
                         # Team-level totals were attributed to the person in live run jonah2_2.
                         self.planned_metrics = plan["metrics"] = [r for r in self.planned_metrics
                                                                   if r["metric"] != "cross_team_contributions"]
-                        record("team_metric_dropped", agent="Original", metric_id="cross_team_contributions")
+                        record("team_metric_dropped", agent="Orchestrator", metric_id="cross_team_contributions")
                 period = resolution["period"]
                 if (period["start"], period["end"]) != (self.scope.start_date, self.scope.end_date):
                     # The question's period, read by code, binds every specialist, the review and the answer.
                     self.scope = replace(self.scope, start_date=period["start"], end_date=period["end"])
-                    # Planning may have built Cherry on the full window (survey dimensions); a stale child's
+                    # Planning may have built Data Builder on the full window (survey dimensions); a stale child's
                     # output would fail the scope binding on every delegation (live run 2026-11-18 15:41 UTC).
                     for child in self.specialists.values():
                         child.close()
                     self.specialists = {}
-                    record("scope_narrowed", agent="Original", start_date=period["start"], end_date=period["end"])
+                    record("scope_narrowed", agent="Orchestrator", start_date=period["start"], end_date=period["end"])
             except BaseException:
                 data.close()
                 raise
         else:
-            record("subject_check_skipped", agent="Original", reason="legacy_database")  # people and periods stay unresolved here
-        self.set_delegations([name for name, needed in (("Cherry", plan["needs_numbers"]), ("Vanilla", plan["needs_text"])) if needed])
-        self.planned_roles = {name for name, needed in (("Cherry", plan["needs_numbers"]), ("Vanilla", plan["needs_text"]),
-                                                        ("Lime", plan["include_chart"])) if needed}
-        for name, needed in (("Cherry", plan["needs_numbers"]), ("Vanilla", plan["needs_text"]), ("Lime", plan["include_chart"])):
+            record("subject_check_skipped", agent="Orchestrator", reason="legacy_database")  # people and periods stay unresolved here
+        self.set_delegations([name for name, needed in (("DataBuilder", plan["needs_numbers"]), ("TextBuilder", plan["needs_text"])) if needed])
+        self.planned_roles = {name for name, needed in (("DataBuilder", plan["needs_numbers"]), ("TextBuilder", plan["needs_text"]),
+                                                        ("Visualizer", plan["include_chart"])) if needed}
+        for name, needed in (("DataBuilder", plan["needs_numbers"]), ("TextBuilder", plan["needs_text"]), ("Visualizer", plan["include_chart"])):
             if not needed:
                 record("role_skipped", agent=name, reason="not_needed_by_plan")
         if data is not None and not self.discovery_enabled:
@@ -1217,7 +1219,7 @@ class OriginalAgent(Specialist):
             record("role_skipped", agent="Discovery", reason="disabled_for_comparison")
         if data is not None:
             # The Discovery step: once per run, beside the drafts loop; run() joins it. It is not a
-            # delegation, so child_results, the handoff check and ZeroSugar never see it.
+            # delegation, so child_results, the handoff check and Verifier never see it.
             self.planned_roles.add("Discovery")
             try:
                 self.discovery_roster = data.roster()
@@ -1237,7 +1239,7 @@ class OriginalAgent(Specialist):
             candidates.append(candidate.answer)
             self.drafts, self.last_result, self.active_candidate = candidates, candidate, candidate
             self.check_handoff(candidate)
-            cherry = self.specialists.get("Cherry")
+            data_builder = self.specialists.get("DataBuilder")
             candidate.sentiment = {k: v for child in self.child_results for k, v in child.get("sentiment", {}).items()}
             verifier = self.reviewer(candidate)
             # One reviewer per draft: carry the last draft seen so a repeated item can say what changed.
@@ -1249,7 +1251,7 @@ class OriginalAgent(Specialist):
                 prior_visuals = candidate.visualization
                 prior_fingerprint = self.numeric_fingerprint(candidate)
             candidate.rag = {"specialist_runs": [c["rag"] for c in self.child_results if c.get("rag")]}
-            coverage = cherry.numeric_coverage(candidate.evidence) if cherry else [
+            coverage = data_builder.numeric_coverage(candidate.evidence) if data_builder else [
                 {**request, "status": "pending", "citation_id": None} for request in self.planned_metrics]
             candidate.diagnostics.update(numeric_coverage=coverage, requires_sentiment=plan["needs_sentiment"])
             self.active_stage = "verification"
@@ -1268,23 +1270,23 @@ class OriginalAgent(Specialist):
                     raise
                 pending, evidence = deepcopy(error.corrections), candidate.evidence
                 candidate.diagnostics.update(pending_corrections=pending, verification=verifier.diagnostics)
-                targets = {"Original"}
-                self.set_delegations({"Cherry", "Vanilla"})
-                record("review_repair_requested", agent="Original", candidate_id=error.candidate_id,
+                targets = {"Orchestrator"}
+                self.set_delegations({"DataBuilder", "TextBuilder"})
+                record("review_repair_requested", agent="Orchestrator", candidate_id=error.candidate_id,
                        support_review_completed=False, released_findings=0, draft_number=attempt + 1)
                 context = [{"role": "user", "content": REPAIR_NOTE + " The support review did not complete, so only "
                             "visible-completeness corrections are listed; nothing is approved yet."}]
                 continue
             bind_corrections(verdict.corrections, verdict.findings, self.draft_blocks, verdict.candidate_id)
-            self.retire_numeric(verdict, coverage, cherry, candidate)
+            self.retire_numeric(verdict, coverage, data_builder, candidate)
             if chart_failure:
                 verdict.decision = "revise"
-                owner = chart_failure.get("owner") or "Lime"
+                owner = chart_failure.get("owner") or "Visualizer"
                 chart_id = f"C_{candidate_id(candidate.answer)}_chart"
                 # the code chart correction supersedes a reviewer one with the same id (duplicate ids make submit_answer's schema invalid)
                 verdict.corrections[:] = [c for c in verdict.corrections if c.get("correction_id") != chart_id]
                 verdict.repair_targets = sorted(set(verdict.repair_targets) | {owner})
-                needs = f" Lime says it needs from Cherry: {chart_failure['data_needed']}" if chart_failure.get("data_needed") else ""
+                needs = f" Visualizer says it needs from Data Builder: {chart_failure['data_needed']}" if chart_failure.get("data_needed") else ""
                 verdict.issues.append("The requested chart could not be built: " + chart_failure.get("message", "no detail") + needs)
                 verdict.corrections.append({"correction_id": chart_id,
                     "issue_index": len(verdict.issues) - 1, "issue": verdict.issues[-1], "kind": "coverage", "owner": owner,
@@ -1310,12 +1312,12 @@ class OriginalAgent(Specialist):
                     "draft_limit_reached" if attempt + 1 >= MAX_DRAFTS else
                     "budget_reserve" if self.budget.remaining()["model_calls"] < REVIEW_RESERVE_CALLS else None)
             if stop:
-                record("repair_stopped", agent="Original", reason=stop, draft_number=attempt + 1,
+                record("repair_stopped", agent="Orchestrator", reason=stop, draft_number=attempt + 1,
                        draft_limit=MAX_DRAFTS, pending_corrections=len(pending), next_draft_started=False)
                 break
-            record("repair_requested", agent="Original", targets=sorted(targets), draft_number=attempt + 1,
+            record("repair_requested", agent="Orchestrator", targets=sorted(targets), draft_number=attempt + 1,
                    supported_findings=sum(f["status"] == "supported" for f in verdict.findings))
-            self.set_delegations({"Cherry", "Vanilla"})
+            self.set_delegations({"DataBuilder", "TextBuilder"})
             context = [{"role": "user", "content": REPAIR_NOTE + self.chart_note(chart_failure, pending)}]
         candidate.verification = {"decision": "revise", "status": "completed", "reviews": reviews,
                                   "drafts_checked": len(candidates), "rejected_drafts": candidates}
@@ -1326,8 +1328,8 @@ class OriginalAgent(Specialist):
     def declined_subject(self, question, resolution):
         """A normal result, not a failure: declined before any evidence is read (plan 3.1)."""
         reason, rule = resolution.get("reason_code", "subject_out_of_scope"), resolution.get("rule", OUT_OF_SCOPE_RULE)
-        record("subject_declined", agent="Original", reason_code=reason)
-        return AgentResult("Original", question, rule + ".", self.scope.__dict__, mode=self.mode,
+        record("subject_declined", agent="Orchestrator", reason_code=reason)
+        return AgentResult("Orchestrator", question, rule + ".", self.scope.__dict__, mode=self.mode,
             status="declined", task_outcome={"status": "declined", "reason_code": reason},
             verification={"decision": "declined", "drafts_checked": 0},
             guardrail={"rule": rule, "detail": resolution.get("detail") or "a person or team outside your team",
@@ -1348,8 +1350,8 @@ class OriginalAgent(Specialist):
         self.validate_clarification_basis(basis, question)
         candidates = resolution.get("clarification_candidates") or [
             {"manager_id": t["manager_id"], "team": t["team"]} for t in resolution.get("team_candidates", [])]
-        record("subject_clarification", agent="Original", missing_field=basis["missing_field"], candidates=len(candidates))
-        return AgentResult("Original", question, "Clarification needed: " + message, self.scope.__dict__, mode=self.mode,
+        record("subject_clarification", agent="Orchestrator", missing_field=basis["missing_field"], candidates=len(candidates))
+        return AgentResult("Orchestrator", question, "Clarification needed: " + message, self.scope.__dict__, mode=self.mode,
             status="needs_clarification", clarification_questions=[message], clarification_candidates=candidates,
             verification={"decision": "needs_clarification", "reviews": [], "drafts_checked": 0},
             diagnostics={"clarification_basis": basis, "planning_attempts": self.planning_diagnostics})
@@ -1365,96 +1367,118 @@ class OriginalAgent(Specialist):
             raise ValidationError("evidence_handoff_binding", "evidence", "Candidate evidence differs from the retained specialist record.")
         if not {key for claim in candidate.claims or [] for key in claim.get("citation_ids", [])} <= set(catalog.sources):
             raise ValidationError("evidence_handoff_missing", "evidence", "Candidate references lack their retained source records.")
-        record("evidence_handoff_bound", agent="Original", source_count=len(catalog.sources),
+        record("evidence_handoff_bound", agent="Orchestrator", source_count=len(catalog.sources),
                evidence_binding=hashlib.sha256(json.dumps(candidate.evidence, sort_keys=True).encode()).hexdigest()[:16])
 
     @staticmethod
     def numeric_fingerprint(candidate):
-        rows = [item for item in candidate.evidence if item.get("producer") == "Cherry" and "sql" in item]
+        rows = [item for item in candidate.evidence if item.get("producer") == "DataBuilder" and "sql" in item]
         return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
     def chart_correction_open(self, corrections=None):
         return bool(CHART_REQUEST.search(json.dumps(self.open_corrections if corrections is None else corrections, default=str)))
 
     def chart_note(self, failure, corrections):
-        """Information for Original's repair round; the model decides what to do with it."""
+        """Information for Orchestrator's repair round; the model decides what to do with it."""
         note = ""
         if failure:
-            note += (f" CHART FACTS: Lime's outcome: the requested chart could not be built"
+            note += (f" CHART FACTS: Visualizer's outcome: the requested chart could not be built"
                      f"{' (' + failure['reason_code'] + ')' if failure.get('reason_code') else ''}. "
-                     f"Message: {failure.get('message')} Owner named by Lime or the validator: {failure.get('owner')}.")
+                     f"Message: {failure.get('message')} Owner named by Visualizer or the validator: {failure.get('owner')}.")
             if failure.get("same_rows_as_draft"):
-                note += f" Lime gave the same reason_code on identical rows in draft {failure['same_rows_as_draft']}."
+                note += f" Visualizer gave the same reason_code on identical rows in draft {failure['same_rows_as_draft']}."
             if failure.get("data_needed"):
-                note += f" Lime says it needs from Cherry: {failure['data_needed']}."
-            if self.last_cherry_task:
-                note += f" Your last ask_cherry task: {self.last_cherry_task[:300]}"
+                note += f" Visualizer says it needs from Data Builder: {failure['data_needed']}."
+            if self.last_data_builder_task:
+                note += f" Your last ask_data_builder task: {self.last_data_builder_task[:300]}"
             note += f" Drafts remaining: {MAX_DRAFTS - getattr(self, 'repair_round', 0) - 1}."
-            if ("Cherry", getattr(self, "repair_round", 0)) not in self.asked_rounds:
-                note += " Cherry was not asked in the last round."
+            if ("DataBuilder", getattr(self, "repair_round", 0)) not in self.asked_rounds:
+                note += " Data Builder was not asked in the last round."
         if self.chart_reuse:
             note += " " + self.chart_reuse
         if self.drawn_line and (failure or self.chart_correction_open(corrections)):
             since = self.charts_unchanged_since
-            note += (f" Lime's chart is unchanged since draft {since}: " if since else " What Lime's charts draw: ") + self.drawn_line
-        if self.lime_reason and (failure or self.chart_correction_open(corrections)):
-            note += f" Lime's reason for the charts it built or left out: {self.lime_reason}"
+            note += (f" Visualizer's chart is unchanged since draft {since}: " if since else " What Visualizer's charts draw: ") + self.drawn_line
+        if self.visualizer_reason and (failure or self.chart_correction_open(corrections)):
+            note += f" Visualizer's reason for the charts it built or left out: {self.visualizer_reason}"
         return note
 
+    @staticmethod
+    def chart_plan(charts):
+        """The chart without its cosmetic fields: a label edit is not a new plan."""
+        return [{k: v for k, v in chart.items() if k not in ("title", "x_label", "y_label")} for chart in charts]
+
+    @staticmethod
+    def unchanged_fact(since):
+        return {"chart_plan": f"Chart plan unchanged since draft {since} except labels (title, x_label, y_label)."} if since else {}
+
     def plan_chart(self, plan, candidate, question, reviews, prior_visuals, prior_fingerprint, targets):
-        self.chart_reuse, self.lime_reason, self.drawn_line, self.charts_unchanged_since = "", None, "", None
+        earlier_unchanged = self.charts_unchanged_since
+        self.chart_reuse, self.visualizer_reason, self.drawn_line, self.charts_unchanged_since = "", None, "", None
+        # Facts only, for Visualizer's and Verifier's inputs; nothing is skipped or decided because of them.
+        owned = [c.get("correction_id") for c in self.open_corrections if c.get("owner") == "Visualizer"]
+        self.visualizer_open_drafts = self.visualizer_open_drafts + 1 if owned else 0
+        facts = {"visualizer_corrections_open": [{"correction_id": i, "raised_in_consecutive_reviews": self.visualizer_open_drafts}
+                                                 for i in owned]} if owned else {}
         if not plan["include_chart"]:
             candidate.visualization = {"charts": [], "reason": "No chart needed by the analysis plan.", "mode": self.mode, "tool_trace": []}
             return None
-        # An open correction about a chart means the reused one is not enough: Lime plans again on the same rows.
-        if (prior_visuals is not None and prior_fingerprint == self.numeric_fingerprint(candidate) and "Lime" not in targets
+        # An open correction about a chart means the reused one is not enough: Visualizer plans again on the same rows.
+        if (prior_visuals is not None and prior_fingerprint == self.numeric_fingerprint(candidate) and "Visualizer" not in targets
                 and not self.chart_correction_open()):
             candidate.visualization = prior_visuals
-            self.chart_reuse = "The chart from the previous draft was reused because Cherry's numeric evidence did not change."
-            record("repair_reuse", agent="Lime", reason="unchanged_numeric_evidence")
+            self.chart_reuse = "The chart from the previous draft was reused because Data Builder's numeric evidence did not change."
+            record("repair_reuse", agent="Visualizer", reason="unchanged_numeric_evidence")
             return None
         fingerprint, requested = self.numeric_fingerprint(candidate), bool(CHART_REQUEST.search(question))
-        lime = LimeAgent(self.scope, self.model_factory("Lime"), self.mode, self.budget,
+        visualizer = VisualizerAgent(self.scope, self.model_factory("Visualizer"), self.mode, self.budget,
                          len(getattr(self, "discovery_roster", None) or ()) or None)
         try:
             self.active_stage = "chart_planning"
-            candidate.visualization = asdict(lime.plan(question, candidate.answer, candidate.evidence,
-                                                       feedback=reviews[-1] if reviews else None))
+            feedback = reviews[-1] if reviews else None
+            code_facts = {**facts, **self.unchanged_fact(earlier_unchanged)}
+            if feedback and code_facts:
+                feedback = {**feedback, "code_facts": code_facts}
+            candidate.visualization = asdict(visualizer.plan(question, candidate.answer, candidate.evidence,
+                                                       feedback=feedback))
         except (RuntimeError, ValueError) as error:
-            failure = {**error_summary(error), "stage": "chart_planning", "owner": getattr(error, "owner", "Lime"), "message": str(error)}
-            candidate.diagnostics["Lime"] = lime.diagnostics
-            record("chart_planning_failed", agent="Lime", **{k: v for k, v in failure.items() if k != "message"})  # logs keep no exception text
+            failure = {**error_summary(error), "stage": "chart_planning", "owner": getattr(error, "owner", "Visualizer"), "message": str(error)}
+            candidate.diagnostics["Visualizer"] = visualizer.diagnostics
+            record("chart_planning_failed", agent="Visualizer", **{k: v for k, v in failure.items() if k != "message"})  # logs keep no exception text
             candidate.visualization = {"charts": [], "mode": self.mode, "tool_trace": [], "reason":
                 "Requested chart could not be built: " + str(error) if requested else "The planned chart could not be completed."}
         else:
             outcome = candidate.visualization.get("task_outcome") or {}
             failure = {"error_category": "task_declined", "message": outcome.get("reason") or "the chart task was declined",
                        "reason_code": outcome.get("reason_code"), "data_needed": outcome.get("data_needed"),
-                       # Lime declared what it lacks: that is Cherry's to supply; otherwise Lime can fix it with prep
-                       "owner": "Cherry" if outcome.get("data_needed") else "Lime"} if outcome.get("status") == "declined" else None
-            # Live 20261129_112018: Cherry was re-asked with Lime's prose, not the code's exact diagnosis, and repeated the shape.
-            code_error = next((r for r in reversed(lime.diagnostics.get("rejected_attempts", [])) if r.get("message")), None)
+                       # Visualizer declared what it lacks: that is Data Builder's to supply; otherwise Visualizer can fix it with prep
+                       "owner": "DataBuilder" if outcome.get("data_needed") else "Visualizer"} if outcome.get("status") == "declined" else None
+            # Live 20261129_112018: Data Builder was re-asked with Visualizer's prose, not the code's exact diagnosis, and repeated the shape.
+            code_error = next((r for r in reversed(visualizer.diagnostics.get("rejected_attempts", [])) if r.get("message")), None)
             if failure and code_error:
                 failure.update(message=code_error["message"], owner=code_error.get("owner", failure["owner"]))
-            # Lime returns the charts that passed; each chart that failed is still an open item for its owner.
+            # Visualizer returns the charts that passed; each chart that failed is still an open item for its owner.
             failed = (candidate.visualization.get("diagnostics") or {}).get("failed_charts") or []
             if failed and not failure:
                 failure = {"error_category": "chart_partial", "partial": True,
-                           "owner": "Cherry" if any(f.get("owner") == "Cherry" for f in failed) else "Lime",
+                           "owner": "DataBuilder" if any(f.get("owner") == "DataBuilder" for f in failed) else "Visualizer",
                            "message": " ".join(f"Chart {f.get('index')} failed: {f.get('message')}" for f in failed)}
         candidate.visualization["requested"] = requested
         failure = failure and self.chart_blocks(question, candidate, failure)
-        if failure:  # a fact for Original's note; it never skips Lime
+        if failure:  # a fact for Orchestrator's note; it never skips Visualizer
             draft = getattr(self, "repair_round", 0) + 1
             first = self.chart_failure_drafts.setdefault((fingerprint, failure.get("reason_code")), draft)
             if first != draft:
                 failure["same_rows_as_draft"] = first
-        if candidate.visualization.get("charts"):  # Lime may have left a requested chart out and said why
-            self.lime_reason = (candidate.visualization.get("reason") or "")[:400] or None
+        if candidate.visualization.get("charts"):  # Visualizer may have left a requested chart out and said why
+            self.visualizer_reason = (candidate.visualization.get("reason") or "")[:400] or None
         charts, draft = candidate.visualization.get("charts") or [], getattr(self, "repair_round", 0) + 1
         self.drawn_line = " | ".join(f for f in (drawn_facts(c, candidate.evidence) for c in charts) if f)
-        if charts and self.prior_charts and self.prior_charts[1] == charts:
+        if charts and self.prior_charts and self.chart_plan(self.prior_charts[1]) == self.chart_plan(charts):
             self.charts_unchanged_since = self.prior_charts[0]
+        facts = {**facts, **self.unchanged_fact(self.charts_unchanged_since)}
+        if facts and charts:
+            candidate.visualization["code_facts"] = facts
         if charts:
             self.prior_charts = (draft, charts) if not self.charts_unchanged_since else self.prior_charts
         return failure
@@ -1465,19 +1489,19 @@ class OriginalAgent(Specialist):
             return failure
         if failure.get("partial"):  # the valid optional charts stay
             return None
-        record("optional_chart_dropped", agent="Lime", error_category=failure.get("error_category"))
+        record("optional_chart_dropped", agent="Visualizer", error_category=failure.get("error_category"))
         candidate.visualization = {"charts": [], "reason": "No chart was requested; the optional chart was not completed.",
                                    "mode": self.mode, "tool_trace": candidate.visualization.get("tool_trace", []), "requested": False}
         return None
 
-    def retire_numeric(self, verdict, coverage, cherry, candidate):
+    def retire_numeric(self, verdict, coverage, data_builder, candidate):
         pending = [item for item in coverage if item["status"] in {"pending", "error"}]
         retired = [pending[int(item["request_id"][1:]) - 1] for item in verdict.numeric_reviews if item["decision"] == "not_required"]
         if retired:
             self.planned_metrics = [r for r in self.planned_metrics if not any(
                 all(r.get(k) == item.get(k) for k in ("metric", "dimension")) for item in retired)]
-            if cherry:
-                cherry.required_metrics = self.planned_metrics
+            if data_builder:
+                data_builder.required_metrics = self.planned_metrics
             candidate.diagnostics["retired_numeric_requests"] = retired
 
     def accept(self, candidate, verdict, reviews, candidates, coordinator_trace):
@@ -1489,8 +1513,8 @@ class OriginalAgent(Specialist):
                                "withheld_by_release_gate": 0}}
         candidate.delegations, candidate.tool_trace = self.child_results, coordinator_trace
         candidate.connections = self.connection_summary
-        # An extra delegation the plan did not need cannot block an accepted answer: Gemini 71 asked Cherry
-        # to recheck code-rendered counts, Cherry truncated, and the fully accepted run ended partial.
+        # An extra delegation the plan did not need cannot block an accepted answer: Gemini 71 asked Data Builder
+        # to recheck code-rendered counts, Data Builder truncated, and the fully accepted run ended partial.
         planned = getattr(self, "planned_roles", None)
         latest = {c["agent"]: c for c in self.child_results if planned is None or c["agent"] in planned}
         if any(c.get("status") == "incomplete" or (c.get("status") == "failed" and not c.get("task_outcome", {}).get("evidence_retained"))

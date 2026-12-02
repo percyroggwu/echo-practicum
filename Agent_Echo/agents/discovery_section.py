@@ -1,7 +1,7 @@
-"""Code-built Discovery section: pointer line, findings, action drafts. Not reviewed by ZeroSugar."""
+"""Code-built Discovery section: pointer line, findings, action drafts. Not reviewed by Verifier."""
 
 LABEL = "Found by the Discovery agent · facts checked by code"
-# Original never sees Discovery's findings, so its answer can say no person was identified (T6.5 hidden_3).
+# Orchestrator never sees Discovery's findings, so its answer can say no person was identified (T6.5 hidden_3).
 SEPARATE_NOTE = ("Discovery reads the collaboration records separately from the answer above, "
                  "so it can name people or teams that the answer does not.")
 
@@ -90,8 +90,8 @@ def render(result, names, reason=None):
 
 def provenance(result, rendered):
     return {"present": True, "status": result["status"], "finding_ids": finding_ids(result),
-            "reviewed_by_zerosugar": False, "checked_by_code": True, "rendered": rendered}
+            "reviewed_by_verifier": False, "checked_by_code": True, "rendered": rendered}
 
 
-NOT_RUN = {"present": False, "status": "not_run", "finding_ids": [], "reviewed_by_zerosugar": False,
+NOT_RUN = {"present": False, "status": "not_run", "finding_ids": [], "reviewed_by_verifier": False,
            "checked_by_code": True, "rendered": ""}

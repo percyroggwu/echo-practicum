@@ -3,7 +3,7 @@
 ## Source-facts-v7, 2026-10-31
 
 [The v7 update](UPDATE_2026-10-31_V7.md) adds a privacy-released canonical classification
-map and a source-built per-comment display in Original. Bindings, source hashes, rendered
+map and a source-built per-comment display in Orchestrator. Bindings, source hashes, rendered
 records and aggregates are reproducible; semantic sentiment correctness is not certified.
 Proposal quote selections are null-only. Stored v1-v6 rendering remains available.
 
@@ -53,14 +53,14 @@ Current support contract, 2026-10-27: review-v4 preserves source-facts-v4 and al
 answer replay while adding per-assertion evidence assessments. Literal visible-text
 excerpts cover each finding in order; each has a source subset, factual/proposal kind,
 judgment and reason. Code checks textual coverage and references, not semantic atomicity
-or entailment. A failed assertion withholds its whole finding and creates an Original
+or entailment. A failed assertion withholds its whole finding and creates an Orchestrator
 repair despite an accepting model verdict. Novel proposals may go beyond source wording;
 their factual premises need separate review. Stored reviews are not rewritten or given
 invented assessments. See the [workflow](WORKFLOW_RELIABILITY.md#assertion-level-support-review-review-v4-2026-10-27).
 
-After run twenty-three, complete Original analyses require a concrete reasoned action.
+After run twenty-three, complete Orchestrator analyses require a concrete reasoned action.
 Its idea may go beyond the question and source wording: citations support factual
-premises, while ZeroSugar assesses the proposal's rationale, assumptions and possible
+premises, while Verifier assesses the proposal's rationale, assumptions and possible
 benefit separately from observed facts. Existing proposal fields (quote=null), source
 checks and source-facts-v4/v1-v3 replay remain. The support-only policy_requirement kind
 uses request_excerpt=null for Echo's active action policy; it does not claim that the
@@ -82,7 +82,7 @@ Local semantic-review update after run sixteen, 2026-10-26: source-facts-v4 and 
 replay remain unchanged. New sentiment reports store the shared v2 rubric; reports
 without a rubric version retain v1 replay. All canonical comments from privacy-released
 groups are available as source evidence, while summary examples remain selected.
-ZeroSugar receives full response/label/reason pairs and the report's rubric. Source
+Verifier receives full response/label/reason pairs and the report's rubric. Source
 checks and coverage remain distinct from semantic accuracy and human validation.
 New omission corrections retain exact question fragments; their relevance is model
 judgment, not a literal-match proof of necessity. New coverage diagnostics contain only
@@ -91,7 +91,7 @@ See the [current contract](WORKFLOW_RELIABILITY.md#sentiment-and-correction-grou
 
 Local recovery update, 2026-10-26: source-facts-v4/v1-v3 and all source gates are retained.
 Repair instructions after an incomplete review are not a reviewed candidate and cannot
-release findings. Original may use the remaining rounds within four total drafts, but the revised selection
+release findings. Orchestrator may use the remaining rounds within four total drafts, but the revised selection
 requires both independent review phases. Optional review annotations may be normalized;
 verdicts, finding coverage and source checks are never inferred. A current omission stays
 pending until revision or justified withdrawal against the request/visible answer.
@@ -124,13 +124,13 @@ checks these links. See the [current workflow](WORKFLOW_RELIABILITY.md#review-an
 
 Reviewed 2026-10-23. The initial 2026-10-20 contract addresses the incorrect comparisons released in
 `reports/apinex_prueba_media_actualizada.json`. The source rows were correct, but
-Original wrote contradictory prose and ZeroSugar accepted it. Source replay and valid
+Orchestrator wrote contradictory prose and Verifier accepted it. Source replay and valid
 citations did not establish entailment. A successful API call or model approval is
 not a measured quality result.
 
 ## Live answer contract
 
-Original, Cherry and Vanilla now finish live runs through `submit_grounded_answer`.
+Orchestrator, Data Builder and Text Builder now finish live runs through `submit_grounded_answer`.
 The model selects existing `fact_ids` and supplies provisional individual interpretations or cited syntheses
 or proposed actions. Free-form final answers, invented IDs and changed controlled facts
 are rejected locally, with bounded repair attempts. In v3, narrative quantities and
@@ -155,9 +155,9 @@ than silently dropping source records. One through six dimensions, including an 
 scope, are covered by offline regression checks.
 
 Tables and measured comparisons select these facts rather than recomputing them in prose.
-Brief narrative references may reuse cited values and receive semantic review. Cherry keeps
+Brief narrative references may reuse cited values and receive semantic review. Data Builder keeps
 its read-only metric/schema/SQL tools and selects only numeric source facts. Typed
-delegation restricts Cherry to `numeric` and Vanilla to `text`/`sentiment`; it does not
+delegation restricts Data Builder to `numeric` and Text Builder to `text`/`sentiment`; it does not
 make arbitrary natural-language task interpretation infallible.
 
 New answers use `source-facts-v4`. If an exact source table and its individual numeric
@@ -169,7 +169,7 @@ are not imposed on older artifacts.
 
 ## Text and proposed actions
 
-Vanilla's complete-population sentiment classifications remain provisional. Python
+Text Builder's complete-population sentiment classifications remain provisional. Python
 checks unique source coverage, exact excerpts up to 400 characters and recomputed
 counts/percentages; those checks do not establish label semantics. Ranked passages
 still cannot support prevalence estimates.
@@ -178,7 +178,7 @@ In v3, a supplied `quote` explicitly represents a literal example and must occur
 in a cited text source. An interpretation uses `quote=null`, with one or several sources
 containing text or source rows; a sentiment summary may be interpreted through its
 `SENTIMENTn` citation. Source count does not decide whether an excerpt is mandatory.
-ZeroSugar checks requested example coverage, meaning, disagreement and unsupported
+Verifier checks requested example coverage, meaning, disagreement and unsupported
 generalization. Each normalized narrative item is one review unit, including a short
 multi-sentence item. Tables/calculations still select source facts; quantities and
 quantifiers in prose are provisional statements for semantic review, not automatically
@@ -199,29 +199,29 @@ Complete sentiment summaries also expose their publishable example responses as 
 `survey_response` evidence. These use the existing comment citation ID, canonical response
 text (not the question plus a search excerpt), scope and anonymous provenance. A canonical
 response replaces an earlier search excerpt with the same ID, rather than creating two
-conflicting source records. Vanilla and Original cite that text for interpretations;
-the `SENTIMENTn` ID supports the aggregate table and its provisional interpretation. ZeroSugar compares canonical evidence
+conflicting source records. Text Builder and Orchestrator cite that text for interpretations;
+the `SENTIMENTn` ID supports the aggregate table and its provisional interpretation. Verifier compares canonical evidence
 with the trusted scoped response and checks whether an excerpt entails its interpretation.
 Full labels/source hashes remain in the local sentiment report; this bridge neither
 reclassifies comments nor turns source integrity into semantic validation.
 
 ## Independent review and release
 
-ZeroSugar receives the explicit claims, original evidence, coverage metadata and v3
+Verifier receives the explicit claims, original evidence, coverage metadata and v3
 `review_warnings`. Its payload also includes up to 64 relevant code-computed comparisons,
 prioritizing selected facts and reporting any omitted count; the full cited source rows
 remain evidence. Python independently rebuilds the catalog and rendered answer, detecting
 altered controlled cells, signs, dates, units, source IDs or claim text. Replay confirms
-reproducibility, not the truth of a model-authored numerical sentence. ZeroSugar
+reproducibility, not the truth of a model-authored numerical sentence. Verifier
 still reviews task completeness, SQL semantics, interpretation, uncertainty, omissions
 and safety. Each claim has its own finding decision; the verifier cannot rewrite it.
-Original may rewrite, reorder or remove duplicate presentation while preserving supported
+Orchestrator may rewrite, reorder or remove duplicate presentation while preserving supported
 facts, meaning and provenance; each revised candidate goes through review again. The
 review's `issues` are mandatory corrections; `suggestions` are optional and do not alone
 force revision. Missing requested synthesis/questions and unsupported meaning remain issues.
 
 The 2026-10-23 update retires the mandatory deliverable checklist and preserves the answer
-payload/replay versions. ZeroSugar first reviews the question and exact visible answer
+payload/replay versions. Verifier first reviews the question and exact visible answer
 without evidence, then reviews sources/claims and prior corrections in a separate call.
 The first verdict's omissions remain mandatory even if the support stage accepts. Every
 revised package undergoes both calls. Source-review outputs identify findings by ID; the
@@ -230,7 +230,7 @@ are still checked when supplied. New phase traces contain metadata only, not cop
 requests or comments. Actual corrections remain local; no checklist field is required in
 new plans. See the [current workflow](WORKFLOW_RELIABILITY.md#autonomous-synthesis-and-two-stage-review-2026-10-23). These controls do not prove semantic correctness.
 
-Narrative warning markers never enter `deterministic_issues`. ZeroSugar explains the
+Narrative warning markers never enter `deterministic_issues`. Verifier explains the
 flagged claim's support or uncertainty in its existing per-finding reason, checking value,
 direction, unit, denominator, period and population as relevant. It uses computed facts
 instead of recreating inequality chains in free prose. Its judgment remains fallible;
@@ -251,13 +251,13 @@ is a separate second-stage proposal, not implemented by this update.
 The existing partial-release gates remain: only independently supported claims may be
 released, incomplete sentiment never yields percentages, and a deterministic integrity
 or safety failure prevents partial release. Rejected drafts and claims remain local
-diagnostics, not approved findings. All five roles are preserved; Lime still handles
+diagnostics, not approved findings. All five roles are preserved; Visualizer still handles
 only source-backed chart plans.
 
 The contract does not guarantee zero model errors or validated custom-query/label
 semantics. Exploratory query meaning and textual interpretations still need evaluation
 against independent human judgments. Prompt/catalog selection can also omit needed
-facts; ZeroSugar must check the original question, not merely the selected facts.
+facts; Verifier must check the original question, not merely the selected facts.
 
 ## Offline audit and human evaluation
 
@@ -269,7 +269,7 @@ python audit_grounding.py reports/apinex_prueba_media_actualizada.json --output 
 The audit calls no model. It replays source checks and prepares per-role review packets,
 reference survey trends, exploratory queries and, when preserved labels exist, annotation
 examples with empty human-label fields. It includes textual source examples for reviewing
-Vanilla's interpretations. Its diagnostic sample is not an unbiased benchmark sample.
+Text Builder's interpretations. Its diagnostic sample is not an unbiased benchmark sample.
 Old narrative-only artifacts are explicitly flagged for manual semantic review; they are
 not retroactively certified by the new contract. If labels were never preserved, the
 audit says classification quality cannot be assessed from that artifact.
@@ -280,7 +280,7 @@ new numerical controls cover recorded source cells and the implemented survey op
 they are not a general natural-language truth detector for arbitrary SQL or narratives.
 
 The first audit covered four existing local artifacts and 13 role executions, including
-Original, Cherry and Vanilla. None contained preserved complete classification labels,
+Orchestrator, Data Builder and Text Builder. None contained preserved complete classification labels,
 so no classifier accuracy was calculated. Human entailment review is pending. The packet
 is `reports/grounding_audit_before_upgrade.json` and is excluded from Git, alongside all
 source-bearing reports. No new live API test was run for this upgrade. Input catalog size
@@ -288,7 +288,7 @@ and actual provider behavior/cost must be checked in the next live test; local r
 success is software evidence, not a model quality benchmark.
 
 Follow-up, 2026-10-21: the user's fourth live Luna run completed with nine calls, a cited
-comparison table and source-reproducible numerical claims accepted by ZeroSugar. Vanilla
+comparison table and source-reproducible numerical claims accepted by Verifier. Text Builder
 was not invoked, so this does not evaluate text/sentiment quality. Four source-submission
 attempts required correction. The subsequent diagnostic update preserves minimized
 rejected-only records in `diagnostics.rejected_attempts`, without full rejected prose or
@@ -298,7 +298,7 @@ At that diagnostic-only stage the proposal digit rule was unchanged and reported
 syntactic restriction, not proof of hallucination. Diagnostic-only replay preserved the fourth accepted answer
 and claims exactly, without another provider call.
 
-The fifth Luna run then failed before ZeroSugar: complete labels existed inside a Vanilla
+The fifth Luna run then failed before Verifier: complete labels existed inside a Text Builder
 delegation, but canonical comment evidence was not available to the final response path.
 The subsequent source bridge described above exposes individual response text without
 relaxing literal-quote validation or reclassifying the population. Three bounded batch

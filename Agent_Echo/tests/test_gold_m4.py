@@ -7,7 +7,7 @@ import io
 import json
 import unittest
 
-from agents import zero_sugar
+from agents import verifier
 from gold_cases import FactCatalog, audit_claims, prepared_reviewer
 import gold_m4
 import run_gold_m4
@@ -36,7 +36,7 @@ def sent_prompts(case, arm):
         if phase_name == "completeness":
             return {"corrections": []}
         raise RuntimeError("scripted stop")
-    with mock.patch.object(zero_sugar.ZeroSugarAgent, "deliver", deliver), gold_m4.patched(case["id"], arm):
+    with mock.patch.object(verifier.VerifierAgent, "deliver", deliver), gold_m4.patched(case["id"], arm):
         run_gold_m4.review_one(case, NoModel())
     return sent
 
@@ -82,11 +82,11 @@ class GoldM4Tests(unittest.TestCase):
     @needs_lines
     def test_a_missing_line_is_refused_in_both_arms(self):
         for arm in run_gold_m4.ARMS:
-            with mock.patch.object(zero_sugar, "CHART_NOTE", ""), self.assertRaises(ValueError):
+            with mock.patch.object(verifier, "CHART_NOTE", ""), self.assertRaises(ValueError):
                 gold_m4.patched("C3", arm)
             text = gold_m4.LINES["C1"][2]
-            reduced = zero_sugar.COMPLETENESS_INSTRUCTIONS.replace(text, "")
-            with mock.patch.object(zero_sugar, "COMPLETENESS_INSTRUCTIONS", reduced), self.assertRaises(ValueError):
+            reduced = verifier.COMPLETENESS_INSTRUCTIONS.replace(text, "")
+            with mock.patch.object(verifier, "COMPLETENESS_INSTRUCTIONS", reduced), self.assertRaises(ValueError):
                 gold_m4.patched("C1", arm)
 
     @needs_lines
@@ -105,13 +105,13 @@ class GoldM4Tests(unittest.TestCase):
             gold_m4.patched(case_id, "reverted").close()
             with self.assertRaises(ValueError):
                 gold_m4.patched(case_id, "with")
-        with mock.patch.object(zero_sugar, "CHART_NOTE", "x", create=True), self.assertRaises(ValueError):
+        with mock.patch.object(verifier, "CHART_NOTE", "x", create=True), self.assertRaises(ValueError):
             gold_m4.patched("C3", "reverted")
         for case_id in gold_m4.REVIEW_CASES:
             sent = sent_prompts({**self.data["review_cases"][case_id], "id": case_id}, "reverted")
             self.assertTrue(sent["support"])
             self.assertNotIn("not evidence that\ndata is absent", sent["support"])
-            self.assertNotIn("visualization holds Lime's chart", sent["support"])
+            self.assertNotIn("visualization holds Visualizer's chart", sent["support"])
             self.assertNotIn("requested evidence is unavailable", sent["completeness"])
             self.assertNotIn("manager-action requirement", sent["completeness"])
 
@@ -124,7 +124,7 @@ class GoldM4Tests(unittest.TestCase):
             if phase_name == "completeness":
                 return {"corrections": []}
             raise RuntimeError("scripted stop")
-        with mock.patch.object(zero_sugar.ZeroSugarAgent, "deliver", deliver), gold_m4.patched("C3", "reverted"):
+        with mock.patch.object(verifier.VerifierAgent, "deliver", deliver), gold_m4.patched("C3", "reverted"):
             run_gold_m4.review_one({**self.data["review_cases"]["C3"], "id": "C3"}, NoModel())
         for phase in ("completeness", "support"):
             charts = payloads[phase]["visible_inventory"]["charts"]

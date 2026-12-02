@@ -68,7 +68,7 @@ class RequestPacingTests(unittest.TestCase):
             second = ModelRegistry(config=config, force_profile="apinex_test", env_file=None)
             for role in first.config["agents"]:
                 first.get(role).respond("Use evidence.", [], [])
-            second.get("Original").respond("Use evidence.", [], [])
+            second.get("Orchestrator").respond("Use evidence.", [], [])
             interval = first.config["profiles"]["apinex_test"]["request_interval_seconds"]
             # Every paced role shares the credential's spacing; Discovery is unpaced (plan 12) and starts at once.
             paced = [role for role in first.config["agents"] if role != "Discovery"]
@@ -169,7 +169,7 @@ class RequestPacingTests(unittest.TestCase):
             registry.config["profiles"]["gw_azure"].update(
                 endpoint="https://offline.invalid/", model="offline-deployment",
                 max_retries=0, request_interval_seconds=6, rate_limit_retries=2)
-            model = registry.get("Original")
+            model = registry.get("Orchestrator")
             self.assertEqual(model.respond("Instructions", [], []).text, "ok")
             self.assertEqual(model.respond("Instructions", [], []).text, "ok")
             # 429 at 100, retry after 30 s, then the next call waits the 6 s spacing.
@@ -311,7 +311,7 @@ class RequestPacingTests(unittest.TestCase):
                 registry = ModelRegistry(force_profile="apinex_test", env_file=None)
                 registry.config["profiles"]["apinex_test"].update(values)
                 with self.assertRaises(ConfigurationError):
-                    registry.get("Original")
+                    registry.get("Orchestrator")
 
 
 class ResponsesReasoningTests(unittest.TestCase):
@@ -334,11 +334,11 @@ class ResponsesReasoningTests(unittest.TestCase):
         with self.assertRaisesRegex(ConfigurationError, "reasoning.effort"):
             model.respond("i", [], [])
 
-    def test_registry_gives_reasoning_to_discovery_original_and_lime_only(self):
+    def test_registry_gives_reasoning_to_discovery_orchestrator_and_visualizer_only(self):
         registry = ModelRegistry(force_profile="gw_azure", env_file=None)
-        got = {a: registry.config["profiles"][registry.profile_for(a)] for a in ("Discovery", "Original", "Lime", "Cherry")}
+        got = {a: registry.config["profiles"][registry.profile_for(a)] for a in ("Discovery", "Orchestrator", "Visualizer", "DataBuilder")}
         self.assertEqual([(p.get("reasoning_effort"), p.get("max_output_tokens")) for p in got.values()],
-                         [("low", 6000), ("low", 5000), ("low", 5000), (None, got["Cherry"].get("max_output_tokens"))])
+                         [("low", 6000), ("low", 5000), ("low", 5000), (None, got["DataBuilder"].get("max_output_tokens"))])
 
 
 if __name__ == "__main__":

@@ -189,7 +189,7 @@ export default function Ask() {
                   </span>
                   <div className="text-sm">
                     <div className="font-medium">
-                      {index + 1}. {agent.name} <span className="font-normal text-slate-500">· {agent.role}</span>
+                      {index + 1}. {agent.label} <span className="font-normal text-slate-500">· {agent.role}</span>
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">{agent.detail}</div>
                   </div>

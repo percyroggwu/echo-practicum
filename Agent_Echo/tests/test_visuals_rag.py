@@ -14,13 +14,13 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from agents import AccessScope, VanillaAgent, LimeAgent, ZeroSugarAgent, OriginalAgent
+from agents import AccessScope, TextBuilderAgent, VisualizerAgent, VerifierAgent, OrchestratorAgent
 from agents.connections import ModelRegistry
 from agents.model import ConfigurationError, ModelTurn, ScriptedDemoModel
 from agents.preflight import check_connections
-from agents.lime import validate_visuals, ChartError, ChartPlanError, source_facts
+from agents.visualizer import validate_visuals, ChartError, ChartPlanError, source_facts
 from agents.chart_export import KINDS, svg_chart
-from agents.vanilla import sentiment_summary, validate_sentiment_labels, SENTIMENT_LABELS
+from agents.text_builder import sentiment_summary, validate_sentiment_labels, SENTIMENT_LABELS
 from agents.sentiment_rubric import SENTIMENT_RUBRIC_VERSION
 from agents.data_access import ScopedData
 from agents.runtime import RunBudget
@@ -33,7 +33,7 @@ DATABASE = Path(__file__).resolve().parents[1] / "data" / "echo.db"
 
 
 def evidence():
-    return [{"citation_id": "SQL1", "producer": "Cherry", "sql": "SELECT Team, Survey_Date, Mean_Score, Responses FROM survey_summary",
+    return [{"citation_id": "SQL1", "producer": "DataBuilder", "sql": "SELECT Team, Survey_Date, Mean_Score, Responses FROM survey_summary",
         "scope": SCOPE.__dict__, "truncated": False, "rows": [
             {"Team": "A", "Survey_Date": "2026-07-01", "Mean_Score": 3.2, "Responses": 10},
             {"Team": "A", "Survey_Date": "2026-08-01", "Mean_Score": None, "Responses": 8},
@@ -60,9 +60,9 @@ class VisualizationTests(unittest.TestCase):
 
     def test_export_preserves_exact_rows_missing_values_provenance_and_escaping(self):
         model = SequenceModel([tool_turn("submit_visuals", plan())])
-        result = LimeAgent(SCOPE, model, "offline-scripted-demo").plan("Show the trend.", "Trend [SQL1].", evidence())
+        result = VisualizerAgent(SCOPE, model, "offline-scripted-demo").plan("Show the trend.", "Trend [SQL1].", evidence())
         with TemporaryDirectory() as output:
-            files = LimeAgent.export(asdict(result), evidence(), SCOPE, output)
+            files = VisualizerAgent.export(asdict(result), evidence(), SCOPE, output)
             svg = Path(files[0]["svg"]).read_text(encoding="utf-8")
             ET.fromstring(svg)
             self.assertIn("&lt;synthetic&gt;", svg)
@@ -79,7 +79,7 @@ class VisualizationTests(unittest.TestCase):
             # A category comparison is rendered from the same SQL rows, without re-aggregation.
             bar = plan(); bar["charts"][0]["kind"] = "bar"
             validate_visuals(bar, evidence(), SCOPE)
-            bar_files = LimeAgent.export(bar, evidence(), SCOPE, Path(output) / "bars")
+            bar_files = VisualizerAgent.export(bar, evidence(), SCOPE, Path(output) / "bars")
             bar_svg = Path(bar_files[0]["svg"]).read_text(encoding="utf-8")
             ET.fromstring(bar_svg)
             self.assertIn('Mean_Score=3.2; Responses=10', bar_svg)
@@ -95,7 +95,7 @@ class VisualizationTests(unittest.TestCase):
         for unit, label in (("Count or percent", "y"), ("Hours and contributions", "y"), ("count / %", "y"), ("Count", "Count or percent")):
             with self.assertRaises(ChartError) as caught:
                 chart(unit, label)
-            self.assertEqual(caught.exception.owner, "Cherry")
+            self.assertEqual(caught.exception.owner, "DataBuilder")
         for unit in ("Contributions", "Hours", "hours", "Percent", "Contributions per person", "Distinct contributions",
                      "Distinct Contribution_ID", "distinct cross-team contributions", "percent of responses rated 4 or 5",
                      "Score (1-5)", "unspecified in exploratory query", "Contributions per month / average per person",
@@ -114,7 +114,7 @@ class VisualizationTests(unittest.TestCase):
         for kind in ("bar", "stacked_bar"):
             with self.assertRaises(ChartError) as caught:
                 chart(long, "Group_Label", "Metric", kind)
-            self.assertEqual(caught.exception.owner, "Cherry")
+            self.assertEqual(caught.exception.owner, "DataBuilder")
             self.assertNotIn("117", str(caught.exception))
             self.assertIn("'Contributions' (count), 'Effort hours' (hours)", str(caught.exception))
             self.assertIn("one query per unit", str(caught.exception))
@@ -171,11 +171,11 @@ class VisualizationTests(unittest.TestCase):
         checked = validate_visuals({"charts": [dict(spec)], "reason": "r"}, source, SCOPE)["charts"][0]
         self.assertIsNone(checked["series"])
         self.assertEqual(label_column(checked, rows), "Label")
-        # A real grouping of 31 points into 31 > 6 series is still a spec error owned by Lime.
+        # A real grouping of 31 points into 31 > 6 series is still a spec error owned by Visualizer.
         grouped = [{**row, "Label": f"P{i}", "G": f"g{i % 8}"} for i, row in enumerate(rows)]
         with self.assertRaises(ChartError) as caught:
             validate_visuals({"charts": [{**spec, "series": "G"}], "reason": "r"}, [{**source[0], "rows": grouped}], SCOPE)
-        self.assertEqual(caught.exception.owner, "Lime")
+        self.assertEqual(caught.exception.owner, "Visualizer")
 
     def test_rejects_unknown_sources_columns_truncation_and_foreign_scope(self):
         for mutation in ("source", "column", "truncated", "scope", "producer"):
@@ -184,7 +184,7 @@ class VisualizationTests(unittest.TestCase):
             if mutation == "column": proposed["charts"][0]["y"] = "invented"
             if mutation == "truncated": sources[0]["truncated"] = True
             if mutation == "scope": sources[0]["scope"] = AccessScope("M15").__dict__
-            if mutation == "producer": sources[0]["producer"] = "Vanilla"
+            if mutation == "producer": sources[0]["producer"] = "TextBuilder"
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 validate_visuals(proposed, sources, SCOPE)
 
@@ -203,17 +203,17 @@ class VisualizationTests(unittest.TestCase):
     def test_text_only_evidence_produces_no_chart_and_no_files(self):
         proposed = {"charts": [], "reason": "Only selected text examples exist; no indicator table."}
         model = SequenceModel([tool_turn("submit_visuals", proposed)])
-        result = LimeAgent(SCOPE, model).plan("Explain themes.", "Limited context.", [
+        result = VisualizerAgent(SCOPE, model).plan("Explain themes.", "Limited context.", [
             {"citation_id": "survey:1", "text": "An anonymous comment", "anonymous": True}])
         self.assertEqual(json.loads(model.histories[0][0]["content"])["evidence"], [])
         with TemporaryDirectory() as output:
-            self.assertEqual(LimeAgent.export(asdict(result), [], SCOPE, output), [])
+            self.assertEqual(VisualizerAgent.export(asdict(result), [], SCOPE, output), [])
             self.assertEqual(list(Path(output).iterdir()), [])
 
-    def test_lime_repairs_invalid_plan_using_tool_feedback(self):
+    def test_visualizer_repairs_invalid_plan_using_tool_feedback(self):
         invalid = plan(); invalid["charts"][0]["source_id"] = "SQL999"
         model = SequenceModel([tool_turn("submit_visuals", invalid), tool_turn("submit_visuals", plan())])
-        result = LimeAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", evidence())
+        result = VisualizerAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", evidence())
         self.assertEqual(len(result.tool_trace), 2)
         self.assertIn("existing SQL", model.histories[1][-1]["output"])
 
@@ -244,14 +244,14 @@ class VisualizationTests(unittest.TestCase):
             if kind in ("histogram", "pie"): proposed["charts"][0]["series"] = None
             with self.subTest(kind=kind), TemporaryDirectory() as output:
                 validate_visuals(proposed, evidence(), SCOPE)
-                files = LimeAgent.export(proposed, evidence(), SCOPE, output)
+                files = VisualizerAgent.export(proposed, evidence(), SCOPE, output)
                 ET.fromstring(Path(files[0]["svg"]).read_text(encoding="utf-8"))
 
     def test_histogram_is_bar_over_prebinned_rows(self):
         bins = ["0-10", "10-20", "20-30", "5-9"]
         sources = evidence(); sources[0]["rows"] = [{"Bin": b, "Count": i + 1} for i, b in enumerate(bins)]
         proposed = {"charts": [{"source_id": "SQL1", "kind": "bar", "x": "Bin", "y": "Count", "series": None, "denominator": None,
-            "title": "Distribution", "x_label": "Bin", "y_label": "Count", "unit": "Employees"}], "reason": "Cherry binned the scores."}
+            "title": "Distribution", "x_label": "Bin", "y_label": "Count", "unit": "Employees"}], "reason": "Data Builder binned the scores."}
         validate_visuals(proposed, sources, SCOPE)
         svg = svg_chart(proposed["charts"][0], sources[0]["rows"], SCOPE)
         positions = [svg.index(f">{b}<") for b in bins]
@@ -267,7 +267,7 @@ class VisualizationTests(unittest.TestCase):
         """Validate, export, parse the SVG and require the labels in it."""
         validate_visuals(proposed, sources, SCOPE)
         with TemporaryDirectory() as output:
-            files = LimeAgent.export(proposed, sources, SCOPE, output)
+            files = VisualizerAgent.export(proposed, sources, SCOPE, output)
             svg = Path(files[0]["svg"]).read_text(encoding="utf-8")
             ET.fromstring(svg)
             with Path(files[0]["csv"]).open(encoding="utf-8-sig", newline="") as handle:
@@ -290,28 +290,28 @@ class VisualizationTests(unittest.TestCase):
         for bad in (0, -1, "35"):
             proposed, sources = self.case("bar", [dict(rows[0], Responses=bad), rows[1]], "Entity", "Mean_Score", denominator="Responses")
             with self.subTest(denominator=bad):
-                self.assertRejected(proposed, sources, "Cherry", "NULL means not applicable")
+                self.assertRejected(proposed, sources, "DataBuilder", "NULL means not applicable")
         proposed, sources = self.case("bar", rows, "Entity", "Mean_Score")
-        self.assertRejected(proposed, sources, "Lime", "name the source denominator column")
+        self.assertRejected(proposed, sources, "Visualizer", "name the source denominator column")
 
     def test_requested_chart_rejects_empty_plan(self):
         empty = lambda reason: tool_turn("submit_visuals", {"charts": [], "reason": reason})
         model = SequenceModel([empty("one"), empty("two"), empty("three")])
         with self.assertRaises(ChartPlanError) as caught:
-            LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
-        self.assertEqual((len(model.histories), caught.exception.owner), (3, "Lime"))
+            VisualizerAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        self.assertEqual((len(model.histories), caught.exception.owner), (3, "Visualizer"))
         self.assertIn("A chart was requested", str(caught.exception))
         self.assertIn("insufficient_evidence", model.histories[1][-1]["output"])
         model = SequenceModel([empty("one"), tool_turn("submit_visuals", plan())])
-        result = LimeAgent(SCOPE, model).plan("Show a heat map.", "", evidence())
+        result = VisualizerAgent(SCOPE, model).plan("Show a heat map.", "", evidence())
         self.assertEqual(len(result.charts), 1)
-        result = LimeAgent(SCOPE, SequenceModel([empty("No chart helps.")])).plan("Explain the themes.", "", evidence())
+        result = VisualizerAgent(SCOPE, SequenceModel([empty("No chart helps.")])).plan("Explain the themes.", "", evidence())
         self.assertEqual(result.charts, [])
 
     def test_first_decline_is_final_and_payload_carries_code_facts(self):
         decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
         model = SequenceModel([decline, tool_turn("submit_visuals", plan())])
-        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        result = VisualizerAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
         self.assertEqual((result.charts, result.task_outcome["status"], len(model.histories)), ([], "declined", 1))
         facts = json.loads(model.histories[0][0]["content"])["facts"]
         self.assertEqual(facts["sources"], [{"citation_id": "SQL1", "rows": 3, "truncated": False, "columns": {
@@ -333,14 +333,14 @@ class VisualizationTests(unittest.TestCase):
         sources, both = self.two_charts()
         failed = []
         kept = validate_visuals(both, sources, SCOPE, failed)
-        self.assertEqual((len(kept["charts"]), [i for i, _ in failed], failed[0][1].owner), (1, [1], "Cherry"))
+        self.assertEqual((len(kept["charts"]), [i for i, _ in failed], failed[0][1].owner), (1, [1], "DataBuilder"))
         with self.assertRaises(ChartError):
             validate_visuals(both, sources, SCOPE)
         model = SequenceModel([tool_turn("submit_visuals", both), tool_turn("submit_visuals", {**both, "reason": "again"}), tool_turn("submit_visuals", {**both, "reason": "third"})])
-        result = LimeAgent(SCOPE, model).plan("Plot both measures.", "", sources)
+        result = VisualizerAgent(SCOPE, model).plan("Plot both measures.", "", sources)
         self.assertEqual(len(result.charts), 1)
         entry, = result.diagnostics["failed_charts"]
-        self.assertEqual((entry["index"], entry["owner"]), (1, "Cherry"))
+        self.assertEqual((entry["index"], entry["owner"]), (1, "DataBuilder"))
         self.assertIn("one query per unit", entry["message"])
         retry = json.loads(model.histories[1][-1]["output"])["error"]
         self.assertTrue(retry.startswith("charts[0] ok; charts[1] failed: "))
@@ -349,13 +349,13 @@ class VisualizationTests(unittest.TestCase):
         sources, both = self.two_charts()
         fixed = {**both, "charts": both["charts"][:1]}
         model = SequenceModel([tool_turn("submit_visuals", both), tool_turn("submit_visuals", fixed)])
-        result = LimeAgent(SCOPE, model).plan("Plot both measures.", "", sources)
+        result = VisualizerAgent(SCOPE, model).plan("Plot both measures.", "", sources)
         self.assertEqual((len(result.charts), "failed_charts" in result.diagnostics), (1, False))
 
     def test_decline_after_partial_success_returns_the_valid_chart(self):
         sources, both = self.two_charts()
         decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "Cannot split."})
-        result = LimeAgent(SCOPE, SequenceModel([tool_turn("submit_visuals", both), decline])).plan("Plot both.", "", sources)
+        result = VisualizerAgent(SCOPE, SequenceModel([tool_turn("submit_visuals", both), decline])).plan("Plot both.", "", sources)
         self.assertEqual((len(result.charts), result.diagnostics["failed_charts"][0]["index"], result.task_outcome), (1, 1, None))
 
     def test_all_charts_invalid_keeps_failure(self):
@@ -364,37 +364,37 @@ class VisualizationTests(unittest.TestCase):
         model = SequenceModel([tool_turn("submit_visuals", both), tool_turn("submit_visuals", {**both, "reason": "b"}),
                                tool_turn("submit_visuals", {**both, "reason": "c"})])
         with self.assertRaises(ChartPlanError) as caught:
-            LimeAgent(SCOPE, model).plan("Plot both measures.", "", sources)
+            VisualizerAgent(SCOPE, model).plan("Plot both measures.", "", sources)
         self.assertIn("charts[1] failed", str(caught.exception))
 
     def test_out_of_role_decline_is_accepted_immediately(self):
         model = SequenceModel([tool_turn("decline_task", {"reason_code": "out_of_role", "reason": "Pie charts are unsupported."})])
-        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        result = VisualizerAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
         self.assertEqual((result.task_outcome["status"], len(model.histories)), ("declined", 1))
 
     def test_decline_without_chart_request_is_accepted_immediately(self):
         decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
         model = SequenceModel([decline])
-        result = LimeAgent(SCOPE, model).plan("Explain the recognition trend.", "Trend [SQL1].", evidence())
+        result = VisualizerAgent(SCOPE, model).plan("Explain the recognition trend.", "Trend [SQL1].", evidence())
         self.assertEqual((result.task_outcome["status"], len(model.histories)), ("declined", 1))
 
     def test_decline_after_code_rejection_is_accepted_without_override(self):
         invalid = plan(); invalid["charts"][0]["source_id"] = "SQL999"
         decline = tool_turn("decline_task", {"reason_code": "insufficient_evidence", "reason": "No usable columns."})
         model = SequenceModel([tool_turn("submit_visuals", invalid), decline])
-        result = LimeAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
+        result = VisualizerAgent(SCOPE, model).plan("Plot the recognition trend.", "Trend [SQL1].", evidence())
         self.assertEqual((result.task_outcome["status"], len(model.histories)), ("declined", 2))
 
     def test_duplicate_and_axis_swapped_charts_rejected(self):
         proposed = plan(); proposed["charts"].append({**proposed["charts"][0], "title": "Same again"})
-        self.assertRejected(proposed, evidence(), "Lime", "charts[1] duplicates charts[0]")
+        self.assertRejected(proposed, evidence(), "Visualizer", "charts[1] duplicates charts[0]")
         proposed["charts"][1]["series"] = None  # another series is a different chart
         proposed["charts"][1]["denominator"] = "Responses"
         validate_visuals(proposed, evidence(), SCOPE)
         rows = [{"A": 1, "B": 5}, {"A": 2, "B": 3}, {"A": 4, "B": 8}]
         proposed, sources = self.case("scatter", rows, "A", "B")
         proposed["charts"].append({**proposed["charts"][0], "x": "B", "y": "A"})
-        self.assertRejected(proposed, sources, "Lime", "charts[1] repeats charts[0] with the axes inverted")
+        self.assertRejected(proposed, sources, "Visualizer", "charts[1] repeats charts[0] with the axes inverted")
 
     def test_histogram_validates_and_exports(self):
         rows = [{"Bin": b, "Count": c} for b, c in (("0-10", 3), ("10-20", 5), ("20-30", 2))]
@@ -402,7 +402,7 @@ class VisualizationTests(unittest.TestCase):
         svg, _ = self.check_kind(proposed, sources, "histogram chart", "&lt;t&gt;")
         positions = [svg.index(f">{b}<") for b in ("0-10", "10-20", "20-30")]
         self.assertEqual(positions, sorted(positions))
-        for mutation, owner, text in (("series", "Lime", "series must be null"), ("negative", "Cherry", "must be >= 0"), ("duplicate", "Cherry", "duplicate")):
+        for mutation, owner, text in (("series", "Visualizer", "series must be null"), ("negative", "DataBuilder", "must be >= 0"), ("duplicate", "DataBuilder", "duplicate")):
             proposed, sources = self.case("histogram", deepcopy(rows), "Bin", "Count", series="Bin" if mutation == "series" else None)
             if mutation == "negative": sources[0]["rows"][0]["Count"] = -1
             if mutation == "duplicate": sources[0]["rows"][1]["Bin"] = "0-10"
@@ -415,12 +415,12 @@ class VisualizationTests(unittest.TestCase):
         svg, _ = self.check_kind(proposed, sources, "stacked_bar chart", ">Jul<", ">Alpha<", ">Beta<")
         self.assertEqual(len(re.findall(r"<rect[^>]*><title>", svg)), 4)  # one segment per (month, team)
         proposed, sources = self.case("stacked_bar", rows, "Month", "Count")
-        self.assertRejected(proposed, sources, "Lime", "series is required for stacked_bar")
+        self.assertRejected(proposed, sources, "Visualizer", "series is required for stacked_bar")
         proposed, sources = self.case("stacked_bar", deepcopy(rows), "Month", "Count", series="Team")
         sources[0]["rows"][0]["Count"] = -4
-        self.assertRejected(proposed, sources, "Cherry", "must be >= 0")
+        self.assertRejected(proposed, sources, "DataBuilder", "must be >= 0")
         sources[0]["rows"][0].update(Count=4, Team="Beta")
-        self.assertRejected(proposed, sources, "Cherry", "duplicate (x, series)")
+        self.assertRejected(proposed, sources, "DataBuilder", "duplicate (x, series)")
 
     def test_scatter_validates_and_exports(self):
         rows = [{"Team": t, "Hours": h, "Score": s} for t, h, s in (("A", 10, 3.5), ("A", 10, 3.9), ("B", 20, 4.1))]
@@ -429,9 +429,9 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'<circle [^>]*r="5"', svg)), 3)
         proposed, sources = self.case("scatter", deepcopy(rows), "Hours", "Score")
         sources[0]["rows"][0]["Hours"] = "10"
-        self.assertRejected(proposed, sources, "Cherry", "never strings")
+        self.assertRejected(proposed, sources, "DataBuilder", "never strings")
         sources[0]["rows"] = rows[:1]
-        self.assertRejected(proposed, sources, "Cherry", "at least 2 points")
+        self.assertRejected(proposed, sources, "DataBuilder", "at least 2 points")
 
     def test_bubble_validates_and_exports(self):
         rows = [{"Team": "A", "Hours": 10, "Score": 3.5, "Size": 100}, {"Team": "B", "Hours": 20, "Score": 4.1, "Size": 400}]
@@ -444,15 +444,15 @@ class VisualizationTests(unittest.TestCase):
     def test_bubble_requires_size(self):
         rows = [{"Hours": 10, "Score": 3.5, "Size": 100}, {"Hours": 20, "Score": 4.1, "Size": -1}]
         proposed, sources = self.case("bubble", rows, "Hours", "Score")
-        self.assertRejected(proposed, sources, "Lime", "size is required for bubble")
+        self.assertRejected(proposed, sources, "Visualizer", "size is required for bubble")
         proposed, sources = self.case("bubble", rows, "Hours", "Score", size="Size")
-        self.assertRejected(proposed, sources, "Cherry", "size column 'Size'")
+        self.assertRejected(proposed, sources, "DataBuilder", "size column 'Size'")
 
     def test_size_only_for_bubble(self):
         for kind in ("bar", "line", "scatter"):
             proposed = plan(); proposed["charts"][0].update(kind=kind, size="Responses")
             with self.subTest(kind=kind):
-                self.assertRejected(proposed, evidence(), "Lime", f"size must be null for {kind}")
+                self.assertRejected(proposed, evidence(), "Visualizer", f"size must be null for {kind}")
 
     def test_old_spec_without_size_still_validates(self):
         old = plan()
@@ -460,7 +460,7 @@ class VisualizationTests(unittest.TestCase):
         checked = validate_visuals(old, evidence(), SCOPE)
         self.assertIsNone(checked["charts"][0]["size"])
         with TemporaryDirectory() as output:
-            files = LimeAgent.export(old, evidence(), SCOPE, output)
+            files = VisualizerAgent.export(old, evidence(), SCOPE, output)
             ET.fromstring(Path(files[0]["svg"]).read_text(encoding="utf-8"))
             with Path(files[0]["csv"]).open(encoding="utf-8-sig", newline="") as handle:
                 self.assertNotIn("size", next(csv.reader(handle)))
@@ -470,8 +470,8 @@ class VisualizationTests(unittest.TestCase):
         proposed, sources = self.case("pie", rows, "Program", "Count")
         self.check_kind(proposed, sources, "pie chart", "Peer awards", "60.0%", "20.0%")
         many = [{"Program": f"P{i}", "Count": 1} for i in range(9)]
-        for mutation, owner, text in (("slices", "Cherry", "exceed the pie maximum of 8"), ("zero", "Cherry", "sum to more than 0"),
-                                      ("negative", "Cherry", "must be >= 0"), ("series", "Lime", "series must be null")):
+        for mutation, owner, text in (("slices", "DataBuilder", "exceed the pie maximum of 8"), ("zero", "DataBuilder", "sum to more than 0"),
+                                      ("negative", "DataBuilder", "must be >= 0"), ("series", "Visualizer", "series must be null")):
             proposed, sources = self.case("pie", deepcopy(many if mutation == "slices" else rows), "Program", "Count", series="Program" if mutation == "series" else None)
             if mutation == "zero": [row.update(Count=0) for row in sources[0]["rows"]]
             if mutation == "negative": sources[0]["rows"][0]["Count"] = -1
@@ -483,10 +483,10 @@ class VisualizationTests(unittest.TestCase):
         proposed, sources = self.case("heatmap", rows, "Quarter", "Score", series="Team")
         svg, _ = self.check_kind(proposed, sources, "heatmap chart", ">Q1<", ">Alpha<", ">4.5<", ">N/A<", "linearGradient")
         proposed, sources = self.case("heatmap", rows, "Quarter", "Score")
-        self.assertRejected(proposed, sources, "Lime", "series is required for heatmap")
+        self.assertRejected(proposed, sources, "Visualizer", "series is required for heatmap")
         wide = [{"Team": f"T{i}", "Quarter": "Q1", "Score": i} for i in range(37)]
         proposed, sources = self.case("heatmap", wide, "Quarter", "Score", series="Team")
-        self.assertRejected(proposed, sources, "Cherry", "37 x categories exceed the heatmap maximum of 36")
+        self.assertRejected(proposed, sources, "DataBuilder", "37 x categories exceed the heatmap maximum of 36")
         proposed, sources = self.case("heatmap", wide[:7], "Quarter", "Score", series="Team")  # more than MAX_SERIES is fine here
         validate_visuals(proposed, sources, SCOPE)
 
@@ -505,7 +505,7 @@ class VisualizationTests(unittest.TestCase):
         self.assertEqual((chart["x"], chart["series"]), ("Partner_Team", "Month"))
         self.check_kind(proposed, sources, "Team 30", "2026-06-01")
         proposed, sources = self.case("bar", rows, "Partner_Team", "Contribution_Count", series="Month")
-        self.assertRejected(proposed, sources, "Cherry", "must have 1-48 complete rows")
+        self.assertRejected(proposed, sources, "DataBuilder", "must have 1-48 complete rows")
 
     def test_source_facts_report_heatmap_orientation_and_fit(self):
         def facts(teams):
@@ -524,34 +524,34 @@ class VisualizationTests(unittest.TestCase):
             validate_visuals(proposed, evidence(), SCOPE)
         self.assertIn("charts[0].denominator", str(caught.exception))
         self.assertIn("Available columns", str(caught.exception))
-        self.assertEqual(caught.exception.owner, "Lime")
+        self.assertEqual(caught.exception.owner, "Visualizer")
         sources = evidence(); sources[0]["rows"][0]["Survey_Date"] = None; sources[0]["rows"][1]["Survey_Date"] = None
         with self.assertRaises(ChartError) as caught:
             validate_visuals(plan(), sources, SCOPE)
         self.assertIn("2 of", str(caught.exception))
-        self.assertEqual(caught.exception.owner, "Cherry")
+        self.assertEqual(caught.exception.owner, "DataBuilder")
 
-    def test_identical_resubmission_stops_lime_after_two_calls(self):
+    def test_identical_resubmission_stops_visualizer_after_two_calls(self):
         invalid = plan(); invalid["charts"][0]["denominator"] = "prose here"
         model = SequenceModel([tool_turn("submit_visuals", invalid), tool_turn("submit_visuals", invalid), tool_turn("submit_visuals", plan())])
         with self.assertRaises(ChartPlanError) as caught:
-            LimeAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", evidence())
+            VisualizerAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", evidence())
         self.assertEqual(len(model.histories), 2)
-        self.assertEqual(caught.exception.owner, "Lime")
+        self.assertEqual(caught.exception.owner, "Visualizer")
         self.assertIn("Available columns", str(caught.exception))
 
-    def test_null_x_rows_report_cherry_as_owner(self):
+    def test_null_x_rows_report_data_builder_as_owner(self):
         sources = evidence(); sources[0]["rows"][2]["Survey_Date"] = None
         bad = plan()
         model = SequenceModel([tool_turn("submit_visuals", bad)] * 1 + [tool_turn("submit_visuals", {**bad, "reason": "second"}), tool_turn("submit_visuals", {**bad, "reason": "third"})])
         with self.assertRaises(ChartPlanError) as caught:
-            LimeAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", sources)
-        self.assertEqual(caught.exception.owner, "Cherry")
+            VisualizerAgent(SCOPE, model).plan("Show trend.", "Trend [SQL1].", sources)
+        self.assertEqual(caught.exception.owner, "DataBuilder")
 
 
 class RagAndConnectionTests(unittest.TestCase):
     def test_retrieved_text_is_in_the_next_generation_call_and_cited_in_output(self):
-        agent = VanillaAgent(DATABASE, SCOPE, ScriptedDemoModel("Vanilla"), "offline-scripted-demo")
+        agent = TextBuilderAgent(DATABASE, SCOPE, ScriptedDemoModel("TextBuilder"), "offline-scripted-demo")
         first = agent.searcher.search("recognition", "HR_survey_comments", "Recognition", 2)
         self.assertTrue(first["passages"])
         citation = first["passages"][0]["citation_id"]
@@ -572,7 +572,7 @@ class RagAndConnectionTests(unittest.TestCase):
     def test_empty_retrieval_cannot_be_marked_as_context_supplied(self):
         model = SequenceModel([tool_turn("search_text", {"query": "zzzxxyynevermatch", "source": None,
             "dimension": None, "limit": 2}), ModelTurn(text="No matching context was found.")])
-        agent = VanillaAgent(DATABASE, SCOPE, model, "offline-scripted-demo")
+        agent = TextBuilderAgent(DATABASE, SCOPE, model, "offline-scripted-demo")
         try:
             result = agent.run("Find an unavailable topic.")
             self.assertFalse(result.rag["context_supplied_to_generator"])
@@ -585,7 +585,7 @@ class RagAndConnectionTests(unittest.TestCase):
              patch.object(ModelRegistry, "_local_value", return_value=""), \
              redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
             target = Path(output) / "live.json"
-            code = run_agent.main(["original", "--manager", "M14", "--profile", "google_test",
+            code = run_agent.main(["orchestrator", "--manager", "M14", "--profile", "google_test",
                                    "--question", "Review recognition.", "--output", str(target)])
             self.assertEqual(code, 1)
             self.assertTrue(target.exists())
@@ -598,21 +598,21 @@ class RagAndConnectionTests(unittest.TestCase):
 
     def test_charts_export_on_the_scope_the_question_narrowed(self):
         # Live run 2026-11-18 20:46 UTC: an accepted Q2 answer failed visual_source because export used the CLI window.
-        from agents.original import OriginalAgent
-        real_run = OriginalAgent.run
+        from agents.orchestrator import OrchestratorAgent
+        real_run = OrchestratorAgent.run
         narrowed = {"manager_id": "M14", "start_date": "2026-04-01", "end_date": "2026-06-30"}
 
         def run_and_narrow(agent, *args, **kwargs):
             result = real_run(agent, *args, **kwargs)
             result.scope = dict(narrowed)
             for item in result.evidence:
-                if item.get("producer") == "Cherry":
+                if item.get("producer") == "DataBuilder":
                     item["scope"] = dict(narrowed)
             return result
-        with TemporaryDirectory() as output, patch.object(OriginalAgent, "run", run_and_narrow), \
+        with TemporaryDirectory() as output, patch.object(OrchestratorAgent, "run", run_and_narrow), \
              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             target = Path(output) / "demo.json"
-            code = run_agent.main(["original", "--manager", "M14", "--demo", "--output", str(target),
+            code = run_agent.main(["orchestrator", "--manager", "M14", "--demo", "--output", str(target),
                                    "--charts-dir", str(Path(output) / "charts")])
             saved = json.loads(target.read_text(encoding="utf-8"))
             self.assertEqual((code, saved["status"]), (0, "complete"))
@@ -622,7 +622,7 @@ class RagAndConnectionTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             registry = ModelRegistry(force_profile="google_test", env_file=None)
             with self.assertRaises(ConfigurationError):
-                check_connections(registry, ["Lime"])
+                check_connections(registry, ["Visualizer"])
             self.assertEqual(registry.execution_summary()["generation_api_calls"], 0)
 
 
@@ -639,7 +639,7 @@ class SentimentTests(unittest.TestCase):
                 for doc, label in zip(self.documents(), [*SENTIMENT_LABELS, "positive"])]
 
     def agent(self, turns):
-        agent = VanillaAgent(DATABASE, SCOPE, SequenceModel(turns), "offline-unit-test")
+        agent = TextBuilderAgent(DATABASE, SCOPE, SequenceModel(turns), "offline-unit-test")
         agent.sentiment_documents = self.documents()
         self.addCleanup(agent.close)
         return agent
@@ -726,7 +726,7 @@ class SentimentTests(unittest.TestCase):
     def test_verifier_recomputes_sentiment_and_rejects_altered_counts(self):
         agent = self.agent([tool_turn("submit_sentiment_batch", {"labels": self.labels()})])
         summary = agent.analyze_sentiment("Recognition")
-        verifier = ZeroSugarAgent(SCOPE, None, "offline-unit-test", sentiment_reports=agent.sentiment_reports,
+        verifier = VerifierAgent(SCOPE, None, "offline-unit-test", sentiment_reports=agent.sentiment_reports,
                                  sentiment_documents=agent.sentiment_documents)
         self.assertEqual(verifier.audit("Provisional result [SENTIMENT1].", [summary]), [])
         altered = deepcopy(summary); altered["rows"][0]["positive_count"] = 999

@@ -1,6 +1,6 @@
-"""M2: run the frozen gold repair cases (R1-R6) through Original (results label it "v8", as in the earlier v7/v8 comparison).
+"""M2: run the frozen gold repair cases (R1-R6) through Orchestrator (results label it "v8", as in the earlier v7/v8 comparison).
 
-LIVE MODE MAKES MODEL API CALLS. Only Original runs, for one repair round: the saved candidate
+LIVE MODE MAKES MODEL API CALLS. Only Orchestrator runs, for one repair round: the saved candidate
 from cases.json is loaded as the saved draft, one correction is pending, no specialist is
 offered and no review follows. This measures editing alone. Results use the format
 score_gold.py reads (answer and correction_response per run).
@@ -18,7 +18,7 @@ from agents.content import block_catalog
 from agents.delivery_diagnostics import duplication, repair_context
 from agents.execution_log import RunLog, record, error_summary
 from agents.grounding import FactCatalog
-from agents.original import OriginalAgent, REPAIR_NOTE
+from agents.orchestrator import OrchestratorAgent, REPAIR_NOTE
 from agents.runtime import RunBudget, Specialist
 from gold_cases import CASEBOOK_HASHES, CASEBOOK_SHA256, OUTPUT as CASES
 from run_gold_review import plan, save
@@ -30,13 +30,13 @@ import time
 HERE = Path(__file__).resolve().parent
 DATABASE = HERE / "data" / "echo.db"
 LOGS = HERE / "reports" / "logs"
-ORIGINALS = {"v8": OriginalAgent}
-MODEL_CALLS, SECONDS = 14, 600   # Original keeps its own seven-turn cap inside this budget
+ORCHESTRATORS = {"v8": OrchestratorAgent}
+MODEL_CALLS, SECONDS = 14, 600   # Orchestrator keeps its own seven-turn cap inside this budget
 
 def prepared_original(version, candidate, correction, model, budget):
-    """An Original whose saved draft is the candidate, as after a completed review."""
+    """An Orchestrator whose saved draft is the candidate, as after a completed review."""
     scope = AccessScope(**candidate["scope"])
-    agent = ORIGINALS[version](DATABASE, scope, lambda name: model, "live")
+    agent = ORCHESTRATORS[version](DATABASE, scope, lambda name: model, "live")
     agent.budget, agent.repair_round = budget, 1
     agent.numeric_requested = True   # the workflow sets this for a sentiment question
     catalog = FactCatalog(candidate["evidence"], candidate["scope"])
@@ -77,7 +77,7 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", required=True, help="Model profile for Original, e.g. apinex_test.")
+    parser.add_argument("--profile", required=True, help="Model profile for Orchestrator, e.g. apinex_test.")
     parser.add_argument("--cases", default=",".join(f"R{i}" for i in range(1, 7)), help="Comma-separated, default R1-R6.")
     parser.add_argument("--versions", default="v8", help="Result label; only v8 exists now.")
     parser.add_argument("--repeats", type=int, default=1)
@@ -96,7 +96,7 @@ def main(argv=None):
     versions = [v.strip() for v in args.versions.split(",") if v.strip()]
     if unknown := [c for c in cases if c not in data["repairs"]]:
         parser.error("Unknown cases: " + ", ".join(unknown))
-    if unknown := [v for v in versions if v not in ORIGINALS]:
+    if unknown := [v for v in versions if v not in ORCHESTRATORS]:
         parser.error("Unknown versions: " + ", ".join(unknown))
     if not 1 <= args.repeats <= 5 or not 1 <= args.repeat_start <= 10:
         parser.error("--repeats must be 1-5 and --repeat-start 1-10.")
@@ -128,7 +128,7 @@ def main(argv=None):
                 record("gold_repair_started", case=case, agent_version=version, repeat=repeat)
                 repair = data["repairs"][case]
                 outcome = run_one(data["question"], data["cases"][repair["candidate"]], repair, version,
-                                  registry.get("Original"))
+                                  registry.get("Orchestrator"))
                 results["runs"].append({"case": case, "agent_version": version, "profile": args.profile,
                                         "repeat": repeat, **outcome})
                 save(output, results)

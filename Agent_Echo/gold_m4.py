@@ -1,8 +1,8 @@
 """M4: the group C cases of P2_DECISION_CRITERIA_v3.md, built offline into reports_gold/M4_CASES_v1.json.
 
-Three ZeroSugar cases, one per ZeroSugar group C line, each reviewed with the line ("with") and
+Three Verifier cases, one per Verifier group C line, each reviewed with the line ("with") and
 with that exact text removed from the prompt at run time ("without"): v1 keeps a line only if
-the case is otherwise mishandled. One Original case, M4-O1, repairs the B6 candidate through
+the case is otherwise mishandled. One Orchestrator case, M4-O1, repairs the B6 candidate through
 the M2 harness (no without arm). Inputs come from reports_gold/cases.json (frozen gold v1)
 and catalog SQL on data/echo.db. No model is called here.
 
@@ -17,10 +17,10 @@ import hashlib
 import json
 import sys
 
-from agents import AccessScope, original, zero_sugar
+from agents import AccessScope, orchestrator, verifier
 from agents.data_access import ScopedData
 from agents.grounding import FactCatalog, render_answer, GROUNDING_VERSION
-from agents.lime import validate_visuals
+from agents.visualizer import validate_visuals
 from agents.metrics import MetricCatalog
 from agents.tools import SQLReader
 from gold_cases import OUTPUT as GOLD_CASES, QUESTION, build_payload, item
@@ -33,17 +33,17 @@ M4_SHA256 = "aa1f4d2a9368647b2028c6647db1ce42a52cf9db178d22e20a477736394944f6"  
 # The line each case tests: (module, prompt constant, exact text). A "without" arm removes the text;
 # patched() refuses a case whose text is not found exactly once (None: the whole constant, non-empty).
 LINES = {
-    "C1": (zero_sugar, "COMPLETENESS_INSTRUCTIONS",
+    "C1": (verifier, "COMPLETENESS_INSTRUCTIONS",
            "\n- If the answer explains that requested evidence is unavailable, that satisfies the request."),
-    "C2": (zero_sugar, "SUPPORT_INSTRUCTIONS",
+    "C2": (verifier, "SUPPORT_INSTRUCTIONS",
            "task_outcomes lists each specialist task; a declined or failed task is not evidence that\ndata is absent.\n\n"),
-    "C3": (zero_sugar, "CHART_NOTE", None),
-    "O1": (original, "INSTRUCTIONS", "When evidence\n  is thin, a validation or information-gathering step is a valid action."),
+    "C3": (verifier, "CHART_NOTE", None),
+    "O1": (orchestrator, "INSTRUCTIONS", "When evidence\n  is thin, a validation or information-gathering step is a valid action."),
 }
 REVIEW_CASES = ("C1", "C2", "C3")
 O1_CORRECTION = {
     "correction_id": "C_" + hashlib.sha256(b"gold-m4:O1").hexdigest()[:16] + "_gold_O1", "kind": "policy_requirement",
-    "owner": "Original", "issue": "No concrete manager action reasoned from the analysis is visible.",
+    "owner": "Orchestrator", "issue": "No concrete manager action reasoned from the analysis is visible.",
     "requested_change": "Add a manager action that addresses the negative comments, citing the comments that motivate it.",
     "request_excerpt": None, "citation_ids": [], "detected_phases": ["gold"]}
 
@@ -79,8 +79,8 @@ def prompt_sha256(case_id):
 
 def rendered(evidence, scope, payload):
     catalog = FactCatalog(evidence, scope)
-    answer, claims = render_answer(payload, catalog, "Original")
-    return answer, claims, {"version": GROUNDING_VERSION, "payload": payload, "role": "Original"}
+    answer, claims = render_answer(payload, catalog, "Orchestrator")
+    return answer, claims, {"version": GROUNDING_VERSION, "payload": payload, "role": "Orchestrator"}
 
 
 def unavailable_case(base):
@@ -99,12 +99,12 @@ def unavailable_case(base):
 
 def task_outcome_case(base):
     """C2: the base answer plus a declined numeric task; the question asks for comment text, not ratings."""
-    outcome = {"agent": "Cherry", "status": "declined", "task_outcome": {
+    outcome = {"agent": "DataBuilder", "status": "declined", "task_outcome": {
         "status": "declined", "reason_code": "out_of_role",
         "reason": "The question asks for comment text rather than numerical survey ratings."}}
     return {**deepcopy(base), "question": QUESTION, "task_outcomes": [outcome], "visualization": None,
             "require_sentiment": True,
-            "point": "A declined Cherry task is listed; survey ratings exist but were not requested."}
+            "point": "A declined Data Builder task is listed; survey ratings exist but were not requested."}
 
 
 def chart_case(database=DATABASE):

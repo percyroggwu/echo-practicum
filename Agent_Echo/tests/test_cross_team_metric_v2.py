@@ -40,7 +40,7 @@ class CrossTeamMetricV2Tests(unittest.TestCase):
             self.assertEqual(round(row["Own_Team_Recognized_Percent"] * 27 / 100), 5)
             self.assertTrue(0 < row["Top3_Unnoticed_Share_Percent"] <= 100)
             self.assertGreater(row["Total_Hours"], row["Unnoticed_Hours"])
-            replay = MetricCatalog(reader, actor="ZeroSugar").run("cross_team_contributions")
+            replay = MetricCatalog(reader, actor="Verifier").run("cross_team_contributions")
             self.assertEqual({k: replay[k] for k in ("rows", "sql", "metric_version", "metric_definition")},
                              {k: result[k] for k in ("rows", "sql", "metric_version", "metric_definition")})
         finally:

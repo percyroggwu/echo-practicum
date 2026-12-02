@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from agents import AccessScope, CherryAgent, VanillaAgent, OriginalAgent, LimeAgent, ZeroSugarAgent
+from agents import AccessScope, DataBuilderAgent, TextBuilderAgent, OrchestratorAgent, VisualizerAgent, VerifierAgent
 from agents.data_access import ScopedData
 from agents.execution_log import RunLog
 from agents.grounding import FactCatalog, render_answer
@@ -73,7 +73,7 @@ class ActionModel:
 
 class SentimentRepairs(unittest.TestCase):
     def agent(self, model):
-        agent = VanillaAgent(DATABASE, SCOPE, model, "live")
+        agent = TextBuilderAgent(DATABASE, SCOPE, model, "live")
         self.addCleanup(agent.close)
         agent.budget = RunBudget()
         return agent
@@ -226,22 +226,22 @@ class RoutingAndSources(unittest.TestCase):
             plan.calls[0].arguments = json.dumps({"needs_numbers": True, "needs_text": False, "needs_sentiment": False,
                 "include_chart": False, "metrics": [], "clarification_question": None, "clarification_basis": None,
                 "subject_kind": "team", "subject_names": [], "period_hint": None, "focus_hint": None})
-            steps += [tool_turn("ask_cherry", {"question": "Return raw anonymous comments.", "task_type": "numeric"})]
-        steps += [tool_turn("ask_vanilla", {"question": "Classify Recognition and provide literal examples.", "task_type": "sentiment"}), final_selection]
-        original = ActionModel(steps)
-        vanilla = ActionModel([tool_turn("analyze_survey_sentiment", {"dimension": "Recognition"}),
+            steps += [tool_turn("ask_data_builder", {"question": "Return raw anonymous comments.", "task_type": "numeric"})]
+        steps += [tool_turn("ask_text_builder", {"question": "Classify Recognition and provide literal examples.", "task_type": "sentiment"}), final_selection]
+        orchestrator = ActionModel(steps)
+        text_builder = ActionModel([tool_turn("analyze_survey_sentiment", {"dimension": "Recognition"}),
                                tool_turn("submit_sentiment_batch", {"labels": labels}), final_selection])
-        cherry = ActionModel([decline()])
-        models = {"Original": original, "Vanilla": vanilla, "Cherry": cherry, "ZeroSugar": ReviewModel(["accept"])}
-        agent = OriginalAgent(DATABASE, SCOPE, models.get, "live")
+        data_builder = ActionModel([decline()])
+        models = {"Orchestrator": orchestrator, "TextBuilder": text_builder, "DataBuilder": data_builder, "Verifier": ReviewModel(["accept"])}
+        agent = OrchestratorAgent(DATABASE, SCOPE, models.get, "live")
         self.addCleanup(agent.close)
         result = agent.run("Classify all Recognition comments with counts, percentages and literal examples.")
-        return result, agent, original, vanilla, cherry
+        return result, agent, orchestrator, text_builder, data_builder
 
 
 
-    def test_cherry_and_vanilla_can_decline_in_their_first_turn(self):
-        for cls in (CherryAgent, VanillaAgent):
+    def test_data_builder_and_text_builder_can_decline_in_their_first_turn(self):
+        for cls in (DataBuilderAgent, TextBuilderAgent):
             with self.subTest(role=cls.__name__):
                 model = ActionModel([decline()]); agent = cls(DATABASE, SCOPE, model, "live")
                 self.addCleanup(agent.close)
@@ -253,40 +253,40 @@ class RoutingAndSources(unittest.TestCase):
 
     def test_identical_declined_delegation_is_not_sent_again(self):
         model = ActionModel([decline()])
-        agent = OriginalAgent(DATABASE, SCOPE, lambda role:model, "live")
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda role:model, "live")
         self.addCleanup(agent.close)
         agent.budget = RunBudget(); agent.planned_metrics = []; agent.prepared_metrics = {}; agent.repair_round = 0; agent.planned_roles = set()
-        first = agent.delegate("Cherry", "Return anonymous comments.", "numeric")
-        second = agent.delegate("Cherry", "Return anonymous comments.", "numeric")
+        first = agent.delegate("DataBuilder", "Return anonymous comments.", "numeric")
+        second = agent.delegate("DataBuilder", "Return anonymous comments.", "numeric")
         self.assertEqual(first, second)
         self.assertEqual(len(model.histories), 1)
         self.assertEqual(len(agent.child_results), 1)
 
-    def test_lime_decline_is_distinct_from_optional_no_chart(self):
+    def test_visualizer_decline_is_distinct_from_optional_no_chart(self):
         model = ActionModel([decline()])
-        result = LimeAgent(SCOPE, model, "live").plan("Classify text.", "", [])
+        result = VisualizerAgent(SCOPE, model, "live").plan("Classify text.", "", [])
         self.assertEqual(result.task_outcome["status"], "declined")
         self.assertEqual(result.charts, [])
-        optional = LimeAgent(SCOPE, ActionModel([tool_turn("submit_visuals", {"charts": [], "reason": "No chart needed."})]), "live")
+        optional = VisualizerAgent(SCOPE, ActionModel([tool_turn("submit_visuals", {"charts": [], "reason": "No chart needed."})]), "live")
         self.assertIsNone(optional.plan("Explain comments.", "", []).task_outcome)
 
     def test_declining_and_querying_in_same_turn_cannot_execute_query(self):
         a, b = decline(), tool_turn("describe_schema", {}, "other")
         a.calls += b.calls; a.output_items += b.output_items
-        model = ActionModel([a, decline()]); agent = CherryAgent(DATABASE, SCOPE, model, "live")
+        model = ActionModel([a, decline()]); agent = DataBuilderAgent(DATABASE, SCOPE, model, "live")
         self.addCleanup(agent.close)
         result = agent.run("Return text.")
         self.assertEqual(result.status, "declined")
         self.assertEqual(result.tool_trace, [])
         self.assertEqual(result.diagnostics["rejected_attempts"][0]["validation_code"], "decline_call_count")
 
-    def test_zerosugar_detects_altered_canonical_comment(self):
-        docs = self.documents(); agent = VanillaAgent(DATABASE, SCOPE, ActionModel([
+    def test_verifier_detects_altered_canonical_comment(self):
+        docs = self.documents(); agent = TextBuilderAgent(DATABASE, SCOPE, ActionModel([
             tool_turn("submit_sentiment_batch", {"labels": labels_for(docs)})]), "live")
         self.addCleanup(agent.close)
         summary = agent.analyze_sentiment("Recognition"); sources = agent.evidence_for_result(summary)
         self.assertEqual({source["citation_id"] for source in sources}, {doc["citation_id"] for doc in docs})
-        verifier = ZeroSugarAgent(SCOPE, None, "live", sentiment_reports=agent.sentiment_reports, sentiment_documents=docs)
+        verifier = VerifierAgent(SCOPE, None, "live", sentiment_reports=agent.sentiment_reports, sentiment_documents=docs)
         self.assertEqual(verifier.audit("An excerpt [" + sources[0]["citation_id"] + "].", [summary] + sources), [])
         changed = deepcopy(sources); changed[0]["text"] = "Fabricated source."
         self.assertTrue(any("trusted anonymous comment" in i for i in verifier.audit(
@@ -298,7 +298,7 @@ class RoutingAndSources(unittest.TestCase):
         docs = self.documents()
         model = ActionModel([tool_turn("analyze_survey_sentiment", {"dimension": "Recognition"}),
             tool_turn("submit_sentiment_batch", {"labels": labels_for(docs)}), final_selection])
-        agent = VanillaAgent(DATABASE, SCOPE, model, "live"); self.addCleanup(agent.close)
+        agent = TextBuilderAgent(DATABASE, SCOPE, model, "live"); self.addCleanup(agent.close)
         previous = next(d for d in agent.searcher.documents if d["citation_id"] == docs[0]["citation_id"])
         result = agent.run("Classify Recognition and provide excerpts.", initial_evidence=[previous])
         matches = [e for e in result.evidence if e["citation_id"] == docs[0]["citation_id"]]
@@ -311,9 +311,9 @@ class RoutingAndSources(unittest.TestCase):
     def test_missing_fields_are_reported_without_unknown_sensitive_field_names(self):
         error = None
         try:
-            render_answer({"private@example.invalid": "secret"}, FactCatalog([], SCOPE.__dict__), "Original")
+            render_answer({"private@example.invalid": "secret"}, FactCatalog([], SCOPE.__dict__), "Orchestrator")
         except ValidationError as caught: error = caught
-        diagnostic = rejection_diagnostic(error, "Original", "submit_grounded_answer", 1, 1)
+        diagnostic = rejection_diagnostic(error, "Orchestrator", "submit_grounded_answer", 1, 1)
         self.assertEqual(diagnostic["missing_fields"], ["fact_ids", "interpretations", "proposals"])
         self.assertEqual(diagnostic["unexpected_field_count"], 1)
         self.assertNotIn("private@example.invalid", json.dumps(diagnostic))
@@ -331,13 +331,13 @@ class RoutingAndSources(unittest.TestCase):
         with TemporaryDirectory() as directory, patch.object(run_agent, "ModelRegistry", Registry), \
                 patch.object(run_agent, "LOG_DIRECTORY", Path(directory) / "logs"), redirect_stdout(io.StringIO()):
             output = Path(directory) / "declined.json"
-            code = run_agent.main(["cherry", "--manager", "M14", "--question", "Return raw comments.", "--output", str(output)])
+            code = run_agent.main(["data_builder", "--manager", "M14", "--question", "Return raw comments.", "--output", str(output)])
             saved = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(code, 2)
         self.assertEqual(saved["status"], "declined")
         self.assertEqual(saved["task_outcome"]["reason_code"], "out_of_role")
 
-    def test_standalone_lime_decline_does_not_call_reviewer_or_export(self):
+    def test_standalone_visualizer_decline_does_not_call_reviewer_or_export(self):
         import run_agent
         requested = []; model = ActionModel([decline()])
         class Registry:
@@ -350,13 +350,13 @@ class RoutingAndSources(unittest.TestCase):
         with TemporaryDirectory() as directory, patch.object(run_agent, "ModelRegistry", Registry), \
                 patch.object(run_agent, "LOG_DIRECTORY", Path(directory) / "logs"), redirect_stdout(io.StringIO()):
             incoming, output = Path(directory) / "input.json", Path(directory) / "declined.json"
-            artifact = asdict(AgentResult("Original", "Chart sentiment.", "", SCOPE.__dict__,
+            artifact = asdict(AgentResult("Orchestrator", "Chart sentiment.", "", SCOPE.__dict__,
                 mode="live", status="complete", verification={"decision": "accept"}))
             incoming.write_text(json.dumps(artifact), encoding="utf-8")
-            code = run_agent.main(["lime", "--manager", "M14", "--input", str(incoming), "--output", str(output)])
+            code = run_agent.main(["visualizer", "--manager", "M14", "--input", str(incoming), "--output", str(output)])
             saved = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(code, 2)
-        self.assertEqual(requested, ["Lime"])
+        self.assertEqual(requested, ["Visualizer"])
         self.assertEqual(saved["status"], "declined")
         self.assertNotIn("files", saved["visualization"])
 

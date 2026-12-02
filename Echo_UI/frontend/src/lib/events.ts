@@ -44,7 +44,7 @@ export const visibleAgents = (states: Record<AgentName, AgentState>) => ALL_AGEN
 /** Derive each agent's state from the event stream. */
 export function agentStates(events: LogEvent[]): Record<AgentName, AgentState> {
   const states = Object.fromEntries(
-    (['Original', 'Cherry', 'Vanilla', 'Lime', 'ZeroSugar', 'Discovery'] as AgentName[]).map((name) => [name, { seen: false, status: 'idle', calls: 0, tools: 0, failures: 0 }]),
+    (['Orchestrator', 'DataBuilder', 'TextBuilder', 'Visualizer', 'Verifier', 'Discovery'] as AgentName[]).map((name) => [name, { seen: false, status: 'idle', calls: 0, tools: 0, failures: 0 }]),
   ) as Record<AgentName, AgentState>
   let current: AgentName | null = null
   for (const event of events) {
@@ -53,8 +53,8 @@ export function agentStates(events: LogEvent[]): Record<AgentName, AgentState> {
     const state = states[name]
     state.seen = true
     if (event.event === 'model_started' || event.event === 'agent_started' || event.event === 'tool_started') {
-      // Original coordinates the whole run, so it waits on specialists rather than finishing.
-      if (current && current !== name && states[current].status === 'active') states[current].status = current === 'Original' ? 'waiting' : 'done'
+      // Orchestrator coordinates the whole run, so it waits on specialists rather than finishing.
+      if (current && current !== name && states[current].status === 'active') states[current].status = current === 'Orchestrator' ? 'waiting' : 'done'
       state.status = 'active'
       current = name
     }
@@ -73,8 +73,9 @@ export function agentStates(events: LogEvent[]): Record<AgentName, AgentState> {
 }
 
 function normalize(agent?: string): AgentName | null {
-  const map: Record<string, AgentName> = { original: 'Original', cherry: 'Cherry', vanilla: 'Vanilla', lime: 'Lime', zerosugar: 'ZeroSugar', discovery: 'Discovery' }
-  return agent ? map[agent.toLowerCase()] ?? null : null
+  const map: Record<string, AgentName> = { orchestrator: 'Orchestrator', databuilder: 'DataBuilder', textbuilder: 'TextBuilder', visualizer: 'Visualizer', verifier: 'Verifier', discovery: 'Discovery',
+    original: 'Orchestrator', cherry: 'DataBuilder', vanilla: 'TextBuilder', lime: 'Visualizer', zerosugar: 'Verifier' } // saved runs from before the 2026-12-01 rename
+  return agent ? map[agent.toLowerCase().replace(/[\s_]/g, '')] ?? null : null
 }
 
 const pretty = (value: unknown) => String(value ?? '').replace(/_/g, ' ')
@@ -119,7 +120,7 @@ export function describe(event: LogEvent): { text: string; tone: 'info' | 'good'
     case 'verification_finished':
       return { text: `Review decision: ${e.decision}`, tone: e.decision === 'accept' ? 'good' : 'bad' }
     case 'repair_requested':
-      return { text: 'Reviewer requested a revision', tone: 'bad' }
+      return { text: 'Verifier requested a revision', tone: 'bad' }
     case 'response_finished':
       return { text: `Response ${e.status}`, tone: e.status === 'complete' ? 'good' : 'bad' }
     case 'workflow_failed':

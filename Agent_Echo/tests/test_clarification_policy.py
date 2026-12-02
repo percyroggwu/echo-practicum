@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from agents import AccessScope, CherryAgent, VanillaAgent, OriginalAgent, ZeroSugarAgent, LimeAgent
+from agents import AccessScope, DataBuilderAgent, TextBuilderAgent, OrchestratorAgent, VerifierAgent, VisualizerAgent
 from agents.execution_log import RunLog
 from agents.model import ModelTurn
 from agents.policies import COMMON_POLICY
@@ -52,7 +52,7 @@ def missing(excerpt, field="metric"):
 
 class ClarificationPolicyTests(unittest.TestCase):
     def agent(self, model, limit=32):
-        agent = OriginalAgent(DATABASE, SCOPE, lambda role: model, "live")
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda role: model, "live")
         agent.budget = RunBudget(model_limit=limit)
         self.addCleanup(agent.close)
         return agent
@@ -145,7 +145,7 @@ class ClarificationPolicyTests(unittest.TestCase):
                 self.assertEqual(len(model.calls), 2)
 
     def test_clarification_on_a_plan_that_selects_a_specialist_is_dropped(self):
-        # M3 Gemini P2/P8: the plan chose Cherry or Vanilla, then asked for topic names or a roster they retrieve.
+        # M3 Gemini P2/P8: the plan chose Data Builder or Text Builder, then asked for topic names or a roster they retrieve.
         turn = planned("Which exact survey topic names should I use?", missing(MEDIUM_QUESTION[:34]))
         args = json.loads(turn.calls[0].arguments)
         args.update(needs_text=True)
@@ -157,7 +157,7 @@ class ClarificationPolicyTests(unittest.TestCase):
         self.assertEqual([d.get("validation_code") for d in agent.planning_diagnostics], ["clarification_with_specialist"])
 
     def test_numbers_without_metrics_on_a_sentiment_plan_are_normalized(self):
-        # Live 87 / M3 P1: needs_numbers with no metric on a sentiment request sent Cherry a task it failed.
+        # Live 87 / M3 P1: needs_numbers with no metric on a sentiment request sent Data Builder a task it failed.
         for sentiment, kept in ((True, False), (False, True)):
             with self.subTest(sentiment=sentiment):
                 args = json.loads(planned().calls[0].arguments)
@@ -191,21 +191,21 @@ class SharedCallPathTests(unittest.TestCase):
             self.assertEqual(instructions.count("ECHO SHARED POLICY"), 1)
 
 
-    def test_original_separate_planning_call_receives_policy(self):
+    def test_orchestrator_separate_planning_call_receives_policy(self):
         model = ObservedModel([planned()])
-        agent = OriginalAgent(DATABASE, SCOPE, lambda role: model, "live")
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda role: model, "live")
         self.addCleanup(agent.close)
         agent.budget = RunBudget()
         agent.plan(MEDIUM_QUESTION)
         self.assert_policy(model)
 
-    def test_vanilla_independent_classification_receives_policy(self):
+    def test_text_builder_independent_classification_receives_policy(self):
         docs = [dict(citation_id=f"test:{i}", source="HR_survey_comments", team="A", date="2026-06-30",
                      dimension="Recognition", response_text="Controlled source example.") for i in range(6)]
         labels = [dict(citation_id=d["citation_id"], label="neutral", quote=d["response_text"],
                        reason="Controlled test label, not a human evaluation.") for d in docs]
         model = ObservedModel([tool_turn("submit_sentiment_batch", {"labels": labels})])
-        agent = VanillaAgent(DATABASE, SCOPE, model, "live")
+        agent = TextBuilderAgent(DATABASE, SCOPE, model, "live")
         self.addCleanup(agent.close)
         agent.sentiment_documents, agent.budget = docs, RunBudget()
         self.assertEqual(agent.analyze_sentiment("Recognition")["classified_comments"], 6)

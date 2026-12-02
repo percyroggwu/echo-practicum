@@ -10,7 +10,7 @@ from agents.capture import (capture_summary, checkpoint, checkpoint_progress, lo
 from agents.data_access import ScopedData
 from agents.execution_log import RunLog, logged_model
 from agents.resume import resume_phase, resume_workflow
-from agents.zero_sugar import ZeroSugarAgent
+from agents.verifier import VerifierAgent
 from test_agents import DATABASE, SequenceModel, tool_turn
 from test_flow_improvements import plan
 from fixtures import visible
@@ -55,7 +55,7 @@ class CaptureResumeTests(unittest.TestCase):
         arguments = {'unexpected': 'source text ' * 200, 'api_key': secret}
         with TemporaryDirectory() as folder:
             with RunLog(Path(folder)):
-                model = logged_model(SequenceModel([tool_turn('submit_review', arguments)]), 'ZeroSugar', 'fixture_profile')
+                model = logged_model(SequenceModel([tool_turn('submit_review', arguments)]), 'Verifier', 'fixture_profile')
                 model.respond('Review.', [{'role': 'user', 'content': 'Retained evidence.'}], [], True)
                 path = Path(capture_summary()['exchanges'])
             text = path.read_text(encoding='utf-8')
@@ -66,7 +66,7 @@ class CaptureResumeTests(unittest.TestCase):
     def test_checkpoint_roundtrip_preserves_inputs_and_detects_changed_payload(self):
         with TemporaryDirectory() as folder:
             with RunLog(Path(folder)):
-                path = checkpoint('planning', 'Original', SCOPE.__dict__, {'question': 'Explain.', 'mode': 'live'})
+                path = checkpoint('planning', 'Orchestrator', SCOPE.__dict__, {'question': 'Explain.', 'mode': 'live'})
                 checkpoint_progress(path, status='failed')
             saved = load_checkpoint(path)
             self.assertEqual(saved['payload']['question'], 'Explain.')
@@ -79,7 +79,7 @@ class CaptureResumeTests(unittest.TestCase):
 
     def test_source_changes_stop_resume_before_any_model_request(self):
         registry = Registry(SequenceModel([]))
-        saved = {'scope': SCOPE.__dict__, 'kind': 'review', 'role': 'ZeroSugar',
+        saved = {'scope': SCOPE.__dict__, 'kind': 'review', 'role': 'Verifier',
                  'payload': {'mode': 'live', 'database_hash': 'different-source'}}
         with self.assertRaisesRegex(ValueError, 'database changed'):
             resume_phase(saved, registry, DATABASE)
@@ -87,11 +87,11 @@ class CaptureResumeTests(unittest.TestCase):
 
     def test_planning_resume_stops_after_the_plan_without_analysis_or_delegation(self):
         registry = Registry(SequenceModel([plan(numbers=False)]))
-        saved = {'scope': SCOPE.__dict__, 'kind': 'planning', 'role': 'Original',
+        saved = {'scope': SCOPE.__dict__, 'kind': 'planning', 'role': 'Orchestrator',
             'run_id': 'parent', 'source_path': 'retained', 'code_versions': {},
             'payload': {'mode': 'live', 'profile': 'fixture_profile', 'question': 'Explain.'}}
         result = resume_phase(saved, registry, DATABASE)
-        self.assertEqual(registry.roles, ['Original'])
+        self.assertEqual(registry.roles, ['Orchestrator'])
         self.assertTrue(result.diagnostics['phase_only'])
         self.assertNotEqual(result.status, 'complete')
 
