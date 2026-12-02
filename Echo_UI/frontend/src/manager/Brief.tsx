@@ -279,8 +279,8 @@ function MarkdownTable({ text }: { text: string }) {
 export function BriefPending({ activity }: { activity: Partial<Record<AgentName, string>> }) {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {(['Original', 'Cherry', 'Vanilla', 'ZeroSugar', ...(activity.Discovery ? ['Discovery'] : [])] as AgentName[]).map((agent) => (
-        <AgentCard key={agent} agent={agent} title={agent === 'Original' ? 'The brief' : agent === 'Cherry' ? 'The records' : agent === 'Vanilla' ? "The team's voice" : agent === 'Discovery' ? 'Cross-team patterns' : 'The fact-check'} muted>
+      {(['Orchestrator', 'DataBuilder', 'TextBuilder', 'Verifier', ...(activity.Discovery ? ['Discovery'] : [])] as AgentName[]).map((agent) => (
+        <AgentCard key={agent} agent={agent} title={agent === 'Orchestrator' ? 'The brief' : agent === 'DataBuilder' ? 'The records' : agent === 'TextBuilder' ? "The team's voice" : agent === 'Discovery' ? 'Cross-team patterns' : 'The fact-check'} muted>
           <div className="flex items-center gap-2 text-sm text-slate-500">
             <Loader2 className="size-4 animate-spin" style={{ color: agentColor(agent) }} />
             {activity[agent] ?? 'Waiting for the coordinator…'}
@@ -324,13 +324,13 @@ export default function Brief({
   if (!artifact || meta.state === 'failed' || meta.state === 'cancelled' || artifact.status === 'failed') {
     return (
       <>
-        <AgentCard agent="Original" title="The brief">
+        <AgentCard agent="Orchestrator" title="The brief">
           <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
             {meta.state === 'cancelled' ? 'You stopped this question.' : "Echo couldn't finish this one — usually a temporary model limit. Try again later, or use Demo mode."}
           </p>
         </AgentCard>
-        {/* Discovery is checked by code and published even when Original's answer fails (plan 3.6). */}
+        {/* Discovery is checked by code and published even when Orchestrator's answer fails (plan 3.6). */}
         {(artifact?.discovery_section?.present || artifact?.discovery?.findings?.length) && <DiscoverySection managerId={managerId} runId={meta.id} section={artifact.discovery_section} discovery={artifact.discovery} />}
       </>
     )
@@ -375,7 +375,7 @@ export default function Brief({
   const chartFold = charts.length > 0 && (
     <Fold
       title={charts.length === 1 ? charts[0].spec.title : `${charts.length} charts`}
-      icon={<span className="size-2.5 rounded-full" style={{ background: agentColor('Lime') }} />}
+      icon={<span className="size-2.5 rounded-full" style={{ background: agentColor('Visualizer') }} />}
       meta="Charts"
     >
       <div className="space-y-5">
@@ -434,13 +434,13 @@ export default function Brief({
 
       {declined ? (
         <>
-          <AgentCard agent="Original" title="Echo declined this request">
+          <AgentCard agent="Orchestrator" title="Echo declined this request">
             <p className="flex items-start gap-2 text-[15px] leading-7">
               <ShieldX className="mt-1 size-5 shrink-0 text-rose-500" />
               {artifact.answer}
             </p>
           </AgentCard>
-          <AgentCard agent="ZeroSugar" title="Why">
+          <AgentCard agent="Verifier" title="Why">
             <p className="text-sm font-medium">{artifact.guardrail?.rule}</p>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{artifact.guardrail?.detail}</p>
             <ul className="mt-3 space-y-1.5 text-sm">
@@ -519,7 +519,7 @@ export default function Brief({
           {/* With a journey, the finding is already on screen, so the steps come next; otherwise they follow the brief. */}
           {artifact.journey && steps}
           {(() => { const brief = (
-          <AgentCard agent="Original" title="The brief">
+          <AgentCard agent="Orchestrator" title="The brief">
             <div className="text-[15px] leading-7">
               {briefBlocks(artifact.answer).map((block, i) => {
                 const cited = (text: string) => <SourcedText text={text} sources={sources} onOpen={(id) => setOpenSource(openSource === id ? null : id)} onOpenPulse={onOpenPulse} />
@@ -681,7 +681,7 @@ export default function Brief({
             meta={`${queries.length} quer${queries.length === 1 ? 'y' : 'ies'}${made && made.findings_checked > 0 ? ` · ${made.findings_checked} claims checked` : ''}`}
           >
             <div className="grid gap-4 md:grid-cols-3">
-              <AgentCard agent="Cherry" title="The records">
+              <AgentCard agent="DataBuilder" title="The records">
                 {queries.length ? (
                   <ul className="space-y-2">
                     {queries.map((query, i) => (
@@ -691,7 +691,7 @@ export default function Brief({
                           className="flex w-full items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-left text-sm hover:bg-slate-100 dark:bg-slate-800/50 dark:hover:bg-slate-800"
                         >
                           <span className="flex items-center gap-2">
-                            <Table2 className="size-4" style={{ color: agentColor('Cherry') }} /> Query {i + 1}
+                            <Table2 className="size-4" style={{ color: agentColor('DataBuilder') }} /> Query {i + 1}
                           </span>
                           <span className="text-xs text-slate-500">
                             {query.rows.length} row{query.rows.length === 1 ? '' : 's'}
@@ -705,7 +705,7 @@ export default function Brief({
                 )}
               </AgentCard>
 
-              <AgentCard agent="Vanilla" title="The team's voice">
+              <AgentCard agent="TextBuilder" title="The team's voice">
                 {artifact.voice ? (
                   <>
                     <div className="text-sm">
@@ -728,7 +728,7 @@ export default function Brief({
                 </button>
               </AgentCard>
 
-              <AgentCard agent="ZeroSugar" title="The fact-check">
+              <AgentCard agent="Verifier" title="The fact-check">
                 <ul className="space-y-1.5 text-sm">
                   <li className="flex items-start gap-2">
                     {verified ? <ShieldCheck className="mt-0.5 size-4 shrink-0 text-indigo-500" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />}

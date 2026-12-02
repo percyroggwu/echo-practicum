@@ -6,8 +6,10 @@ import { visibleAgents, type AgentState } from '../lib/events'
 
 const TOOL_TEXT: Record<string, string> = {
   submit_plan: 'Planning the answer',
-  ask_cherry: 'Asking Text-to-SQL for numbers',
-  ask_vanilla: 'Asking the Text analyst for survey themes',
+  ask_data_builder: 'Asking Data Builder for numbers',
+  ask_text_builder: 'Asking Text Builder for survey themes',
+  ask_cherry: 'Asking Data Builder for numbers', // saved runs from before the rename
+  ask_vanilla: 'Asking Text Builder for survey themes',
   describe_schema: 'Reading the data layout',
   execute_sql: 'Running a data query',
   search_text: 'Searching survey responses',

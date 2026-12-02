@@ -1,8 +1,8 @@
 # Echo practicum prototype
 
-Current update, 2026-10-26: [review/data contracts](Agent_Echo/WORKFLOW_RELIABILITY.md#review-and-data-contract-update-2026-10-26) retain the five roles, add review-v2 and new v4 answers with historical replay, remove automatic data-origin claims, and distinguish completed reviews from attempted drafts. Original retains manager action proposals. The UI preserves status/version metadata without exposing retained drafts. No new live-provider validation is claimed.
+Current update, 2026-10-26: [review/data contracts](Agent_Echo/WORKFLOW_RELIABILITY.md#review-and-data-contract-update-2026-10-26) retain the five roles, add review-v2 and new v4 answers with historical replay, remove automatic data-origin claims, and distinguish completed reviews from attempted drafts. Orchestrator retains manager action proposals. The UI preserves status/version metadata without exposing retained drafts. No new live-provider validation is claimed.
 
-Echo combines five agents: Original (coordination/synthesis), Cherry (Text-to-SQL), Vanilla (textual RAG and systematic survey sentiment), Lime (indicator charts), and ZeroSugar (answer/evidence/chart-plan review). Sentiment uses source-linked provisional model labels and code-computed percentages; human quality validation remains pending. All employee data is synthetic. The prototype supports human review; it does not make personnel decisions. It currently runs in a terminal and exports local files.
+Echo combines five agents: Orchestrator (coordination/synthesis), Data Builder (Text-to-SQL), Text Builder (textual RAG and systematic survey sentiment), Visualizer (indicator charts), and Verifier (answer/evidence/chart-plan review). Sentiment uses source-linked provisional model labels and code-computed percentages; human quality validation remains pending. All employee data is synthetic. The prototype supports human review; it does not make personnel decisions. It currently runs in a terminal and exports local files.
 
 Agent responsibilities and examples are in [Agent_Echo/AGENT_ROLES.md](Agent_Echo/AGENT_ROLES.md). [Agent_Echo/TESTING_AND_RAG.md](Agent_Echo/TESTING_AND_RAG.md) distinguishes offline engineering checks from real model evaluation, explains secure API setup and shows how to inspect retrieval traces. No API configuration means no real LLM evaluation; demo responses and judge scores are explicitly scripted.
 
@@ -36,7 +36,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe import_data.py
 .\.venv\Scripts\python.exe -m unittest discover -s tests
-.\.venv\Scripts\python.exe run_agent.py original --manager M14 --demo
+.\.venv\Scripts\python.exe run_agent.py orchestrator --manager M14 --demo
 ```
 
 The importer creates `Agent_Echo/data/echo.db` locally and validates all eleven tables. Run it once after cloning; rebuilding an existing database requires the explicit `--replace` option. The demo uses scripted model responses with real local tools, requires no credentials, and does not evaluate live model reasoning.

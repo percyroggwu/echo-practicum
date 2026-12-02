@@ -12,8 +12,8 @@ from agents.data_access import AccessScope, ScopedData
 from agents.grounding import FactCatalog, audit_claims
 from agents.tools import SQLReader
 from agents.metrics import MetricCatalog
-from agents.vanilla import validate_sentiment_labels
-from agents.zero_sugar import ZeroSugarAgent, candidate_id
+from agents.text_builder import validate_sentiment_labels
+from agents.verifier import VerifierAgent, candidate_id
 
 HERE = Path(__file__).resolve().parent
 
@@ -38,7 +38,7 @@ def audit_artifact(path, database=HERE / "data" / "echo.db"):
                                               for d in output["available_survey_dimensions"]}
         for node in [artifact, *artifact.get("delegations", [])]:
             reports = node.get("sentiment", {})
-            verifier = ZeroSugarAgent(scope, None, node.get("mode", "live"), sql_reader=reader,
+            verifier = VerifierAgent(scope, None, node.get("mode", "live"), sql_reader=reader,
                 document_lookup=text_lookup, sentiment_reports=reports,
                 sentiment_documents=sentiment_documents)
             evidence = node.get("evidence", [])
@@ -73,7 +73,7 @@ def audit_artifact(path, database=HERE / "data" / "echo.db"):
                     "Does exploratory SQL answer the requested metric at the correct grain?",
                     "Are interpretation, uncertainty and proposed actions distinguished from observations?"]},
                 "exploratory_queries": [e["sql"] for e in evidence if "sql" in e and not e.get("metric_id")]})
-            if node.get("agent") == "Vanilla":
+            if node.get("agent") == "TextBuilder":
                 output["runs"][-1]["text_interpretation_review"] = [
                     {"source_id": e["citation_id"], "source_text": e["text"],
                      "human_entailment_decision": None, "human_rationale": None}

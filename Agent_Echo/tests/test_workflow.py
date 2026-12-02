@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from agents import AccessScope, OriginalAgent, ZeroSugarAgent
-from agents.zero_sugar import DIMENSIONS
+from agents import AccessScope, OrchestratorAgent, VerifierAgent
+from agents.verifier import DIMENSIONS
 from agents.connections import EmbeddingModel, ModelRegistry
 from agents.model import ChatModel, ConfigurationError, ModelTurn, ScriptedDemoModel
 from agents.runtime import RunBudget
@@ -27,16 +27,16 @@ def report(decision="accept", issues=()):
 
 class ConnectionTests(unittest.TestCase):
     def test_json_default_and_role_assignment_ignore_old_environment_overrides(self):
-        with patch.dict("os.environ", {"ECHO_DEFAULT_PROFILE": "gw_azure", "ECHO_ZEROSUGAR_PROFILE": "gw_azure"}, clear=True):
+        with patch.dict("os.environ", {"ECHO_DEFAULT_PROFILE": "gw_azure", "ECHO_VERIFIER_PROFILE": "gw_azure"}, clear=True):
             registry = ModelRegistry()
             registry.config["default_profile"] = "google_test"
-            registry.config["agents"]["ZeroSugar"] = "personal_openai"
-            self.assertEqual(registry.profile_for("Cherry"), "google_test")
-            self.assertEqual(registry.profile_for("ZeroSugar"), "personal_openai")
+            registry.config["agents"]["Verifier"] = "personal_openai"
+            self.assertEqual(registry.profile_for("DataBuilder"), "google_test")
+            self.assertEqual(registry.profile_for("Verifier"), "personal_openai")
             self.assertEqual(registry.clients, {})
 
     def test_command_line_profile_overrides_all_roles(self):
-        with patch.dict("os.environ", {"ECHO_CHERRY_PROFILE": "gw_azure"}, clear=True):
+        with patch.dict("os.environ", {"ECHO_DATA_BUILDER_PROFILE": "gw_azure"}, clear=True):
             profiles = ModelRegistry(force_profile="google_test").describe()
             # Discovery derives its own entry from the forced profile (135 s backstop, no SDK retries).
             self.assertTrue(all(value["profile"] == "google_test" for role, value in profiles.items() if role != "Discovery"))
@@ -48,14 +48,14 @@ class ConnectionTests(unittest.TestCase):
         with patch.dict("os.environ", {}, clear=True):
             registry = ModelRegistry(force_profile="google_test", env_file=None)
             with self.assertRaises(ConfigurationError):
-                registry.get("Vanilla")
+                registry.get("TextBuilder")
             self.assertEqual(registry.clients, {})
 
     def test_invalid_and_embedding_profiles_cannot_power_agents(self):
         with self.assertRaises(ConfigurationError):
             ModelRegistry(force_profile="unknown")
         with self.assertRaises(ConfigurationError):
-            ModelRegistry(force_profile="gw_embeddings").profile_for("Cherry")
+            ModelRegistry(force_profile="gw_embeddings").profile_for("DataBuilder")
 
     def test_same_profile_shares_one_client_without_shared_conversation_state(self):
         constructed = []
@@ -66,7 +66,7 @@ class ConnectionTests(unittest.TestCase):
              patch.dict("sys.modules", {"openai": SimpleNamespace(OpenAI=client, AzureOpenAI=client)}):
             registry = ModelRegistry(force_profile="google_test", env_file=None)
             registry.config["profiles"]["google_test"]["model"] = "test-model"
-            first, second = registry.get("Cherry"), registry.get("Vanilla")
+            first, second = registry.get("DataBuilder"), registry.get("TextBuilder")
             self.assertIs(first, second)
             self.assertEqual(len(constructed), 1)
             self.assertIn("generativelanguage.googleapis.com", constructed[0]["base_url"])
@@ -83,7 +83,7 @@ class ConnectionTests(unittest.TestCase):
             registry = ModelRegistry(env_file=None)
             registry.config["profiles"]["gw_azure"].update(
                 endpoint="https://offline-assigned-resource.openai.azure.com/", model="offline-deployment")
-            self.assertEqual(registry.get("Cherry").model, "offline-deployment")
+            self.assertEqual(registry.get("DataBuilder").model, "offline-deployment")
             self.assertEqual(constructed[0]["api_version"], "2025-03-01-preview")
             self.assertEqual(constructed[0]["azure_endpoint"], "https://offline-assigned-resource.openai.azure.com/")
             registry.close()
@@ -171,7 +171,7 @@ class SemanticTests(unittest.TestCase):
 
 class VerifierTests(unittest.TestCase):
     def test_unknown_citation_cannot_be_overridden_by_a_model_acceptance(self):
-        verifier = ZeroSugarAgent(AccessScope("M14"), ScriptedDemoModel("ZeroSugar"), "offline-scripted-demo")
+        verifier = VerifierAgent(AccessScope("M14"), ScriptedDemoModel("Verifier"), "offline-scripted-demo")
         result = verifier.review("Question", "Claim [SQL999].", [{"citation_id": "SQL1"}])
         self.assertEqual(result.decision, "revise")
         self.assertTrue(result.deterministic_issues)
@@ -182,7 +182,7 @@ class VerifierTests(unittest.TestCase):
         try:
             evidence = reader.execute("SELECT COUNT(*) AS total FROM employees")
             evidence["rows"][0]["total"] = 999
-            verifier = ZeroSugarAgent(scope, ScriptedDemoModel("ZeroSugar"), sql_reader=reader)
+            verifier = VerifierAgent(scope, ScriptedDemoModel("Verifier"), sql_reader=reader)
             result = verifier.review("Count employees", "There are 999 employees [SQL1].", [evidence])
             self.assertEqual(result.decision, "revise")
             self.assertIn("SQL evidence does not match a read-only query replay.", result.deterministic_issues)
@@ -192,7 +192,7 @@ class VerifierTests(unittest.TestCase):
     def test_tampered_text_and_anonymous_identity_are_rejected(self):
         original = dict(citation_id="survey:1", source="HR_survey_comments", record_id="1", team="A", date="2026-09-30", anonymous=True, text="Original text")
         changed = {**original, "text": "Invented text", "Employee_ID": "E001"}
-        verifier = ZeroSugarAgent(AccessScope("M14"), ScriptedDemoModel("ZeroSugar"), document_lookup={"survey:1": original})
+        verifier = VerifierAgent(AccessScope("M14"), ScriptedDemoModel("Verifier"), document_lookup={"survey:1": original})
         result = verifier.review("Question", "Claim [survey:1].", [changed])
         self.assertEqual(result.decision, "revise")
         self.assertEqual(len(result.deterministic_issues), 2)
@@ -201,14 +201,14 @@ class VerifierTests(unittest.TestCase):
         candidate = report()
         candidate["ratings"]["Accuracy"]["score"] = True
         with self.assertRaises(ValueError):
-            ZeroSugarAgent.validate(candidate)
+            VerifierAgent.validate(candidate)
         candidate = report()
         del candidate["ratings"]["Completeness"]
         with self.assertRaises(ValueError):
-            ZeroSugarAgent.validate(candidate)
+            VerifierAgent.validate(candidate)
 
     def test_scope_and_period_violations_are_detected(self):
-        verifier = ZeroSugarAgent(AccessScope("M14", "2026-07-01", "2026-09-30"), ScriptedDemoModel("ZeroSugar"))
+        verifier = VerifierAgent(AccessScope("M14", "2026-07-01", "2026-09-30"), ScriptedDemoModel("Verifier"))
         issues = verifier.audit("Claim [SQL1].", [{"citation_id": "SQL1", "scope": AccessScope("M15").__dict__, "date": "2025-01-01"}])
         self.assertIn("Evidence scope differs from the authorized caller scope.", issues)
         self.assertIn("Evidence date is outside the authorized period.", issues)
@@ -230,7 +230,7 @@ class WorkflowTests(unittest.TestCase):
             "needs_sentiment": False, "metrics": [], "include_chart": False,
             "clarification_question": None, "clarification_basis": None,
             "subject_kind": "team", "subject_names": [], "period_hint": None, "focus_hint": None}),
-            tool_turn("ask_cherry", {"question": "Show recognition metrics."}),
+            tool_turn("ask_data_builder", {"question": "Show recognition metrics."}),
             ModelTurn(text="Unsupported claim [SQL1].")]
             + [ModelTurn(text="Corrected description of the evidence [SQL1].") for _ in range(drafts - 1)])
         second = report("accept" if accept_second else "revise", [] if accept_second else ["Still unsupported."])
@@ -238,12 +238,12 @@ class WorkflowTests(unittest.TestCase):
             "status": "resolved" if accept_second else "unresolved", "reason": "Controlled revision fixture."}]
         verdicts = iter([report("revise", ["Correct the unsupported claim."])] + [second] * (drafts - 1))
         def factory(name):
-            if name == "Original":
+            if name == "Orchestrator":
                 return coordinator
-            if name == "ZeroSugar":
+            if name == "Verifier":
                 return SequenceModel([tool_turn("submit_review", next(verdicts))])
             return ScriptedDemoModel(name)
-        return OriginalAgent(DATABASE, AccessScope("M14"), factory, "offline-scripted-demo")
+        return OrchestratorAgent(DATABASE, AccessScope("M14"), factory, "offline-scripted-demo")
 
 
 

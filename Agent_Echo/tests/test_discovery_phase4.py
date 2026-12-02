@@ -1,6 +1,6 @@
-"""Phase 4 offline checks: Original's subject check, the Discovery step and the released section.
+"""Phase 4 offline checks: Orchestrator's subject check, the Discovery step and the released section.
 
-Every role is scripted (the demo model for Original, Cherry, Vanilla, Lime and ZeroSugar; a scripted
+Every role is scripted (the demo model for Orchestrator, Data Builder, Text Builder, Visualizer and Verifier; a scripted
 Discovery). Scripted judgments are not accuracy evidence.
 """
 import json
@@ -10,7 +10,7 @@ import unittest
 
 from agents import AccessScope
 from agents.model import ModelTurn, ToolCall
-from agents.original import OriginalAgent
+from agents.orchestrator import OrchestratorAgent
 from test_agents import tool_turn
 from test_workflow_scenarios import ScenarioModel, QUESTION
 
@@ -63,15 +63,15 @@ class DiscoveryModel:
 
 
 class PlanOverride(ScenarioModel):
-    """The demo model for Original, with the plan replaced by a fixed one."""
+    """The demo model for Orchestrator, with the plan replaced by a fixed one."""
 
     def __init__(self, name, log, plan, fail_role=None):
         super().__init__(name, log, fail_role=fail_role)
         self.plan = plan
 
     def respond(self, instructions, history, tools, require_tool=False):
-        if self.agent_name == 'Original' and tools and tools[0]['name'] == 'submit_plan':
-            self.log.append(('Original', 'submit_plan'))
+        if self.agent_name == 'Orchestrator' and tools and tools[0]['name'] == 'submit_plan':
+            self.log.append(('Orchestrator', 'submit_plan'))
             self.histories.append(json.dumps(history))
             return tool_turn('submit_plan', self.plan)
         self.histories.append(json.dumps(history))
@@ -79,7 +79,7 @@ class PlanOverride(ScenarioModel):
 
 
 @unittest.skipUnless(DISCOVERY_DB.exists(), 'discovery_v1 database has not been imported')
-class OriginalDiscoveryTests(unittest.TestCase):
+class OrchestratorDiscoveryTests(unittest.TestCase):
     def workflow(self, plan=None, discovery=None, fail_role=None, runs=None, database=DISCOVERY_DB, scope=SCOPE):
         log, models = [], {}
         discovery = discovery or DiscoveryModel(log)
@@ -93,7 +93,7 @@ class OriginalDiscoveryTests(unittest.TestCase):
             return models[name]
         cache = tempfile.TemporaryDirectory()
         self.addCleanup(cache.cleanup)
-        agent = OriginalAgent(database, scope, factory, 'offline-scripted-demo', retrieval='lexical', cache_root=Path(cache.name))
+        agent = OrchestratorAgent(database, scope, factory, 'offline-scripted-demo', retrieval='lexical', cache_root=Path(cache.name))
         self.addCleanup(agent.close)
         results = [agent.run(QUESTION, *args) for args in (runs or [()])]
         return results, log, models, agent, discovery
@@ -105,11 +105,11 @@ class OriginalDiscoveryTests(unittest.TestCase):
         self.assertEqual(result.discovery['status'], 'findings')
         section = result.discovery_section
         self.assertTrue(section['present'])
-        self.assertFalse(section['reviewed_by_zerosugar'])
+        self.assertFalse(section['reviewed_by_verifier'])
         self.assertEqual(section['finding_ids'], ['DISC-1'])
         self.assertNotIn(section['rendered'], result.answer)
         self.assertNotIn('DISC-', result.answer)
-        # Discovery is not a delegation: no child result, no handoff entry, not in ZeroSugar's input.
+        # Discovery is not a delegation: no child result, no handoff entry, not in Verifier's input.
         self.assertNotIn('Discovery', {c['agent'] for c in result.delegations})
         self.assertIn('Discovery', agent.planned_roles)
         finding = result.discovery['findings'][0]
@@ -121,13 +121,13 @@ class OriginalDiscoveryTests(unittest.TestCase):
         self.assertEqual(bool(finding['contribution_date']), bool(contribution) and finding['contribution_date'] is not None)
         if finding['contribution_date']:
             self.assertRegex(finding['contribution_date'], r'^\d{4}-\d{2}-\d{2}$')
-        for role in ('Original', 'ZeroSugar'):
+        for role in ('Orchestrator', 'Verifier'):
             seen = ' '.join(models[role].histories)
             self.assertNotIn('DISC-', seen)
             self.assertNotIn('Checked by code', seen)
             self.assertNotIn('submit_findings', seen)
             self.assertNotIn(json.dumps(finding['work_summary'])[1:-1] + '"', seen)
-        # Refunded: Original's budget is what it would be without Discovery.
+        # Refunded: Orchestrator's budget is what it would be without Discovery.
         self.assertEqual(agent.budget.refunded_models, 2)
         self.assertEqual(agent.budget.remaining()['model_calls'],
                          agent.budget.model_limit - (agent.budget.models - 2))
@@ -140,7 +140,7 @@ class OriginalDiscoveryTests(unittest.TestCase):
         self.assertEqual(result.guardrail['checked_by'], 'code')
         self.assertEqual(result.guardrail['detail'], 'Customer Renewals')
         self.assertEqual(len(result.next_steps), 2)
-        self.assertEqual({role for role, _ in log}, {'Original'})  # Only planning ran.
+        self.assertEqual({role for role, _ in log}, {'Orchestrator'})  # Only planning ran.
         self.assertEqual(result.discovery_section['status'], 'not_run')
 
     def test_comparison_with_another_team_is_declined_and_beneficiary_focus_is_processed(self):
@@ -175,13 +175,13 @@ class OriginalDiscoveryTests(unittest.TestCase):
         self.assertTrue(second.discovery_section['present'])
         self.assertIsNot(first.discovery_section, second.discovery_section)
 
-    def test_section_is_published_when_original_fails(self):
-        (result,), log, *_ = self.workflow(fail_role='ZeroSugar')
+    def test_section_is_published_when_orchestrator_fails(self):
+        (result,), log, *_ = self.workflow(fail_role='Verifier')
         self.assertNotEqual(result.status, 'complete')
         self.assertTrue(result.discovery_section['present'])
         self.assertEqual(result.discovery_section['status'], 'findings')
 
-    def test_discovery_provider_failure_still_yields_originals_answer(self):
+    def test_discovery_provider_failure_still_yields_orchestrators_answer(self):
         (result,), log, _, agent, _ = self.workflow(discovery=DiscoveryModel([], fail=True))
         self.assertEqual(result.discovery['status'], 'failed_provider')
         self.assertIn('Discovery could not complete the analysis.', result.discovery_section['rendered'])
@@ -191,14 +191,14 @@ class OriginalDiscoveryTests(unittest.TestCase):
 
     def test_discovery_v1_requires_the_fixed_range(self):
         with self.assertRaisesRegex(ValueError, 'fixed range'):
-            OriginalAgent(DISCOVERY_DB, AccessScope('M32', '2025-10-01', '2026-03-31'), lambda name: None, 'offline-scripted-demo')
+            OrchestratorAgent(DISCOVERY_DB, AccessScope('M32', '2025-10-01', '2026-03-31'), lambda name: None, 'offline-scripted-demo')
 
     def test_legacy_database_never_runs_discovery(self):
         legacy = AccessScope('M14', '2024-10-01', '2026-09-30')
         (result,), log, *_ = self.workflow(database=LEGACY_DB, scope=legacy)
         self.assertNotIn('Discovery', {role for role, _ in log})
         self.assertEqual(result.discovery_section, {'present': False, 'status': 'not_run', 'finding_ids': [],
-                                                    'reviewed_by_zerosugar': False, 'checked_by_code': True, 'rendered': ''})
+                                                    'reviewed_by_verifier': False, 'checked_by_code': True, 'rendered': ''})
 
 
 class CommandLineTests(unittest.TestCase):
@@ -206,14 +206,14 @@ class CommandLineTests(unittest.TestCase):
         import run_agent
         for dates in ([], ['--start', '2025-10-01'], ['--start', '2025-10-01', '--end', '2026-09-30']):
             with self.subTest(dates=dates), self.assertRaises(SystemExit):
-                run_agent.main(['original', '--manager', 'M32', '--database', 'discovery_v1', '--question', 'Who helped?', *dates])
+                run_agent.main(['orchestrator', '--manager', 'M32', '--database', 'discovery_v1', '--question', 'Who helped?', *dates])
 
     @unittest.skipUnless(DISCOVERY_DB.exists(), 'discovery_v1 database has not been imported')
     def test_demo_run_records_discovery_in_the_report(self):
         import run_agent
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / 'demo.json'
-            run_agent.main(['original', '--demo', '--manager', 'M32', '--database', 'discovery_v1', '--start', '2025-10-01',
+            run_agent.main(['orchestrator', '--demo', '--manager', 'M32', '--database', 'discovery_v1', '--start', '2025-10-01',
                             '--end', '2026-06-30', '--charts-dir', folder, '--output', str(output)])
             report = json.loads(output.read_text(encoding='utf-8'))
         self.assertTrue(report['execution']['discovery_applied'])
@@ -224,7 +224,7 @@ class CommandLineTests(unittest.TestCase):
     def test_clarification_needs_original_and_a_question(self):
         import run_agent
         with self.assertRaises(SystemExit):
-            run_agent.main(['cherry', '--manager', 'M32', '--clarification-name', 'Isabel', '--clarification-employee', 'E0010'])
+            run_agent.main(['data_builder', '--manager', 'M32', '--clarification-name', 'Isabel', '--clarification-employee', 'E0010'])
 
 
 if __name__ == '__main__':

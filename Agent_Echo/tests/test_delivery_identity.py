@@ -8,7 +8,7 @@ class DeliveryIdentityTests(unittest.TestCase):
 
     def test_old_issue_is_not_described_as_current_same_number(self):
         from agents.findings import unresolved_follow_up
-        from agents.zero_sugar import VerificationResult
+        from agents.verifier import VerificationResult
         issue = 'Finding F5 contains contradicted assertions.'
         verdict = VerificationResult('revise', {}, [issue], '', [], 'live', candidate_id='new',
             corrections=[{'issue': issue, 'origin_candidate_id': 'old', 'citation_ids': ['A'],
@@ -45,10 +45,10 @@ class DeliveryIdentityTests(unittest.TestCase):
         evidence = [{'citation_id': 'A', 'text': 'Support was helpful.', 'scope': scope}]
         payload = {'fact_ids': [], 'interpretations': [{'text': 'Example: "Support was helpful."', 'citation_ids': ['A'], 'quote': 'Support was helpful.'}], 'proposals': []}
         catalog = FactCatalog(evidence, scope)
-        new, _ = render_answer(payload, catalog, 'Original')
-        old, _ = render_answer(payload, catalog, 'Original', version='source-facts-v4')
+        new, _ = render_answer(payload, catalog, 'Orchestrator')
+        old, _ = render_answer(payload, catalog, 'Orchestrator', version='source-facts-v4')
         self.assertEqual(new.count('Support was helpful.'), 1)
         self.assertEqual(old.count('Support was helpful.'), 2)
         payload['interpretations'][0]['text'] = 'A positive illustration.'
-        absent, _ = render_answer(payload, catalog, 'Original')
+        absent, _ = render_answer(payload, catalog, 'Orchestrator')
         self.assertEqual(absent.count('Support was helpful.'), 1)

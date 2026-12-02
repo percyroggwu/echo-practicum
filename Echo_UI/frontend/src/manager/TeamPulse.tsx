@@ -140,11 +140,11 @@ function PulseTab({ managerId, start, end, periodLabel }: { managerId: string; s
 /* ---------------- What changed tab ---------------- */
 
 const UPDATE_STYLE: Record<TeamUpdate['tone'], { icon: typeof ArrowUp; color: string }> = {
-  up: { icon: ArrowUp, color: 'var(--color-lime)' },
-  down: { icon: ArrowDown, color: 'var(--color-cherry)' },
-  flat: { icon: ArrowRight, color: 'var(--color-original)' },
-  warn: { icon: TriangleAlert, color: 'var(--color-vanilla)' },
-  todo: { icon: PenLine, color: 'var(--color-zerosugar)' },
+  up: { icon: ArrowUp, color: 'var(--color-visualizer)' },
+  down: { icon: ArrowDown, color: 'var(--color-data-builder)' },
+  flat: { icon: ArrowRight, color: 'var(--color-orchestrator)' },
+  warn: { icon: TriangleAlert, color: 'var(--color-text-builder)' },
+  todo: { icon: PenLine, color: 'var(--color-verifier)' },
 }
 
 function ChangedTab({ updates, busy, onAsk, onTab }: { updates: TeamUpdates; busy: boolean; onAsk: (q: string) => void; onTab: (t: PanelTab) => void }) {
@@ -212,7 +212,7 @@ export function GoalsTab({ watch, updates }: { watch: Watched[]; updates: TeamUp
   if (!watch.length)
     return (
       <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
-        <span className="agent-tint grid size-11 place-items-center rounded-full" style={{ '--agent': 'var(--color-lime)' } as CSSProperties}>
+        <span className="agent-tint grid size-11 place-items-center rounded-full" style={{ '--agent': 'var(--color-visualizer)' } as CSSProperties}>
           <Target className="size-5" />
         </span>
         <p className="text-sm font-medium">No goals yet</p>
@@ -270,7 +270,7 @@ export function GoalsTab({ watch, updates }: { watch: Watched[]; updates: TeamUp
 
 /* ---------------- Recognition gaps tab ---------------- */
 
-const AVATAR_COLORS = ['var(--color-cherry)', 'var(--color-original)', 'var(--color-zerosugar)', 'var(--color-vanilla)', 'var(--color-lime)']
+const AVATAR_COLORS = ['var(--color-data-builder)', 'var(--color-orchestrator)', 'var(--color-verifier)', 'var(--color-text-builder)', 'var(--color-visualizer)']
 
 /** The four groups in order. Colors are CSS tokens so light and dark each get validated steps. */
 export type GroupKey = 'no_praise' | 'not_passed' | 'unrecognized' | 'recognized'

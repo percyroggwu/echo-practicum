@@ -158,7 +158,7 @@ class GoldCaseTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r'Excerpt: "[^"]*"\.? \[survey:CMT27500\]', answer)), 1)
 
     def test_second_excerpt_of_a_saved_example_needs_the_old_one_removed(self):
-        from agents.original import duplicates
+        from agents.orchestrator import duplicates
         from agents.content import block_catalog
         from agents.grounding import FactCatalog
         case = self.data["cases"]["B1"]
@@ -170,7 +170,7 @@ class GoldCaseTests(unittest.TestCase):
         self.assertEqual(duplicates({k: b for k, b in saved.items() if k != positive}, [longer]), [])
 
     def test_duplicate_guard_never_fires_on_the_distinct_items_of_the_gold_answer(self):
-        from agents.original import duplicates
+        from agents.orchestrator import duplicates
         payload = self.data["cases"]["B1"]["grounding"]["payload"]
         items = [(kind, {"text": v["text"], "citation_ids": v["citation_ids"], "quote": v.get("quote")})
                  for kind in ("interpretations", "proposals") for v in payload[kind]]

@@ -327,7 +327,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
         <span className="text-sm text-slate-500">A one-page brief, built from your team's records</span>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
-        <div className="meet-card" style={{ '--c': 'var(--color-lime)' } as React.CSSProperties}>
+        <div className="meet-card" style={{ '--c': 'var(--color-visualizer)' } as React.CSSProperties}>
           <div className="flex items-center gap-3">
             <span className="meet-icon"><Users className="size-5" /></span>
             <span className="meet-num">01</span>
@@ -341,7 +341,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
             </button>
           </div>
         </div>
-        <div className="meet-card" style={{ '--c': 'var(--color-cherry)' } as React.CSSProperties}>
+        <div className="meet-card" style={{ '--c': 'var(--color-data-builder)' } as React.CSSProperties}>
           <div className="flex items-center gap-1.5">
             <span className="meet-icon mr-auto"><Handshake className="size-5" /></span>
             {chosenPartner && (
@@ -376,7 +376,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
             </button>
           </div>
         </div>
-        <div className="meet-card" style={{ '--c': 'var(--color-original)' } as React.CSSProperties}>
+        <div className="meet-card" style={{ '--c': 'var(--color-orchestrator)' } as React.CSSProperties}>
           <div className="flex items-center gap-3">
             <span className="meet-icon"><CalendarCheck className="size-5" /></span>
             <span className="meet-num">03</span>
@@ -646,7 +646,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
     if (!busy && run.data?.artifact && run.data.meta.state !== 'running') rememberPlan(planFrom(run.data.meta.id, run.data.meta.question, run.data.artifact))
   }, [busy, run.data, rememberPlan])
 
-  const lastAgent = [...stream.events].reverse().find((e) => e.agent && e.agent !== 'original')?.agent
+  const lastAgent = [...stream.events].reverse().find((e) => e.agent && e.agent !== 'orchestrator')?.agent
   const named = (Object.keys(activity) as (keyof typeof activity)[]).find((a) => a.toLowerCase() === (lastAgent ?? '').toLowerCase())
   const status = named ? `${named}: ${activity[named] ?? 'working'}…` : 'The coordinator is planning the answer…'
 

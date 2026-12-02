@@ -1,6 +1,6 @@
-"""M3: run the planning gold cases (reports_gold/GOLD_PLANS_v1.json) through OriginalAgent.plan().
+"""M3: run the planning gold cases (reports_gold/GOLD_PLANS_v1.json) through OrchestratorAgent.plan().
 
-LIVE MODE MAKES MODEL API CALLS. Only Original's planning step runs (at most two planning calls
+LIVE MODE MAKES MODEL API CALLS. Only Orchestrator's planning step runs (at most two planning calls
 per case-run); no specialist
 model is called. The raw submit_plan arguments of every call are saved as a diagnostic; the
 pass criterion is the final plan.
@@ -14,7 +14,7 @@ from pathlib import Path
 from agents import AccessScope
 from agents.connections import DEFAULT_CONFIG, ModelRegistry
 from agents.execution_log import RunLog, record, error_summary
-from agents.original import OriginalAgent
+from agents.orchestrator import OrchestratorAgent
 from agents.runtime import RunBudget
 from gold_plans import CASEBOOK, PLANS_SHA256, load, mismatches, observed, sha256, summary
 from run_gold_review import save
@@ -45,7 +45,7 @@ class RecordingModel:
 def run_one(case, scope, model, database=DATABASE):
     budget = RunBudget(model_limit=MODEL_CALLS, tool_limit=TOOL_CALLS, seconds=SECONDS)
     recorder = RecordingModel(model)
-    agent = OriginalAgent(database, AccessScope(**scope), lambda name: recorder, "live")
+    agent = OrchestratorAgent(database, AccessScope(**scope), lambda name: recorder, "live")
     agent.budget = budget
     started, result = time.monotonic(), {"status": "completed"}
     try:
@@ -68,7 +68,7 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", required=True, help="Model profile for Original, e.g. apinex_test.")
+    parser.add_argument("--profile", required=True, help="Model profile for Orchestrator, e.g. apinex_test.")
     parser.add_argument("--cases", help="Comma-separated case ids; default all.")
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--output", type=Path, help="New results file; default reports_gold/plans_<profile>_<UTC>.json.")
@@ -115,7 +115,7 @@ def main(argv=None):
                 print(f"[{index}/{len(steps)}] {case} repeat {repeat} ...", end=" ", flush=True)
                 record("gold_plan_started", case=case, repeat=repeat)
                 c = by_id[case]
-                outcome = run_one(c, c.get("scope", data["default_scope"]), registry.get("Original"))
+                outcome = run_one(c, c.get("scope", data["default_scope"]), registry.get("Orchestrator"))
                 results["runs"].append({"case": case, "repeat": repeat, "profile": args.profile, **outcome})
                 save(output, results)
                 print(outcome["status"], "pass" if outcome["mismatches"] == [] else outcome["mismatches"] or "",

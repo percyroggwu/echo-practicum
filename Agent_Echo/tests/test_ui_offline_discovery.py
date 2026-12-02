@@ -31,7 +31,7 @@ class OfflineDiscoveryTests(unittest.TestCase):
         self.assertIn((len(started), calls), [(1, ["selection", "judgment"]), (1, ["selection", "judgment", "repair"])])
         self.assertTrue(any(e["event"] == "agent_finished" and e.get("agent") == "Discovery" for e in log))
         section, discovery = artifact["discovery_section"], artifact["discovery"]
-        self.assertTrue(section["present"] and section["checked_by_code"] and not section["reviewed_by_zerosugar"])
+        self.assertTrue(section["present"] and section["checked_by_code"] and not section["reviewed_by_verifier"])
         self.assertEqual((section["mode"], discovery["mode"]), ("offline-demo", "offline-demo"))
         self.assertIn("fixed rule, not by a model", section["note"])
         self.assertIn("fixed rule, not by a model", section["rendered"])

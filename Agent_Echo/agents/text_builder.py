@@ -1,4 +1,4 @@
-"""Vanilla: scoped text retrieval and complete survey sentiment classification."""
+"""Text Builder: scoped text retrieval and complete survey sentiment classification."""
 
 from collections import Counter, defaultdict
 import hashlib
@@ -17,9 +17,9 @@ from .policies import with_policies
 from .sentiment_rubric import SENTIMENT_LABELS, SENTIMENT_RUBRIC_VERSION, SENTIMENT_RUBRICS
 
 
-INSTRUCTIONS = """You are Vanilla, Echo's textual-information specialist.
+INSTRUCTIONS = """You are Text Builder, Echo's textual-information specialist.
 Use decline_task for work requiring tools outside your role; SQL/rating calculations
-belong to Cherry. Sentiment label counts and percentages remain your responsibility.
+belong to Data Builder. Sentiment label counts and percentages remain your responsibility.
 An incomplete classification is retained progress, not an incompatible task or absent data.
 Answer in clear English. For qualitative interpretation use search_text to retrieve
 evidence first; systematic survey classification uses analyze_survey_sentiment below.
@@ -33,7 +33,7 @@ Acknowledge conflicting opinions; text does not establish causality.
 Search results are selected examples, not a representative sample: do not turn top-k
 passages into percentages, sentiment prevalence, team rankings or improvement claims.
 Survey text sentiment counts require analyze_survey_sentiment, never search_text results.
-Other quantitative questions belong to Cherry with proper denominators. A failed search
+Other quantitative questions belong to Data Builder with proper denominators. A failed search
 does not prove there are no issues. Explain insufficient evidence rather than guessing.
 Propose actions for human review; do not decide compensation, promotion or termination.
 Missing recognition records do not prove that recognition never occurred.
@@ -51,9 +51,9 @@ Worked patterns:
 - No relevant passage: report the failed retrieval and insufficient context; do not
   answer from general model knowledge or interpret an empty search as no problems.
 Output supported themes, representative examples with citations, disagreements, coverage
-limitations and a practical action for human review. Charting is Lime's responsibility.
+limitations and a practical action for human review. Charting is Visualizer's responsibility.
 When delegated, supply supported textual analysis and evidence in the existing format.
-Original owns final integration. Preserve material differences between the sources and
+Orchestrator owns final integration. Preserve material differences between the sources and
 distinguish recorded experience from an inference or a request for future improvement.
 For a request to classify survey sentiment or report sentiment percentages, use
 analyze_survey_sentiment(dimension) to classify EVERY eligible comment in the fixed scope,
@@ -90,7 +90,7 @@ examples through quote_ref selections rather than replacing them with paraphrase
 SENTIMENT_BATCH_SIZE = 20
 SENTIMENT_ATTEMPTS = 3
 SENTIMENT_QUOTE_MAX_CHARS = 400
-SENTIMENT_INSTRUCTIONS = f"""You are Vanilla classifying anonymous survey response text.
+SENTIMENT_INSTRUCTIONS = f"""You are Text Builder classifying anonymous survey response text.
 Return exactly one submit_sentiment_batch call, with one label per supplied citation ID.
 Rubric version: {SENTIMENT_RUBRIC_VERSION}.
 {SENTIMENT_RUBRICS[SENTIMENT_RUBRIC_VERSION]}
@@ -196,7 +196,7 @@ def sentiment_summary(report, documents):
         examples.extend([item for item in report["labels"] if item["label"] == label and
             sum(groups[(lookup[item["citation_id"]]["team"], lookup[item["citation_id"]]["date"],
                         lookup[item["citation_id"]]["dimension"])].values()) >= 5][:2])
-    result = {"citation_id": report["citation_id"], "kind": "survey_sentiment", "producer": "Vanilla",
+    result = {"citation_id": report["citation_id"], "kind": "survey_sentiment", "producer": "TextBuilder",
         "scope": report["scope"], "dimension": dimension, "eligible_comments": len(eligible),
         "classified_comments": len(report["labels"]), "complete": True, "rows": rows,
         "suppressed_groups": suppressed, "examples": examples, "mode": report["mode"],
@@ -216,7 +216,7 @@ def sentiment_summary(report, documents):
     return result
 
 
-class VanillaAgent(Specialist):
+class TextBuilderAgent(Specialist):
     source_grounding = True
     def __init__(self, database, scope, model, mode="live", retrieval="lexical", embedding_model=None, cache_root=None, budget=None):
         self.database = database
@@ -248,7 +248,7 @@ class VanillaAgent(Specialist):
         }), function_tool("analyze_survey_sentiment", "Classify every eligible scoped survey comment and compute provisional counts/percentages; never top-k sampling.", {
             "dimension": {"type": ["string", "null"], "description": "Exact survey dimension, or null for all authorized dimensions."},
         })]
-        super().__init__("Vanilla", INSTRUCTIONS, model, scope, tools,
+        super().__init__("TextBuilder", INSTRUCTIONS, model, scope, tools,
                          {"search_text": self.searcher.search, "analyze_survey_sentiment": self.analyze_sentiment}, mode, budget)
 
     def analyze_sentiment(self, dimension=None):
@@ -307,7 +307,7 @@ class VanillaAgent(Specialist):
             batch = documents[offset:offset + SENTIMENT_BATCH_SIZE]
             if all(doc["citation_id"] in state["accepted"] for doc in batch):
                 continue
-            record("sentiment_batch_started", agent="Vanilla", batch=offset // SENTIMENT_BATCH_SIZE + 1,
+            record("sentiment_batch_started", agent="TextBuilder", batch=offset // SENTIMENT_BATCH_SIZE + 1,
                    batches=batches, comments=len(batch))
             feedback = state["feedback"].get(offset, [])
             while state["attempts"].get(offset, 0) < SENTIMENT_ATTEMPTS:
@@ -356,7 +356,7 @@ class VanillaAgent(Specialist):
                 if entry.get("classification_ref") == key and entry.get("batch_offset") == offset and entry.get("resolution") == "unresolved" \
                         and (entry.get("source_id") in state["accepted"] or not entry.get("source_id")):
                     entry.update(resolution="accepted_sentiment_batch", accepted_batch_attempt=state["attempts"].get(offset, 0))
-            record("sentiment_batch_finished", agent="Vanilla", batch=offset // SENTIMENT_BATCH_SIZE + 1)
+            record("sentiment_batch_finished", agent="TextBuilder", batch=offset // SENTIMENT_BATCH_SIZE + 1)
         self.sentiment_counter += 1
         labels = [state["accepted"][doc["citation_id"]] for doc in documents]
         identity = f"SENTIMENT{self.sentiment_counter}"
@@ -379,9 +379,9 @@ class VanillaAgent(Specialist):
                 "note": "Classification is incomplete. Valid records were retained; no partial percentages are available. Do not restart the same task or substitute survey scores."}
 
     def record_sentiment_rejection(self, error, offset, attempt, key):
-        record("structured_response_repair", agent="Vanilla", **error_summary(error))
+        record("structured_response_repair", agent="TextBuilder", **error_summary(error))
         if len(self.sentiment_diagnostics) < 16:
-            entry = rejection_diagnostic(error, "Vanilla", "submit_sentiment_batch", attempt, len(self.sentiment_diagnostics) + 1)
+            entry = rejection_diagnostic(error, "TextBuilder", "submit_sentiment_batch", attempt, len(self.sentiment_diagnostics) + 1)
             entry.update(stage="sentiment_classification", batch_offset=offset, batch_attempt=attempt, classification_ref=key)
             self.sentiment_diagnostics.append(entry)
         else:

@@ -35,15 +35,15 @@ class ExecutionLogTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "turn budget"):
                 with RunLog(directory) as log:
                     model = logged_model(SequenceModel([tool_turn("noop", {"text": secret}, str(i))
-                                                        for i in range(7)]), "Cherry", "test")
-                    agent = fixture_specialist("Cherry", secret, model, AccessScope("M14"),
+                                                        for i in range(7)]), "DataBuilder", "test")
+                    agent = fixture_specialist("DataBuilder", secret, model, AccessScope("M14"),
                         [{"name": "noop"}], {"noop": lambda text: {"rows": [{"text": text}]}})
                     agent.run(secret)
             events = entries(log.path)
             self.assertEqual(sum(e["event"] == "tool_finished" for e in events), 2)
             self.assertTrue(any(e["event"] == "tool_cache_hit" for e in events))
             self.assertTrue(any(e["event"] == "agent_closing" for e in events))
-            self.assertTrue(any(e["event"] == "agent_turn_limit" and e["agent"] == "Cherry" for e in events))
+            self.assertTrue(any(e["event"] == "agent_turn_limit" and e["agent"] == "DataBuilder" for e in events))
             self.assertEqual(events[-2]["error_category"], "agent_turn_limit")
             self.assertEqual(events[-1]["status"], "failed")
             self.assertNotIn(secret, log.path.read_text(encoding="utf-8"))
@@ -55,10 +55,10 @@ class ExecutionLogTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             with self.assertRaises(RuntimeError):
                 with RunLog(directory) as log:
-                    logged_model(FailedModel(), "Vanilla", "test").respond("secret", [], [], False)
+                    logged_model(FailedModel(), "TextBuilder", "test").respond("secret", [], [], False)
             failed = next(e for e in entries(log.path) if e["event"] == "model_failed")
             self.assertEqual(failed["http_status"], 503)
-            self.assertEqual(failed["agent"], "Vanilla")
+            self.assertEqual(failed["agent"], "TextBuilder")
             self.assertNotIn("offline-secret", log.path.read_text(encoding="utf-8"))
 
     def test_cli_cancel_and_failure_save_logs_without_output_option(self):
@@ -82,7 +82,7 @@ class ExecutionLogTests(unittest.TestCase):
                  patch.object(ModelRegistry, "_key", side_effect=AssertionError("No key access")), \
                  patch.object(ModelRegistry, "_local_value", side_effect=AssertionError("No env access")), \
                  redirect_stdout(io.StringIO()):
-                code = run_agent.main(["cherry", "--manager", "M14", "--demo"])
+                code = run_agent.main(["data_builder", "--manager", "M14", "--demo"])
             self.assertEqual(code, 0)
             log = next(Path(directory).glob("*.jsonl"))
             events = entries(log)
@@ -95,7 +95,7 @@ class ExecutionLogTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "turn budget"):
                 with RunLog(directory) as log:
                     model = SequenceModel([ModelTurn(text="Wrong [SQL999].") for _ in range(7)])
-                    fixture_specialist("Cherry", "", model, AccessScope("M14"), [], {}).run("Count.")
+                    fixture_specialist("DataBuilder", "", model, AccessScope("M14"), [], {}).run("Count.")
             self.assertEqual(sum(e["event"] == "citation_repair" for e in entries(log.path)), 7)
 
     def test_unexpected_exception_is_recorded_without_exposing_its_text(self):

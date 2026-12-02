@@ -77,7 +77,7 @@ export default function Answer({ artifact }: { artifact: Artifact }) {
       {artifact.findings?.length > 0 && (
         <div>
           <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-            <ListChecks className="size-4 text-indigo-500" /> Findings checked by ZeroSugar
+            <ListChecks className="size-4 text-indigo-500" /> Findings checked by Verifier
           </h4>
           <div className="space-y-2">
             {artifact.findings.map((finding) => (

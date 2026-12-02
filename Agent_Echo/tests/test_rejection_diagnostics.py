@@ -6,8 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from agents import AccessScope, OriginalAgent
-from agents.cherry import CherryAgent
+from agents import AccessScope, OrchestratorAgent
+from agents.data_builder import DataBuilderAgent
 from agents.execution_log import RunLog, error_summary
 from agents.grounding import FactCatalog, render_answer
 from agents.model import ModelTurn, ToolCall
@@ -31,13 +31,13 @@ def proposal(text):
 
 class RejectionDiagnosticTests(unittest.TestCase):
     def setUp(self):
-        self.child = CherryAgent(DATABASE, SCOPE, None, "live")
+        self.child = DataBuilderAgent(DATABASE, SCOPE, None, "live")
         self.addCleanup(self.child.close)
         self.evidence = [self.child.run_metric("survey_trend", "Recognition")]
         self.catalog = FactCatalog(self.evidence, SCOPE.__dict__)
         self.good = payload([next(iter(self.catalog.facts))])
 
-    def caught(self, data, role="Original", catalog=None):
+    def caught(self, data, role="Orchestrator", catalog=None):
         with self.assertRaises(ValidationError) as caught:
             # Preserve rejection checks for the historical v2 replay contract.
             render_answer(data, catalog or self.catalog, role, "source-facts-v2")
@@ -53,12 +53,12 @@ class RejectionDiagnosticTests(unittest.TestCase):
                 self.assertEqual(error.details["validation_code"], code)
                 self.assertEqual(error.details.get("item_index"), index)
         error = self.caught(payload(["FACT_000000000000"]))
-        item = rejection_diagnostic(error, "Original", "submit_grounded_answer", 1, 1)
+        item = rejection_diagnostic(error, "Orchestrator", "submit_grounded_answer", 1, 1)
         self.assertEqual(item["detail"]["safe_fragment"], "FACT_000000000000")
         self.assertNotIn("safe_fragment", error_summary(error))
 
     def test_quarter_reference_is_allowed_but_numeric_target_is_rejected(self):
-        text, _ = render_answer(payload(self.good["fact_ids"], proposals=[proposal("Recheck the survey in Q4.")]), self.catalog, "Original")
+        text, _ = render_answer(payload(self.good["fact_ids"], proposals=[proposal("Recheck the survey in Q4.")]), self.catalog, "Orchestrator")
         self.assertIn("Q4", text)
         error = self.caught(payload(self.good["fact_ids"], proposals=[proposal("Recheck Q4 with a target of 99 percent.")]))
         self.assertEqual(error.details["validation_code"], "numeric_proposal")
@@ -68,7 +68,7 @@ class RejectionDiagnosticTests(unittest.TestCase):
         private = "Example Person, private@example.invalid, +1 202 555 0198, confidential health detail"
         text = "Review Q4 for " + private + " using " + secret
         error = self.caught(payload(self.good["fact_ids"], proposals=[proposal(text)]))
-        item = rejection_diagnostic(error, "Original", "submit_grounded_answer", 1, 1)
+        item = rejection_diagnostic(error, "Orchestrator", "submit_grounded_answer", 1, 1)
         serialized = json.dumps(item)
         for value in (secret, private, "Example Person", "private@example.invalid", "confidential health detail"):
             self.assertNotIn(value, serialized)
@@ -77,7 +77,7 @@ class RejectionDiagnosticTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             with RunLog(directory) as log:
                 from agents.execution_log import record
-                record("structured_response_repair", agent="Original", **error_summary(error))
+                record("structured_response_repair", agent="Orchestrator", **error_summary(error))
                 log.finish(0)
             raw = log.path.read_text(encoding="utf-8")
         self.assertNotIn(secret, raw)
@@ -88,7 +88,7 @@ class RejectionDiagnosticTests(unittest.TestCase):
     def test_arbitrary_invalid_id_text_is_omitted_even_in_local_diagnostic(self):
         private_id = "private@example.invalid " + "sk-" + "fakecredential" * 4
         error = self.caught(payload([private_id]))
-        item = rejection_diagnostic(error, "Cherry", "submit_grounded_answer", 1, 1)
+        item = rejection_diagnostic(error, "DataBuilder", "submit_grounded_answer", 1, 1)
         self.assertNotIn(private_id, json.dumps(item))
         self.assertEqual(item["detail"]["value_length"], len(private_id))
         self.assertTrue(item["detail"]["content_omitted"])
@@ -97,7 +97,7 @@ class RejectionDiagnosticTests(unittest.TestCase):
     def test_numeric_values_are_omitted_while_rule_and_position_are_retained(self):
         text = "Consider an allowance of 987654321 for Example Person."
         error = self.caught(payload(self.good["fact_ids"], proposals=[proposal(text)]))
-        item = rejection_diagnostic(error, "Original", "submit_grounded_answer", 1, 1)
+        item = rejection_diagnostic(error, "Orchestrator", "submit_grounded_answer", 1, 1)
         self.assertEqual(item["detail"]["match_start"], text.index("9"))
         self.assertNotIn("987654321", json.dumps(item))
         self.assertNotIn("Example Person", json.dumps(item))
@@ -111,14 +111,14 @@ class RejectionDiagnosticTests(unittest.TestCase):
         self.assertEqual(logged["item_index"], 0)
         self.assertNotIn("unexpected_text", logged)
         self.assertNotIn("local_details", repair_feedback(error))
-        item = rejection_diagnostic(error, "Original", "submit_grounded_answer", 1, 1)
+        item = rejection_diagnostic(error, "Orchestrator", "submit_grounded_answer", 1, 1)
         self.assertNotIn("private@example.invalid", json.dumps(item))
         self.assertNotIn("Secret text", json.dumps(item))
 
-    def test_cherry_role_violation_reports_expected_and_actual_count_without_text(self):
+    def test_data_builder_role_violation_reports_expected_and_actual_count_without_text(self):
         data = payload(self.good["fact_ids"], interpretations=[{"private": "Example Person"}])
-        error = self.caught(data, "Cherry")
-        item = rejection_diagnostic(error, "Cherry", "submit_grounded_answer", 1, 1)
+        error = self.caught(data, "DataBuilder")
+        item = rejection_diagnostic(error, "DataBuilder", "submit_grounded_answer", 1, 1)
         self.assertEqual((item["expected_count"], item["actual_count"]), (0, 1))
         self.assertEqual(item["validation_code"], "narrative_role")
         self.assertNotIn("Example Person", json.dumps(item))
@@ -129,8 +129,8 @@ class RejectionDiagnosticTests(unittest.TestCase):
                             ("A fabricated private excerpt", "interpretation_quote_not_literal")):
             with self.subTest(code=code):
                 data = payload(interpretations=[{"text": "This suggests uncertainty.", "citation_ids": ["CMT1"], "quote": quote}])
-                error = self.caught(data, "Vanilla", catalog)
-                item = rejection_diagnostic(error, "Vanilla", "submit_grounded_answer", 1, 1)
+                error = self.caught(data, "TextBuilder", catalog)
+                item = rejection_diagnostic(error, "TextBuilder", "submit_grounded_answer", 1, 1)
                 self.assertEqual(item["validation_code"], code)
                 self.assertEqual(item["field"], "interpretations[0].quote")
                 self.assertNotIn("fabricated private excerpt", json.dumps(item))

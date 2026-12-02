@@ -13,15 +13,15 @@ manager queries. Old workflow checkpoints require the preserved exact implementa
 Current shared reliability update, 2026-10-28: see
 [C1_RELIABILITY_UPDATE.md](C1_RELIABILITY_UPDATE.md). Live models select excerpt and
 reusable-content IDs; Python extracts source text and applies explicit draft edits.
-New Original workflow checkpoints continue unfinished work through the final review and
+New Orchestrator workflow checkpoints continue unfinished work through the final review and
 release path. Legacy explicit phase checkpoints remain focused diagnostics. C2/C4 are
 not installed. This implementation has not been validated with tests or model calls.
 
 Current update, 2026-10-27: corrected B uses review-v5, with short per-assertion assessments
 instead of literal finding reconstruction. Full private exchanges/checkpoints are saved
 under reports/logs/details/ and linked in each new artifact. `--resume <failed-artifact>`
-retries only the failed phase with retained inputs; a ZeroSugar retry never invokes
-Original/Vanilla or publishes a full Original answer. Credentials are omitted and existing
+retries only the failed phase with retained inputs; a Verifier retry never invokes
+Orchestrator/Text Builder or publishes a full Orchestrator answer. Credentials are omitted and existing
 outputs are protected. See [capture/resumption](RESUME_AND_CAPTURE.md) and
 [runs 30-32](TESTING_AND_RAG.md#next-three-model-runs-30-32-2026-10-27).
 No local tests, build or provider call validated this update, by user instruction;
@@ -48,7 +48,7 @@ both reviews and all source/privacy/budget controls are retained. Existing test 
 are aligned but unrun; no API calls or GitHub publication. See the
 [current contract](WORKFLOW_RELIABILITY.md#general-semantic-guidance-after-run-seventeen-2026-10-26).
 
-Local update after run sixteen, 2026-10-26: Vanilla and ZeroSugar share a versioned
+Local update after run sixteen, 2026-10-26: Text Builder and Verifier share a versioned
 sentiment rubric; omission corrections cite the original request and retain that
 fragment. Support now receives full response/label pairs for all privacy-released groups,
 with the report's rubric and count-only coverage diagnostics. Historical v1 sentiment
@@ -60,9 +60,9 @@ and [pending validation](TESTING_AND_RAG.md#semantic-review-update-after-run-six
 
 Current local recovery update, 2026-10-26: optional review annotations no longer consume
 review repair attempts; invalid closure of a current correction keeps it pending.
-Validated completeness repairs may reach Original after invalid support submissions,
+Validated completeness repairs may reach Orchestrator after invalid support submissions,
 within a four-draft limit (initial plus three revisions), without approval or released
-findings. ZeroSugar retains three attempts per phase; shared budgets remain unchanged.
+findings. Verifier retains three attempts per phase; shared budgets remain unchanged.
 Both phases
 remain required for acceptance. Completeness receives trusted scope/team context;
 sources remain isolated to support review. Changes are local, not pushed. See the
@@ -82,9 +82,9 @@ supplied data by content/coverage/method and does not automatically label it syn
 `review-v3` derives issues/repair targets from one correction list and requests explicit
 mandatory/addressed judgments for every pending obligation; code derives lifecycle states
 without model-managed replacement graphs. Legacy review submissions remain readable.
-Pending metric relevance is still judged against the question. Original
+Pending metric relevance is still judged against the question. Orchestrator
 integrates manager action proposals without a mandatory checklist or a sixth agent.
-After run twenty-three, a complete Original analysis must include at least one concrete
+After run twenty-three, a complete Orchestrator analysis must include at least one concrete
 action reasoned from the findings, even when the prompt does not request one. Ideas may
 go beyond source wording; factual premises remain grounded and benefits are proposals.
 Support review assesses this Echo policy separately from user-requested completeness;
@@ -106,23 +106,23 @@ does not need another import to configure a provider. Reviewed: 2026-10-23. See
 
 | Agent | Role | Access |
 | --- | --- | --- |
-| **Original** | Coordinate questions, delegate to specialists and combine evidence | Cherry/Vanilla tools; no direct SQL or file access |
-| **Cherry** | Generate SQL from a question and explain numeric results | Restricted structured-data copy and read-only SQL |
-| **Vanilla** | Retrieve cited themes and systematically classify scoped survey sentiment | Scoped surveys, feedback, contributions, work descriptions and priority explanations |
-| **Lime** | Independently choose indicator charts and export accepted local SVG/CSV files | Supplied SQL evidence only; no database access or generated code |
-| **ZeroSugar** | Review the candidate against evidence and request corrections | Evidence checks, structured seven-dimension model review; no unrestricted database access |
+| **Orchestrator** | Coordinate questions, delegate to specialists and combine evidence | Data Builder/Text Builder tools; no direct SQL or file access |
+| **Data Builder** | Generate SQL from a question and explain numeric results | Restricted structured-data copy and read-only SQL |
+| **Text Builder** | Retrieve cited themes and systematically classify scoped survey sentiment | Scoped surveys, feedback, contributions, work descriptions and priority explanations |
+| **Visualizer** | Independently choose indicator charts and export accepted local SVG/CSV files | Supplied SQL evidence only; no database access or generated code |
+| **Verifier** | Review the candidate against evidence and request corrections | Evidence checks, structured seven-dimension model review; no unrestricted database access |
 
-Original, Cherry, Vanilla and ZeroSugar retain their existing names; Lime is the fifth role. Engagement, recognition and priority conflicts are analysis topics across these roles. Detailed responsibilities, outputs, tools and worked examples are in [AGENT_ROLES.md](AGENT_ROLES.md).
+Orchestrator, Data Builder, Text Builder and Verifier retain their existing names; Visualizer is the fifth role. Engagement, recognition and priority conflicts are analysis topics across these roles. Detailed responsibilities, outputs, tools and worked examples are in [AGENT_ROLES.md](AGENT_ROLES.md).
 
 The 2026-10-26 audit follow-up requires an assessment of every pending correction even
-if ZeroSugar omits the assessment field. Responses requests/logs honor the configured
+if Verifier omits the assessment field. Responses requests/logs honor the configured
 output limit, and budgeted Chat attempts recheck the existing deadline after waiting
 and before sending. Provider settings and Echo_UI are unchanged. See the
 [follow-up contract](WORKFLOW_RELIABILITY.md#audit-follow-up-review-coverage-output-limits-and-request-deadlines-2026-10-26)
 and [focused offline checks](TESTING_AND_RAG.md).
 
-The 2026-10-23 update simplifies Original's synthesis instructions and retires the mandatory
-deliverable checklist. ZeroSugar first reviews visible-answer completeness without sources,
+The 2026-10-23 update simplifies Orchestrator's synthesis instructions and retires the mandatory
+deliverable checklist. Verifier first reviews visible-answer completeness without sources,
 then separately reviews support with the evidence. Both stages participate in acceptance;
 actual pending corrections survive revision, while optional wording stays a suggestion.
 New finding reviews use block IDs and code retains their citations. Normal review adds
@@ -132,12 +132,12 @@ passed; real-model answer quality remains pending. See the [current workflow](WO
 ## Start with the correct kind of test
 
 The [workflow reliability update](WORKFLOW_RELIABILITY.md) adds validated recurring metrics,
-bounded closure, selective roles, localized repairs and independent finding review. Original
+bounded closure, selective roles, localized repairs and independent finding review. Orchestrator
 returns `complete`, `partial`, `needs_clarification` or `failed`; partial output contains only
 independently supported blocks. All output is English. `--output` also preserves known
 failures as explicitly failed artifacts, rather than silently omitting the file.
 `verification.status` distinguishes a review that was `not_run`, `failed`, or `completed`;
-the terminal no longer presents an unexecuted review as a ZeroSugar revision verdict.
+the terminal no longer presents an unexecuted review as a Verifier revision verdict.
 Interrupted specialists may retain evidence for independent review; preserved work is
 not automatically published. See [repair and recovery](WORKFLOW_RELIABILITY.md#repair-feedback-and-retained-evidence-2026-10-21).
 
@@ -176,7 +176,7 @@ The first command shows assignments only; it does not test connectivity. The sec
 Open a terminal inside `Final_Project/Agent_Echo`, using Python 3.11 or newer:
 
 ```powershell
-python .\run_agent.py original --manager M14 --demo --output .\reports\original_offline_demo.json
+python .\run_agent.py orchestrator --manager M14 --demo --output .\reports\orchestrator_offline_demo.json
 ```
 
 This executes the real scoped SQL tools, local text retrieval and evidence-bound SVG export. Model choices, final wording, chart selection and judge scores are scripted fixtures. It verifies integration, not LLM reasoning or answer quality. It does not read credentials or connect to a provider. `--question` is ignored in demo mode. The console and artifact explicitly report zero generation API calls.
@@ -184,14 +184,14 @@ This executes the real scoped SQL tools, local text retrieval and evidence-bound
 The artifact stores the question, manager/date scope, specialist delegations, evidence, tool trace and verification history. The terminal explicitly labels offline verification as a fixture. Individual agent examples remain available:
 
 ```powershell
-python .\run_agent.py cherry --manager M14 --demo --output .\reports\cherry_offline_demo.json
-python .\run_agent.py vanilla --manager M14 --demo --output .\reports\vanilla_offline_demo.json
-python .\run_agent.py zerosugar --manager M14 --demo --input .\reports\cherry_offline_demo.json --output .\reports\zerosugar_offline_demo.json
+python .\run_agent.py data_builder --manager M14 --demo --output .\reports\data_builder_offline_demo.json
+python .\run_agent.py text_builder --manager M14 --demo --output .\reports\text_builder_offline_demo.json
+python .\run_agent.py verifier --manager M14 --demo --input .\reports\data_builder_offline_demo.json --output .\reports\verifier_offline_demo.json
 ```
 
 ## Systematic survey sentiment
 
-Vanilla's `analyze_survey_sentiment` classifies every eligible comment in the requested
+Text Builder's `analyze_survey_sentiment` classifies every eligible comment in the requested
 scope/dimension, not the top search hits. Its model assigns positive/negative/neutral/
 mixed/indeterminate labels; code computes percentages using all eligible comments in each
 group and suppresses groups below five comments. Quotes copy contiguous response text
@@ -201,10 +201,10 @@ counters survive same-workflow redelegation for identical source/scope/model inp
 independent runs reset them. Exhaustion returns incomplete progress without percentages.
 
 Saved JSON includes completed labels, source IDs, literal excerpts and source hashes.
-Publishable examples also become individual canonical text evidence for Vanilla/Original
-to cite and ZeroSugar to independently check. Counts from these labels belong to Vanilla,
-not Cherry's SQL/rating metrics. The fifth live run completed a child classification but
-never reached ZeroSugar or released an answer. Semantic label quality remains unmeasured;
+Publishable examples also become individual canonical text evidence for Text Builder/Orchestrator
+to cite and Verifier to independently check. Counts from these labels belong to Text Builder,
+not Data Builder's SQL/rating metrics. The fifth live run completed a child classification but
+never reached Verifier or released an answer. Semantic label quality remains unmeasured;
 `human_validated=false` is not changed by passing source/aggregation checks.
 
 After configuring the API, run a bounded real evaluation:
@@ -213,7 +213,7 @@ After configuring the API, run a bounded real evaluation:
 python .\evaluate_live.py --case survey_sentiment --profile google_test
 ```
 
-For a larger corpus, `run_agent.py` accepts an explicit `--model-call-limit` (default 32, maximum 256) and `--run-seconds` (default 300, maximum 3600). Classification batches contain 20 comments; the tool checks required calls before starting and never publishes partial percentages. Lime continues to accept only Cherry's SQL evidence, so sentiment summaries are currently text/tables in the JSON artifact. Full contracts and limitations are in [AGENT_ROLES.md](AGENT_ROLES.md).
+For a larger corpus, `run_agent.py` accepts an explicit `--model-call-limit` (default 32, maximum 256) and `--run-seconds` (default 300, maximum 3600). Classification batches contain 20 comments; the tool checks required calls before starting and never publishes partial percentages. Visualizer continues to accept only Data Builder's SQL evidence, so sentiment summaries are currently text/tables in the JSON artifact. Full contracts and limitations are in [AGENT_ROLES.md](AGENT_ROLES.md).
 
 ## One connection layer, selectable profiles per agent
 
@@ -257,11 +257,11 @@ For mixed-model experiments, edit the `agents` object in the active connections 
 
 ```json
 {
-  "Original": "nvidia_test",
-  "Cherry": "nvidia_glm_test",
-  "Vanilla": "google_test",
-  "Lime": "nvidia_test",
-  "ZeroSugar": "nvidia_glm_test"
+  "Orchestrator": "nvidia_test",
+  "Data Builder": "nvidia_glm_test",
+  "Text Builder": "google_test",
+  "Visualizer": "nvidia_test",
+  "Verifier": "nvidia_glm_test"
 }
 ```
 
@@ -276,10 +276,10 @@ Current answers use `source-facts-v3`: interpretations may cite text or source r
 `quote=null`, regardless of source count; supplied examples keep literal excerpts. Digits
 and quantifiers in narrative are review warnings, not automatic errors. Known citation
 wrappers/inline references and whitespace are normalized. A selected source table is not
-repeated as individual numeric-cell sentences. Original can revise presentation while
-preserving facts/provenance. ZeroSugar's optional `suggestions` are separate from mandatory
+repeated as individual numeric-cell sentences. Orchestrator can revise presentation while
+preserving facts/provenance. Verifier's optional `suggestions` are separate from mandatory
 `issues`. Saved v1/v2 answers remain reviewable through their original rendering contracts.
-ZeroSugar receives warning context and available code-computed comparisons; its per-finding
+Verifier receives warning context and available code-computed comparisons; its per-finding
 reason must address semantic support rather than reject typography. Counts, source integrity
 and scope remain code-checked. This does not guarantee a correct model review.
 
@@ -290,7 +290,7 @@ Store only `GW_AZURE_OPENAI_KEY` in the private `.env` or process environment. T
 ```powershell
 python .\run_agent.py --show-connections --profile gw_azure
 python .\run_agent.py --check-connection --profile gw_azure
-python .\run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile gw_azure --question "Review recognition using quarterly metrics and anonymous comments. Explain limitations."
+python .\run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile gw_azure --question "Review recognition using quarterly metrics and anonymous comments. Explain limitations."
 ```
 
 ## Test NVIDIA and OpenCode with private local keys
@@ -373,7 +373,7 @@ The default is credential-free **lexical** retrieval with SQLite FTS5/BM25. Opti
 Generation models and embedding models have separate profiles. To test hybrid RAG entirely with Google, first set `profiles.google_embeddings.model` in `connections.json` to a text embedding model available to your account, then run:
 
 ```powershell
-python .\run_agent.py original --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --retrieval hybrid --embedding-profile google_embeddings --question "What do recognition comments and quarterly metrics suggest?" --output .\reports\google_hybrid_review.json
+python .\run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --retrieval hybrid --embedding-profile google_embeddings --question "What do recognition comments and quarterly metrics suggest?" --output .\reports\google_hybrid_review.json
 ```
 
 For Azure, select `--profile gw_azure --retrieval hybrid --embedding-profile gw_embeddings` and configure the embedding deployment separately. Changing the generation profile does not silently change the embedding provider.
@@ -384,36 +384,36 @@ Retrieved passages are examples, not a representative sentiment sample. Similari
 
 ## Coordination and verification
 
-Lime is the dedicated visualization role, named consistently with the project's Coca-Cola flavors. Its model receives only Cherry-produced SQL evidence as data, plus the question/candidate answer for context. Query results now identify `producer=Cherry`; other agents' numeric data, raw passages and retrieval scores are excluded. The former `visualizer` CLI name remains an alias for `lime`. Re-run Original for an older saved artifact lacking producer metadata before re-planning its charts.
+Visualizer is the dedicated visualization role. Its model receives only Data Builder-produced SQL evidence as data, plus the question/candidate answer for context. Query results now identify `producer=DataBuilder`; other agents' numeric data, raw passages and retrieval scores are excluded. The former `visualizer` CLI name remains an alias for `lime`. Re-run Orchestrator for an older saved artifact lacking producer metadata before re-planning its charts.
 
-Original uses Cherry/Vanilla as tools, following the classroom root/agent-tool pattern.
-Its plan selects SQL metrics, text/sentiment and optional charts separately. Lime runs
-only when a chart is planned; its model chooses indicator/type/axes from Cherry's evidence.
-Cherry, Vanilla and Lime can return a structured decline for incompatible tasks in an
-existing turn. Original can correct the assignment without resending an identical closed
+Orchestrator uses Data Builder/Text Builder as tools, following the classroom root/agent-tool pattern.
+Its plan selects SQL metrics, text/sentiment and optional charts separately. Visualizer runs
+only when a chart is planned; its model chooses indicator/type/axes from Data Builder's evidence.
+Data Builder, Text Builder and Visualizer can return a structured decline for incompatible tasks in an
+existing turn. Orchestrator can correct the assignment without resending an identical closed
 request. Missing evidence, incomplete classification and execution failure are distinct
-outcomes. ZeroSugar reviews claims, task coverage and any chart plan, combining source
+outcomes. Verifier reviews claims, task coverage and any chart plan, combining source
 checks with its seven-dimension model review; it does not author the candidate answer.
 
-Only accepted plans are exported by `LimeAgent.export` / `agents/chart_export.py` as local SVG graphics, exact selected CSV columns and JSON provenance. Bars compare categories; lines show dates/quarters; nulls remain missing. No model-generated numbers, arbitrary code or web frontend are involved. SVG graphics are local output artifacts, not a dashboard. ZeroSugar reviews structured specs/data, not rendered pixels; human layout inspection remains separate.
+Only accepted plans are exported by `VisualizerAgent.export` / `agents/chart_export.py` as local SVG graphics, exact selected CSV columns and JSON provenance. Bars compare categories; lines show dates/quarters; nulls remain missing. No model-generated numbers, arbitrary code or web frontend are involved. SVG graphics are local output artifacts, not a dashboard. Verifier reviews structured specs/data, not rendered pixels; human layout inspection remains separate.
 
-To re-plan charts for an accepted saved Original result, use `python .\run_agent.py lime --manager M14 --input .\reports\live_review.json --profile google_test --output .\reports\visual_review.json`. The new plan is reviewed against the scoped source before export. Live mode refuses scripted artifacts. Use `--demo` only for an explicitly labeled fixture artifact. `--charts-dir` optionally selects the local export directory.
+To re-plan charts for an accepted saved Orchestrator result, use `python .\run_agent.py visualizer --manager M14 --input .\reports\live_review.json --profile google_test --output .\reports\visual_review.json`. The new plan is reviewed against the scoped source before export. Live mode refuses scripted artifacts. Use `--demo` only for an explicitly labeled fixture artifact. `--charts-dir` optionally selects the local export directory.
 
-Vanilla records retrieval method, query/filter metadata, returned source IDs and cited IDs in `rag`. Source passages reach the next generation call as function-tool results. Original records these traces under `rag.specialist_runs`. This establishes the retrieval/context path, not claim correctness; live grounded reasoning still needs API calls and independent review. `inspect_rag.py` inspects retrieval alone; `evaluate_live.py` runs fixed live cases without giving expected criteria to agents.
+Text Builder records retrieval method, query/filter metadata, returned source IDs and cited IDs in `rag`. Source passages reach the next generation call as function-tool results. Orchestrator records these traces under `rag.specialist_runs`. This establishes the retrieval/context path, not claim correctness; live grounded reasoning still needs API calls and independent review. `inspect_rag.py` inspects retrieval alone; `evaluate_live.py` runs fixed live cases without giving expected criteria to agents.
 
 Deterministic issues force revision even if the model accepts. The coordinator gets one revision opportunity. A twice-rejected draft is retained in the local trace but withheld from the user-facing answer. Global limits cover model calls, tools, embeddings and elapsed time, with additional per-agent and SQL limits. These are bounded execution controls, not a guarantee of claim correctness. Human review remains necessary.
 
-Direct Cherry/Vanilla runs are specialist diagnostics and do not automatically invoke ZeroSugar. Use Original for the verified workflow, or review a saved artifact separately. Standalone ZeroSugar also reloads the scoped source data for SQL/text integrity checks. CLI exit codes are 0 for completion, 1 for execution/configuration failure, and 2 for partial results, clarification, declined/incomplete tasks or required revision. Cancellation is 130. A decline never exports charts or represents an approved analysis.
+Direct Data Builder/Text Builder runs are specialist diagnostics and do not automatically invoke Verifier. Use Orchestrator for the verified workflow, or review a saved artifact separately. Standalone Verifier also reloads the scoped source data for SQL/text integrity checks. CLI exit codes are 0 for completion, 1 for execution/configuration failure, and 2 for partial results, clarification, declined/incomplete tasks or required revision. Cancellation is 130. A decline never exports charts or represents an approved analysis.
 
 ## Data access
 
-The trusted backend opens `data/echo.db` read-only and selects the manager's pilot roster/date scope before the model sees data. Cherry queries a separate in-memory copy of permitted fields. It cannot access source/system tables, attach databases, change records or load extensions. Survey tokens/contact email/private QA datasets and raw feedback text are excluded. Individual program-use histories become team aggregates with at least five employees.
+The trusted backend opens `data/echo.db` read-only and selects the manager's pilot roster/date scope before the model sees data. Data Builder queries a separate in-memory copy of permitted fields. It cannot access source/system tables, attach databases, change records or load extensions. Survey tokens/contact email/private QA datasets and raw feedback text are excluded. Individual program-use histories become team aggregates with at least five employees.
 
-Vanilla receives only authorized textual records. Surveys are anonymous team records with at least five responses; other narrative records belong to the selected manager's employees. Feedback authors can come from partner teams. Every passage retains its source, ID, team and date. Model text cannot change the scope.
+Text Builder receives only authorized textual records. Surveys are anonymous team records with at least five responses; other narrative records belong to the selected manager's employees. Feedback authors can come from partner teams. Every passage retains its source, ID, team and date. Model text cannot change the scope.
 
 A CLI manager selection is a demo filter, **not authentication**. A deployed interface must build `AccessScope` from authenticated caller permissions. The dataset's pilot manager/team mapping is not a history of reporting-line changes. Named operational records support contribution review; anonymous surveys cannot be linked to individuals. Synthetic data cannot establish real business impact, and missing recognition notes do not prove that recognition never happened.
 
-Cherry's temporary tables are `employees`, `survey_summary`, `program_summary`, `recognition_feedback`, `projects`, `work_requests`, `capacity`, `priority_decisions`, and `contributions`. These are access copies, not new CSVs or changes to the eleven application tables.
+Data Builder's temporary tables are `employees`, `survey_summary`, `program_summary`, `recognition_feedback`, `projects`, `work_requests`, `capacity`, `priority_decisions`, and `contributions`. These are access copies, not new CSVs or changes to the eleven application tables.
 
 ## Validation and project files
 
@@ -425,13 +425,13 @@ The latest implementation check passed **207 offline tests on 2026-10-21**, incl
 22 new sentiment workflow regressions. Coverage includes source reconciliation, scope,
 provider/message contracts, pacing, shared policies, bounded clarification and repairs,
 claim rendering, minimized rejection diagnostics, canonical comments, full sentiment
-coverage and Original -> Vanilla -> ZeroSugar integration. These were scripted engineering
+coverage and Orchestrator -> Text Builder -> Verifier integration. These were scripted engineering
 checks with zero generation API calls, not classifier accuracy measurements. This later
 documentation-only review checked content/links; it did not rerun live or offline models.
 
 [REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md) records the exact classroom materials reviewed, differences, fixes and remaining live validation. `tests/evaluation_cases.json` contains fixed live questions and independent review criteria; it is excluded from agent retrieval. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) preserves classroom attribution.
 
-`agents/original.py`, `cherry.py`, `vanilla.py`, `lime.py` and `zero_sugar.py` define the five roles. Shared runtime/connections, scoped tools, semantic retrieval and the SVG exporter are supporting infrastructure. `run_agent.py` is the terminal entry point. No Google ADK or plotting-package installation is required for this provider-independent implementation.
+`agents/orchestrator.py`, `data_builder.py`, `text_builder.py`, `visualizer.py` and `verifier.py` define the five roles. Shared runtime/connections, scoped tools, semantic retrieval and the SVG exporter are supporting infrastructure. `run_agent.py` is the terminal entry point. No Google ADK or plotting-package installation is required for this provider-independent implementation.
 
 `agents/policies.py` supplies six common rules to all analysis call paths. Role modules
 retain their specialized duties; `AGENTS.md` guides coding work and is not loaded into
@@ -440,7 +440,7 @@ credentials, but normal local evidence artifacts can contain authorized source t
 Planning and v3 answer diagnostics are targeted exceptions: rejected/normalized clarification
 fields and rejected narrative items retain bounded redacted context and feedback in JSONL
 and result diagnostics. `answer_normalizations` records presentation repair; `review_warnings`
-records narrative signals and ZeroSugar's assessment. Recognizable private identifiers are
+records narrative signals and Verifier's assessment. Recognizable private identifiers are
 redacted, with no guarantee of detecting every personal detail. Full prompts/provider payloads
 are not added. See [planning diagnostics](WORKFLOW_RELIABILITY.md#planning-normalization-and-diagnostics-2026-10-21)
 and [v3 review signals](WORKFLOW_RELIABILITY.md#narrative-review-signals-and-presentation-v3-2026-10-21).

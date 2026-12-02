@@ -49,7 +49,7 @@ def error_summary(error):
             break
     result = {"error_type": type(error).__name__, "error_category": category}
     if isinstance(error, (ValidationError, json.JSONDecodeError)):
-        # General summaries stay minimized; Original adds sanitized planning fields separately.
+        # General summaries stay minimized; Orchestrator adds sanitized planning fields separately.
         result.update(safe_validation_details(error))
     status = re.search(r"http ([1-5][0-9]{2})\b", message)
     if status:

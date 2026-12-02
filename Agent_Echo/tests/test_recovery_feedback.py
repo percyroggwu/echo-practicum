@@ -7,11 +7,11 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from agents import AccessScope, OriginalAgent
-from agents.cherry import CherryAgent
+from agents import AccessScope, OrchestratorAgent
+from agents.data_builder import DataBuilderAgent
 from agents.execution_log import RunLog
 from agents.grounding import FactCatalog, render_answer
-from agents.lime import LimeAgent
+from agents.visualizer import VisualizerAgent
 from agents.model import ChatModel
 from agents.runtime import Specialist
 from agents.validation import ValidationError, repair_feedback, rejection_diagnostic
@@ -35,12 +35,12 @@ class RecoveryFeedbackTests(unittest.TestCase):
     def test_temporal_references_do_not_allow_analytic_quantities(self):
         catalog = FactCatalog([SOURCE], SCOPE.__dict__)
         for period in ("Q3", "Q3 2026", "2026-Q3", "2026-09-30"):
-            rendered, _ = render_answer(answer("Recognition was appreciated during " + period + "."), catalog, "Vanilla")
+            rendered, _ = render_answer(answer("Recognition was appreciated during " + period + "."), catalog, "TextBuilder")
             self.assertIn(period, rendered)
         for text in ("Q3 includes 13 comments.", "The majority appreciated recognition in Q3.",
                      "Recognition changed on 2026-02-30."):
             with self.assertRaises(ValidationError) as caught:
-                render_answer(answer(text), catalog, "Vanilla", "source-facts-v2")
+                render_answer(answer(text), catalog, "TextBuilder", "source-facts-v2")
             self.assertEqual(caught.exception.details["validation_code"], "numeric_interpretation")
 
     def test_source_error_identifies_position_without_persisting_bad_value(self):
@@ -51,18 +51,18 @@ class RecoveryFeedbackTests(unittest.TestCase):
             if code is None:
                 continue
             with self.subTest(code=code), self.assertRaises(ValidationError) as caught:
-                render_answer(answer(refs=refs), catalog, "Vanilla")
+                render_answer(answer(refs=refs), catalog, "TextBuilder")
             error = caught.exception
             self.assertEqual(error.details["validation_code"], code)
             self.assertIn("correction", repair_feedback(error))
-            self.assertNotIn("private@example.invalid", json.dumps(rejection_diagnostic(error, "Vanilla", "submit_grounded_answer", 1, 1)))
+            self.assertNotIn("private@example.invalid", json.dumps(rejection_diagnostic(error, "TextBuilder", "submit_grounded_answer", 1, 1)))
 
     def test_repeated_rejection_reaches_next_call_with_prior_submission_and_sources(self):
         bad, good = answer(refs=[]), answer()
         bad["interpretations"][0]["quote"] = None
         model = ActionModel([tool_turn("submit_grounded_answer", deepcopy(bad)),
                              tool_turn("submit_grounded_answer", deepcopy(bad)), tool_turn("submit_grounded_answer", good)])
-        agent = Specialist("Vanilla", "Use scoped sources.", model, SCOPE, [], {}, "live")
+        agent = Specialist("TextBuilder", "Use scoped sources.", model, SCOPE, [], {}, "live")
         agent.source_grounding = True
         result = agent.run("Interpret recognition.", initial_evidence=[SOURCE])
         feedback = [json.loads(h["output"]) for h in model.histories[-1] if h.get("type") == "function_call_output"]
@@ -73,12 +73,12 @@ class RecoveryFeedbackTests(unittest.TestCase):
         self.assertTrue(all(e["resolution"] == "accepted_source_submission" for e in result.diagnostics["rejected_attempts"]))
 
     def workflow(self, specialist, reviewer=None):
-        original = ActionModel([sentiment_plan() if specialist == "Vanilla" else numeric_plan(requests("Recognition")),
-            tool_turn("ask_vanilla" if specialist == "Vanilla" else "ask_cherry",
-                      {"question": "Obtain the requested Recognition evidence.", "task_type": "sentiment" if specialist == "Vanilla" else "numeric"}),
+        orchestrator = ActionModel([sentiment_plan() if specialist == "TextBuilder" else numeric_plan(requests("Recognition")),
+            tool_turn("ask_text_builder" if specialist == "TextBuilder" else "ask_data_builder",
+                      {"question": "Obtain the requested Recognition evidence.", "task_type": "sentiment" if specialist == "TextBuilder" else "numeric"}),
             final_selection])
         failure = RuntimeError("Model output token budget exhausted before completion.")
-        if specialist == "Vanilla":
+        if specialist == "TextBuilder":
             backend = ScopedData(DATABASE, SCOPE)
             try:
                 docs = sorted([d for d in backend.sentiment_documents() if d["dimension"] == "Recognition"], key=lambda d:d["citation_id"])
@@ -88,33 +88,33 @@ class RecoveryFeedbackTests(unittest.TestCase):
                                  tool_turn("submit_sentiment_batch", {"labels": labels_for(docs)}), failure])
         else:
             child = ActionModel([failure])
-        models = {"Original": original, specialist: child, "ZeroSugar": reviewer or ReviewModel(["accept"])}
-        agent = OriginalAgent(DATABASE, SCOPE, models.get, "live")
+        models = {"Orchestrator": orchestrator, specialist: child, "Verifier": reviewer or ReviewModel(["accept"])}
+        agent = OrchestratorAgent(DATABASE, SCOPE, models.get, "live")
         self.addCleanup(agent.close)
-        return agent.run("Review Recognition" + (" comment classification and examples." if specialist == "Vanilla" else " survey metrics."))
+        return agent.run("Review Recognition" + (" comment classification and examples." if specialist == "TextBuilder" else " survey metrics."))
 
 
 
     def test_failed_planning_marks_review_as_not_run(self):
         model = ActionModel([RuntimeError("Model output token budget exhausted before completion.")])
-        agent = OriginalAgent(DATABASE, SCOPE, lambda name: model, "live")
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: model, "live")
         self.addCleanup(agent.close)
         result = agent.run("Review Recognition.")
         self.assertEqual(result.verification["status"], "not_run")
         self.assertEqual(result.verification["drafts_checked"], 0)
         self.assertEqual(result.status, "failed")
 
-    def test_lime_repairs_exact_source_field_and_keeps_diagnostics(self):
-        cherry = CherryAgent(DATABASE, SCOPE, None, "live")
-        self.addCleanup(cherry.close)
-        source = cherry.run_metric("survey_trend", "Recognition")
+    def test_visualizer_repairs_exact_source_field_and_keeps_diagnostics(self):
+        data_builder = DataBuilderAgent(DATABASE, SCOPE, None, "live")
+        self.addCleanup(data_builder.close)
+        source = data_builder.run_metric("survey_trend", "Recognition")
         chart = {"kind": "bar", "title": "Recognition", "source_id": source["citation_id"],
                  "x": "Survey_Date", "y": "Mean_Score", "x_label": "Survey date", "y_label": "Mean score",
                  "series": None, "unit": "score points", "denominator": "Responses"}
         bad = {**chart, "source_id": "SQL404"}
         model = ActionModel([tool_turn("submit_visuals", {"charts": [bad], "reason": "Compare recorded scores."}),
                              tool_turn("submit_visuals", {"charts": [chart], "reason": "Compare recorded scores."})])
-        result = LimeAgent(SCOPE, model, "live").plan("Chart Recognition.", "", [source])
+        result = VisualizerAgent(SCOPE, model, "live").plan("Chart Recognition.", "", [source])
         feedback = json.loads(model.histories[-1][-1]["output"])
         self.assertEqual(feedback["field"], "charts[0].source_id")
         self.assertEqual(result.diagnostics["rejected_attempts"][0]["resolution"], "accepted_visual_submission")

@@ -74,7 +74,7 @@ class TrialProviderTests(unittest.TestCase):
                         registry.config['profiles'][profile]['max_output_tokens'] = limit
                     expected = 3500 if limit is None else limit
                     with patch.object(registry, '_client', return_value=client), patch('agents.model.record') as log:
-                        registry.get('Cherry').respond('Instructions', [], [])
+                        registry.get('DataBuilder').respond('Instructions', [], [])
                     self.assertEqual(requests[0]['max_output_tokens'], expected)
                     self.assertFalse(requests[0]['store'])
                     log.assert_any_call('model_response_usage', adapter='responses', output_limit=expected)
@@ -100,8 +100,8 @@ class TrialProviderTests(unittest.TestCase):
                 registry.config["profiles"]["gw_embeddings"]["model"] = "offline-group-embeddings"
                 roles = [role for role in registry.config["agents"] if role != "Discovery"]
                 models = [registry.get(role) for role in roles]
-                # Original and Lime share one reasoning profile; the other roles keep the base profile.
-                plain = [m for role, m in zip(roles, models) if role not in ("Original", "Lime")]
+                # Orchestrator and Visualizer share one reasoning profile; the other roles keep the base profile.
+                plain = [m for role, m in zip(roles, models) if role not in ("Orchestrator", "Visualizer")]
                 self.assertTrue(all(model is plain[0] for model in plain))
                 self.assertEqual(models[0].model, "offline-group-deployment")
                 self.assertEqual(len(clients), 1)
@@ -109,7 +109,7 @@ class TrialProviderTests(unittest.TestCase):
                 self.assertEqual(clients[0]["azure_endpoint"], "https://offline-assigned-group.openai.azure.com/")
                 self.assertEqual(clients[0]["api_version"], "2025-03-01-preview")
                 described = registry.describe()
-                self.assertTrue(all(described[role]["profile"] == ("gw_azure_low_5000" if role in ("Original", "Lime") else "gw_azure") for role in roles))
+                self.assertTrue(all(described[role]["profile"] == ("gw_azure_low_5000" if role in ("Orchestrator", "Visualizer") else "gw_azure") for role in roles))
                 # Discovery: the same deployment through its own client (135 s, no SDK retries).
                 self.assertEqual(registry.get("Discovery").model, "offline-group-deployment")
                 self.assertEqual((described["Discovery"]["profile"], clients[1]["timeout"], clients[1]["max_retries"]),
@@ -124,7 +124,7 @@ class TrialProviderTests(unittest.TestCase):
         with patch.dict(os.environ, {"NVIDIA_API_KEY": "offline-nvidia", "OPENCODE_API_KEY": "offline-opencode"}, clear=True):
             registry = ModelRegistry(env_file=None)
             with self.assertRaisesRegex(ConfigurationError, "GW_AZURE_OPENAI_KEY"):
-                registry.get("Original")
+                registry.get("Orchestrator")
             self.assertEqual(registry.clients, {})
             self.assertEqual(registry.execution_summary()["generation_api_calls"], 0)
 
@@ -135,7 +135,7 @@ class TrialProviderTests(unittest.TestCase):
             with patch.dict(os.environ, {"AZURE_OPENAI_DEPLOYMENT": "offline-environment-model"}, clear=True):
                 registry = ModelRegistry(env_file=private_file)
                 registry.config["profiles"]["gw_azure"]["model"] = "offline-json-model"
-                self.assertEqual(registry.describe()["Cherry"]["model"], "offline-json-model")
+                self.assertEqual(registry.describe()["DataBuilder"]["model"], "offline-json-model")
                 self.assertEqual(registry._local_value("AZURE_OPENAI_DEPLOYMENT"), "")
                 self.assertIsNone(registry._local_settings)
 
@@ -169,7 +169,7 @@ class TrialProviderTests(unittest.TestCase):
                     "openai": SimpleNamespace(OpenAI=client, AzureOpenAI=client)}):
                     registry = ModelRegistry(force_profile=profile, env_file=None)
                     progress = []
-                    result = check_connections(registry, ["Cherry", "Vanilla"], progress=progress.append)
+                    result = check_connections(registry, ["DataBuilder", "TextBuilder"], progress=progress.append)
                     self.assertEqual(clients[0]["base_url"], endpoint)
                     self.assertEqual(clients[0]["api_key"], "offline-key")
                     self.assertEqual(clients[0]["timeout"], 120 if profile.startswith("nvidia_") else 45)
@@ -211,7 +211,7 @@ class TrialProviderTests(unittest.TestCase):
                     registry = ModelRegistry(force_profile="nvidia_test", env_file=None)
                     registry.config["profiles"]["nvidia_test"][setting] = value
                     with self.assertRaisesRegex(ConfigurationError, setting):
-                        registry.get("Cherry")
+                        registry.get("DataBuilder")
                     self.assertEqual(registry.clients, {})
 
     def test_output_limit_is_distinguished_from_provider_failure_without_raw_reasoning(self):
@@ -250,7 +250,7 @@ class TrialProviderTests(unittest.TestCase):
             for profile in ("nvidia_test", "nvidia_glm_test", "opencode_test"):
                 registry = ModelRegistry(force_profile=profile, env_file=None)
                 with self.assertRaisesRegex(ConfigurationError, "No API connection was attempted"):
-                    registry.get("Cherry")
+                    registry.get("DataBuilder")
                 self.assertEqual(registry.clients, {})
 
     def test_one_workflow_can_use_three_models_and_two_provider_keys(self):
@@ -261,19 +261,19 @@ class TrialProviderTests(unittest.TestCase):
             return SimpleNamespace(close=lambda: None)
 
         values = {"NVIDIA_API_KEY": "offline-nvidia-key", "OPENCODE_API_KEY": "offline-opencode-key"}
-        assignments = {"Original": "nvidia_test", "Cherry": "nvidia_glm_test", "Vanilla": "opencode_test",
-                       "Lime": "nvidia_test", "ZeroSugar": "nvidia_glm_test"}
+        assignments = {"Orchestrator": "nvidia_test", "DataBuilder": "nvidia_glm_test", "TextBuilder": "opencode_test",
+                       "Visualizer": "nvidia_test", "Verifier": "nvidia_glm_test"}
         with patch.dict(os.environ, values, clear=True), patch.dict("sys.modules", {
             "openai": SimpleNamespace(OpenAI=client, AzureOpenAI=client)}):
             registry = ModelRegistry(env_file=None)
             registry.config["agents"].update(assignments)
             models = {role: registry.get(role) for role in assignments}
-            self.assertEqual(models["Cherry"].model, "z-ai/glm-5.3-flash")
-            self.assertEqual(models["Vanilla"].model, "deepseek-v4.1-flash-free")
-            self.assertEqual(models["Original"].model, "nvidia/nemotron-3.5-super-vl-120b-a12b")
-            self.assertIs(models["Cherry"], models["ZeroSugar"])
-            self.assertIs(models["Original"], models["Lime"])
-            self.assertIsNot(models["Original"], models["Cherry"])
+            self.assertEqual(models["DataBuilder"].model, "z-ai/glm-5.3-flash")
+            self.assertEqual(models["TextBuilder"].model, "deepseek-v4.1-flash-free")
+            self.assertEqual(models["Orchestrator"].model, "nvidia/nemotron-3.5-super-vl-120b-a12b")
+            self.assertIs(models["DataBuilder"], models["Verifier"])
+            self.assertIs(models["Orchestrator"], models["Visualizer"])
+            self.assertIsNot(models["Orchestrator"], models["DataBuilder"])
             self.assertEqual(len(clients), 3)
             self.assertEqual({item["api_key"] for item in clients}, set(values.values()))
             self.assertNotIn("offline-nvidia-key", json.dumps(registry.describe()))
@@ -294,7 +294,7 @@ class TrialProviderTests(unittest.TestCase):
                 "openai": SimpleNamespace(OpenAI=client, AzureOpenAI=client)}):
                 for profile in ("nvidia_test", "nvidia_glm_test", "opencode_test"):
                     registry = ModelRegistry(force_profile=profile, env_file=private_file)
-                    registry.get("Cherry")
+                    registry.get("DataBuilder")
                     registry.close()
                 self.assertEqual([item["api_key"] for item in clients], [
                     "offline-local-nvidia", "offline-local-nvidia", "offline-local-opencode"])
@@ -307,7 +307,7 @@ class TrialProviderTests(unittest.TestCase):
              patch.object(ModelRegistry, "_client", side_effect=AssertionError("No live client")), \
              patch("builtins.print"):
             self.assertEqual(run_agent.main(["--show-connections", "--profile", "nvidia_test"]), 0)
-            self.assertEqual(run_agent.main(["cherry", "--manager", "M14", "--demo", "--profile", "opencode_test"]), 0)
+            self.assertEqual(run_agent.main(["data_builder", "--manager", "M14", "--demo", "--profile", "opencode_test"]), 0)
 
     def test_json_endpoint_and_model_win_over_old_overrides_and_https_is_required(self):
         clients = []
@@ -323,13 +323,13 @@ class TrialProviderTests(unittest.TestCase):
             registry = ModelRegistry(force_profile="nvidia_test", env_file=None)
             registry.config["profiles"]["nvidia_test"].update(
                 model="offline-json-model", endpoint="https://json-endpoint.invalid/v1")
-            self.assertEqual(registry.get("Cherry").model, "offline-json-model")
+            self.assertEqual(registry.get("DataBuilder").model, "offline-json-model")
             self.assertEqual(clients[0]["base_url"], "https://json-endpoint.invalid/v1")
             registry.close()
             invalid = ModelRegistry(force_profile="nvidia_test", env_file=None)
             invalid.config["profiles"]["nvidia_test"]["endpoint"] = "http://insecure.invalid/v1"
             with self.assertRaisesRegex(ConfigurationError, "HTTPS"):
-                invalid.get("Cherry")
+                invalid.get("DataBuilder")
             self.assertEqual(len(clients), 1)
 
     def test_google_and_openai_clients_use_explicit_json_endpoints(self):
@@ -344,7 +344,7 @@ class TrialProviderTests(unittest.TestCase):
                 registry = ModelRegistry(force_profile=profile, env_file=None)
                 endpoint = "https://" + profile.replace("_", "-") + ".invalid/v1"
                 registry.config["profiles"][profile].update(model="fixture-model", endpoint=endpoint)
-                registry.get("Cherry")
+                registry.get("DataBuilder")
                 self.assertEqual(clients[-1]["base_url"], endpoint)
                 registry.close()
 
@@ -365,7 +365,7 @@ class TrialProviderTests(unittest.TestCase):
                     registry = ModelRegistry(force_profile=profile, env_file=None)
                     registry.config["profiles"][profile].update(model="fixture", endpoint="")
                     with self.assertRaisesRegex(ConfigurationError, "endpoint in connections.json"):
-                        registry.get("Cherry")
+                        registry.get("DataBuilder")
                     self.assertEqual(registry.clients, {})
 
     def test_azure_v1_uses_the_complete_json_url_without_hidden_suffix(self):
@@ -378,7 +378,7 @@ class TrialProviderTests(unittest.TestCase):
             registry = ModelRegistry(env_file=None)
             endpoint = "https://assigned-resource.invalid/openai/v1/"
             registry.config["profiles"]["gw_azure"].update(azure_api="v1", endpoint=endpoint, model="assigned-deployment")
-            registry.get("Cherry")
+            registry.get("DataBuilder")
             self.assertEqual(clients[0]["base_url"], endpoint)
             self.assertNotIn("api_version", clients[0])
             registry.close()

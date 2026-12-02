@@ -248,7 +248,7 @@ function PersonCard({ finding, actions, followUps, example, onDraft, onDecide }:
   )
 }
 
-/** The Discovery section: separate from Original's answer, built and checked by code, with decidable action cards.
+/** The Discovery section: separate from Orchestrator's answer, built and checked by code, with decidable action cards.
  *  With structured findings it shows one compact card per person; without them it falls back to the rendered text. */
 export default function DiscoverySection({ managerId, runId, section, discovery, examples = [], onDraft }: {
   managerId: string

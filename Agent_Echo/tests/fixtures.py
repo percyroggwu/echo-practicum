@@ -2,9 +2,9 @@
 
 from copy import deepcopy
 from agents import AccessScope
-from agents.zero_sugar import ZeroSugarAgent, DIMENSIONS
+from agents.verifier import VerifierAgent, DIMENSIONS
 from test_agents import live_fixture, completeness_turn, tool_turn, assertion_reviews
-from agents.vanilla import sentiment_summary
+from agents.text_builder import sentiment_summary
 import json
 import hashlib
 
@@ -50,7 +50,7 @@ def support_turn(context, issues=(), finding_decision='supported', correction_re
         'issues': list(issues), 'suggestions': [], 'uncertainty': 'Not measured semantic quality.',
         'finding_reviews': [{'finding_id': b['finding_id'], 'decision': finding_decision,
                              'reason': 'Controlled source judgment.', 'assertions': assertion_reviews(b, evidence=context.get('evidence'))} for b in context['findings']],
-        'repair_targets': ['Original'] if issues else [], 'clarification_question': None,
+        'repair_targets': ['Orchestrator'] if issues else [], 'clarification_question': None,
         'correction_reviews': list(correction_reviews),
     })
 
@@ -85,7 +85,7 @@ def current_support(context, statuses=None, corrections=(), numeric='not_require
 
 
 def reviewer(model):
-    return ZeroSugarAgent(SCOPE, model, 'live', document_lookup={SOURCE['citation_id']: SOURCE})
+    return VerifierAgent(SCOPE, model, 'live', document_lookup={SOURCE['citation_id']: SOURCE})
 
 
 def support(context, judgments=None):

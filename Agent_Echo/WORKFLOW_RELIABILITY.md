@@ -18,9 +18,9 @@ See [the implementation record](DELIVERY_RELIABILITY_UPDATE.md#system-delivery-u
 
 ## A20-A22 implementation and live evidence, 2026-10-29
 
-ZeroSugar validates independent finding and correction submission errors in one pass,
+Verifier validates independent finding and correction submission errors in one pass,
 states that correction citations must use evidence/source IDs, and returns bounded
-received/allowed IDs on citation rejection. Original logs an explicit stop when the
+received/allowed IDs on citation rejection. Orchestrator logs an explicit stop when the
 fourth draft has been reviewed and renders unresolved items separately. Targeted local
 tests passed as part of the 365-test release gate.
 
@@ -35,7 +35,7 @@ See the [dated run record](DELIVERY_RELIABILITY_UPDATE.md#fresh-live-runs-gemini
 
 A7/A6 bound and recover review output so it can fit the per-profile cap without shrinking
 judgment. The support review schema, the live instructions and
-`ZeroSugarAgent.validate_review_bounds` now share five bounds: rating rationale 400
+`VerifierAgent.validate_review_bounds` now share five bounds: rating rationale 400
 characters, finding reason 300, uncertainty 300, and at most six suggestions of 200. The
 bounds apply to every newly generated submission, including legacy-shaped responses.
 Finding reasons are checked before caching so rejected findings remain editable. Stored
@@ -59,14 +59,14 @@ review-delivery checks. Live outcomes are recorded separately. See
 
 ## Repair context and multi-error feedback, 2026-10-29
 
-Original's grounded answer loop gets one compact retry after an output-limit exception
+Orchestrator's grounded answer loop gets one compact retry after an output-limit exception
 only when it is producing a repair draft. The retry consumes another call from the same
 shared budget; a second truncation propagates as a failure. No first-draft or specialist
 retry was added. On a repair, the prior assistant draft and active corrections remain in
-context, while the full serialized ZeroSugar verdict and repeated evidence are omitted;
+context, while the full serialized Verifier verdict and repeated evidence are omitted;
 evidence is still supplied once through the normal source-evidence path.
 
-ZeroSugar now checks the state of linked correction refinements with the exact application
+Verifier now checks the state of linked correction refinements with the exact application
 ID and reports current `mandatory`/`addressed` flags. Feedback explains two valid choices:
 retain the link and leave the same unresolved obligation mandatory/unaddressed, or mark
 the old obligation resolved and submit a distinct issue with a null link. It never picks
@@ -99,7 +99,7 @@ required for completion. See [DELIVERY_RELIABILITY_UPDATE.md](DELIVERY_RELIABILI
 
 [The current implementation](C1_RELIABILITY_UPDATE.md) adds identical-request transient
 retries, extracted excerpt references, source-bound block reuse/explicit edits, targeted
-correction challenges and full continuation for new Original workflow checkpoints.
+correction challenges and full continuation for new Orchestrator workflow checkpoints.
 Both review phases and withholding gates remain; C2/C4 are not applied. The phase-only
 restrictions in older dated sections describe legacy explicit phase checkpoints.
 No tests, builds, demos, provider probes or live validations ran for this implementation.
@@ -107,8 +107,8 @@ No tests, builds, demos, provider probes or live validations ran for this implem
 ## Corrected assertion review and phase-only retry: review-v5 (2026-10-27)
 
 This supersedes v4's literal ordered reconstruction after all three live models failed
-support review in runs 27-29. Original separates independently reviewable assertions and
-their source subsets using the existing answer schema. ZeroSugar identifies each
+support review in runs 27-29. Orchestrator separates independently reviewable assertions and
+their source subsets using the existing answer schema. Verifier identifies each
 substantive assertion in a short description (up to 600 characters), with kind, sources,
 judgment and reason; it does not copy the answer/table/markup. Code assigns assessment
 IDs within that review. Coverage of finding IDs and explicit assessments/references is
@@ -118,7 +118,7 @@ v3 correction judgments, source-facts replay and existing execution limits remai
 
 The CLI now captures complete private exchanges and per-phase checkpoints, excluding
 credentials, with fresh-output/lineage checks. `--resume` performs only the failed phase;
-review resumption cannot trigger Original/Vanilla or an automatic correction loop. A
+review resumption cannot trigger Orchestrator/Text Builder or an automatic correction loop. A
 completed completeness review is reused only with matching content and phase contract.
 Other phase retries remain diagnostic, not a complete coordinator-process restoration.
 See [the exact contract and limits](RESUME_AND_CAPTURE.md). No local tests/builds/live
@@ -150,9 +150,9 @@ Code checks fields, literal ordered coverage, references, explicit assessments a
 1-64 assertion bound per finding. Supported factual assertions need citations when
 evidence exists. No judgment is inferred, defaulted or silently sampled. Any contradicted
 or insufficient_evidence assessment withholds its entire finding and forces revision,
-even if the finding/global decisions say accept. Code creates one Original repair per
+even if the finding/global decisions say accept. Code creates one Orchestrator repair per
 affected finding and retains all assessments for repair. Reviewers use corrections for
-other problems, avoiding duplicate assertion repairs; Original may seek specialist help.
+other problems, avoiding duplicate assertion repairs; Orchestrator may seek specialist help.
 
 Literal coverage does not prove semantic atomicity or entailment. The model can still
 combine claims incorrectly, misattribute support or misjudge a proposed action. The trace
@@ -184,7 +184,7 @@ details where explicitly stated.
 
 ## Reasoned actions and review simplification after run twenty-three (2026-10-27)
 
-Original now requires all requested content plus at least one concrete manager action
+Orchestrator now requires all requested content plus at least one concrete manager action
 reasoned from the analysis. The action may be a new idea absent from the prompt or source
 text. Its factual premises are cited; its rationale, assumptions and possible benefits
 are assessed as a proposal, not as observed outcomes. A justified validation step can
@@ -196,9 +196,9 @@ Support distinguishes facts/interpretations from proposed action reasoning and e
 full sources rather than only illustrative excerpts. It retains explicit reassessment
 of false/redundant objections without inferring semantic equivalence in code.
 
-Original passes require_actionable=true to support review, recorded in support_contract.
+Orchestrator passes require_actionable=true to support review, recorded in support_contract.
 The contextual corrections enum then permits policy_requirement; its validator requires
-owner=Original and request_excerpt=null. User-requested omissions retain their exact
+owner=Orchestrator and request_excerpt=null. User-requested omissions retain their exact
 question-excerpt contract. Other review callers default to false and cannot introduce
 this new correction kind. Existing routing/lifecycle handles a policy repair normally.
 There is no new review phase or automatic prose/list-length test of action quality.
@@ -208,7 +208,7 @@ Saved runs are preserved; live semantic improvement is pending. See the
 
 ## Requested content and additional actions after run twenty-two (2026-10-27)
 
-Original's instructions prioritize all requested content and item counts while allowing
+Orchestrator's instructions prioritize all requested content and item counts while allowing
 useful additional actions. Each action explains how it might address an identified
 problem or sustain an observed strength from cited findings; proposed benefits are not
 measured outcomes. Both completeness and support judge the function of visible content:
@@ -306,7 +306,7 @@ The user approved simplifying instructions without reverting the earlier context
 traceability improvements. New reports use shared `survey-sentiment-v3`: general category
 definitions and full-response contextual judgment with a brief justification. No rule
 forces a label from the presence of praise, criticism or a particular closing phrase.
-Case-specific guidance was removed from the active classifier, Original and ZeroSugar.
+Case-specific guidance was removed from the active classifier, Orchestrator and Verifier.
 Historical v1/v2 definitions remain available under their original version identities.
 
 This retains full released-group response/label input, privacy suppression, exact excerpt
@@ -337,7 +337,7 @@ Acceptance did not establish classifier accuracy or sound review judgment.
 favorable evaluation is mixed even with a favorable overall verdict. Suggestions for
 future improvement, continuation requests, initial doubt and resolved past issues alone
 do not make a response mixed. Neutral and indeterminate remain distinct. Coverage does
-not determine category counts. Vanilla stores the rubric version and includes it in
+not determine category counts. Text Builder stores the rubric version and includes it in
 the progress-reuse key. Reports without the field replay as v1; historical artifacts and
 source-facts-v4/v1-v3 are unchanged.
 
@@ -347,8 +347,8 @@ also declare request_excerpt (nullable for factual or usability problems); new
 missing_deliverable entries require a non-null excerpt. Code checks literalness and
 retains the supplied fragment instead of discarding it. Model judgment must still explain
 why that question fragment requires the repair. A factual correction names the claim
-and conflicting evidence. Original challenges unjustified or contradictory repairs;
-ZeroSugar independently withdraws or reassesses them through the existing obligation
+and conflicting evidence. Orchestrator challenges unjustified or contradictory repairs;
+Verifier independently withdraws or reassesses them through the existing obligation
 lifecycle. Valid citation IDs and explicit denominators do not mandate clickable links,
 fractions, examples for every category, or repeated numbers. Legacy review submissions
 remain readable; the original question remains authoritative without a deliverable checklist.
@@ -365,7 +365,7 @@ oversize input fails review rather than silently sampling. Both phases and all s
 budgets remain required. Model review is not human validation; labels remain provisional.
 
 No new role, provider change, budget increase, wording-pattern rejection or automatic
-sentiment relabeling is introduced. A disputed label still requires Vanilla's analysis
+sentiment relabeling is introduced. A disputed label still requires Text Builder's analysis
 and a new accepted review; unresolved disagreement cannot certify the classification.
 Tests and a fresh live evaluation of this update remain unrun. Preserve run sixteen.
 
@@ -399,24 +399,24 @@ the answer still cannot satisfy a requested visible example. Prior corrections,
 complete assessment coverage and consolidation safeguards remain in force.
 
 **Progress without premature release.** If all three support submissions are invalid
-but completeness produced validated corrections, ZeroSugar raises ReviewRepairNeeded
+but completeness produced validated corrections, Verifier raises ReviewRepairNeeded
 with pending obligations and candidate identity, not a VerificationResult. Within
-Original's four-draft limit (initial answer plus at most three revisions), the coordinator
+Orchestrator's four-draft limit (initial answer plus at most three revisions), the coordinator
 may reuse evidence and prepare another draft while a round remains. Both reviews must
 then finish normally before acceptance. Failed
 support is not counted as a completed review, no candidate becomes reviewed through
 this path, and no findings/charts are released from it. Recovery is available after the
 first, second and third drafts, with no fifth draft. Missing usable corrections, provider
 failure or an exhausted shared budget does not manufacture approval or extra rounds.
-Metadata records review_repair_requested with draft number and draft limit. ZeroSugar
+Metadata records review_repair_requested with draft number and draft limit. Verifier
 still has three structured-submission attempts per phase per draft. Shared model-call,
 tool, time and output-token budgets are unchanged; success stops the loop immediately.
 
 **Context and consistency.** Completeness now receives trusted manager/date scope
-and, when available, the authorized team names retained from ScopedData by Cherry or
-Vanilla (or obtained by standalone ZeroSugar). It still receives no source evidence,
+and, when available, the authorized team names retained from ScopedData by Data Builder or
+Text Builder (or obtained by standalone Verifier). It still receives no source evidence,
 SQL, specialist answer or checklist. Instructions require reading all visible tables
-and distinguishing contradictions from omissions. Original/Vanilla distinguish selected
+and distinguishing contradictions from omissions. Orchestrator/Text Builder distinguish selected
 examples from category totals and show requested examples through literal quote fields.
 Semantic review remains fallible; these instructions are not keyword-based validators.
 
@@ -468,7 +468,7 @@ without presuming or warning that it is synthetic. Supplied assumptions remain i
 not measured outcomes. Causal support depends on evidence/design. Model-label uncertainty,
 source integrity, anonymity, scope and denominator controls remain. Dataset-construction
 history stays in dataset documentation. The five roles and provider settings are retained.
-Original's internal analysis plan selects queries/specialists. Its manager-facing action
+Orchestrator's internal analysis plan selects queries/specialists. Its manager-facing action
 plan proposes useful responses to findings when requested or useful, without mandatory
 per-question templates, invented targets, schedules or resources. No action is executed.
 
@@ -477,7 +477,7 @@ parallel `issues` or `repair_targets`. Each new correction has issue, kind, owne
 requested_change and citation_ids; code assigns IDs and derives compatibility fields.
 At that update, new completeness submissions contained issue/requested_change corrections plus their
 verdict/rationale/suggestions. They see the exact visible answer and safe chart labels,
-never attached sources. Original owns visible-answer repairs with available evidence.
+never attached sources. Orchestrator owns visible-answer repairs with available evidence.
 Legacy review submissions remain readable through conservative normalization.
 
 **Independent reconsideration.** Support receives prior corrections and current visible
@@ -486,18 +486,18 @@ unresolved, withdrawn with reason, or consolidated into another unresolved oblig
 Consolidation cannot cycle or point to a closed obligation. Existing unresolved IDs
 persist; code does not infer semantic equivalence from wording. Current visible omissions
 cannot be marked resolved merely by source acceptance. A withdrawal must explain an
-unjustified requirement or policy conflict. Original may challenge a correction, but
-ZeroSugar decides its disposition; objective source/scope checks remain non-overridable.
+unjustified requirement or policy conflict. Orchestrator may challenge a correction, but
+Verifier decides its disposition; objective source/scope checks remain non-overridable.
 Optional suggestions never create required repairs. Ratings/blocking decisions must have
 an actionable correction or an objective/finding failure; the existing publication
 thresholds remain. Both review stages must succeed before a complete release.
 
 **Plan relevance and autonomy.** Each pending numeric task gets a code-assigned request
-ID. ZeroSugar returns required/not_required/uncertain plus a reason against the question.
+ID. Verifier returns required/not_required/uncertain plus a reason against the question.
 Required and uncertain tasks stay open; a not-required catalog task is retired from the
 remaining internal plan. This judgment shares the existing support call. The original
 question also governs comparisons omitted by the plan. Correction owners determine
-repair targets; Original may use either analytical specialist when resolving integration
+repair targets; Orchestrator may use either analytical specialist when resolving integration
 work, subject to role/scope controls and retained-evidence reuse. Formatting an available
 excerpt does not require reclassification. No extra agent, ordinary review call, budget
 increase or natural-language rejection rule is added.
@@ -506,7 +506,7 @@ increase or natural-language rejection rule is added.
 or length without storing rejected prose. Valid review fields are retained. Each completed
 phase is immediately saved locally with bounded/redacted review text; JSONL phase events
 contain metadata only. Finding events are provisional until the entire review validates.
-Original preserves per-candidate phase history, including a completed first phase if
+Orchestrator preserves per-candidate phase history, including a completed first phase if
 support fails. Candidate fingerprints include answer, evidence and charts. A partial
 artifact records the reviewed source candidate, released finding IDs, latest candidate
 ID and a separate unreviewed draft when applicable. Published claims/evidence come from
@@ -527,10 +527,10 @@ The later [review/data contract update](#review-and-data-contract-update-2026-10
 supersedes the review formats and automatic pending-metric blocking described in the
 earlier sections. Provider deadline/output-limit changes remain in effect.
 
-ZeroSugar must assess every prior correction, even when its response omits the entire
+Verifier must assess every prior correction, even when its response omits the entire
 `correction_reviews` field. Missing, empty or partial assessments fail validation when
 corrections are pending. Legacy reviews without prior corrections remain readable.
-Python checks coverage; ZeroSugar still judges whether Original resolved each issue.
+Python checks coverage; Verifier still judges whether Orchestrator resolved each issue.
 
 Responses profiles now pass `max_output_tokens` from `connections.json` through
 `ModelRegistry` to the request and usage diagnostics. The fallback remains 3500;
@@ -549,15 +549,15 @@ Focused offline validation and its limits are recorded in [TESTING_AND_RAG.md](T
 ## Autonomous synthesis and two-stage review (2026-10-23)
 
 The user selected options 1A, 2A, 3A, 4A, 5B, 6A, 7B and 8A after reviewing run eleven.
-Original's overlapping instructions are consolidated around role ownership and complete,
+Orchestrator's overlapping instructions are consolidated around role ownership and complete,
 useful answers. It uses adequate specialist analysis as the basis for integration and
-preserves supported meaning, differences and limits without freezing wording. Vanilla
+preserves supported meaning, differences and limits without freezing wording. Text Builder
 retains textual interpretation, the existing answer/evidence format and standalone use.
 The mandatory per-question deliverable checklist is retired from planning, delegation and
 review. Old plans carrying that field remain readable; it is ignored. Only corrections
 arising from an actual review are retained between candidate versions.
 
-ZeroSugar performs two sequential calls, with separate histories, for every candidate:
+Verifier performs two sequential calls, with separate histories, for every candidate:
 
 1. `submit_completeness_review` sees the original question and exact visible answer,
    with titles/axis labels/units for accompanying charts when present. These descriptions
@@ -616,21 +616,21 @@ The tenth live run reached two completed reviews and released six supported bloc
 absent from both candidate answers. This first-stage update preserves specialist formats,
 standalone use, source-facts-v3 and all five roles. Evidence-only handoff remains deferred.
 
-Original's existing planning call requests up to 16 `deliverables`: an exact
+Orchestrator's existing planning call requests up to 16 `deliverables`: an exact
 `request_excerpt` (up to 400 characters) and analytical `owner`. Python assigns `D1`, `D2`,
 etc. and checks structure, roles and literal request provenance, not task meaning or full
-coverage. The original question remains authoritative. The same checklist reaches Original,
-the assigned specialist and ZeroSugar. Original owns the complete visible answer; attached
+coverage. The original question remains authoritative. The same checklist reaches Orchestrator,
+the assigned specialist and Verifier. Orchestrator owns the complete visible answer; attached
 examples are evidence, not proof that the answer displays requested examples. Old plans
 without the field remain readable as an empty checklist with full-question review.
 
-ZeroSugar's review call requests one `corrections` entry per mandatory `issues` item:
+Verifier's review call requests one `corrections` entry per mandatory `issues` item:
 zero-based `issue_index`, `kind` (`unsupported_claim`, `missing_deliverable` or
 `unusable_presentation`), `owner`, `requested_change`, available `citation_ids`, and an exact
 `request_excerpt` or null. Code assigns `C1`, `C2`, etc. within that review. Source references,
 field bounds and issue coverage are structural checks, not semantic verdicts. Presentation
-omissions with evidence available belong to Original; missing/disputed analysis can require
-Cherry or Vanilla. Optional wording preferences belong in suggestions. An intelligible
+omissions with evidence available belong to Orchestrator; missing/disputed analysis can require
+Data Builder or Text Builder. Optional wording preferences belong in suggestions. An intelligible
 question introduced by "Ask the team:" is still a question. Examples are required when
 requested, not for every classification or interpretation.
 
@@ -652,17 +652,17 @@ establish runtime or analytical quality (see PROJECT_CONTEXT.md).
 
 ## Narrative review signals and presentation v3 (2026-10-21)
 
-The ninth live run completed 13 classifications but exhausted Vanilla's and Original's
+The ninth live run completed 13 classifications but exhausted Text Builder's and Orchestrator's
 seven turns on final-answer validation. Nine rejections detected narrative digits; the
 other three rejected inline citations, a non-text aggregate source, and a null quote.
-It made 17 successful provider calls in 328.235 seconds and never reached ZeroSugar.
+It made 17 successful provider calls in 328.235 seconds and never reached Verifier.
 These counts explain the failure path, not semantic label quality.
 
 The first-stage correction uses `source-facts-v3`. Narrative quantities and quantifiers
 in interpretations/proposals now attach `review_warnings` rather than raise validation
 errors. The markers describe a review focus, not proof of false meaning. They never enter
 `deterministic_issues` and do not by themselves force rejection or an extra model call.
-ZeroSugar receives each flagged phrase, references and trigger, with available code-computed
+Verifier receives each flagged phrase, references and trigger, with available code-computed
 comparisons (at most 64, selected facts prioritized, omitted count explicit). Its existing
 per-finding reason must explain support/uncertainty, units, denominator, period, population
 and proposed-versus-observed status where relevant. The model does not need to recreate
@@ -696,12 +696,12 @@ a separate second-stage proposal, not part of this implementation.
 
 ## 3. Validated recurring metrics and exploratory SQL
 
-Cherry has `run_metric(metric, dimension)` alongside `describe_schema` and `execute_sql`.
-Original's live plan lists all required catalog metrics, including one request per survey
-dimension in a comparison. The application prepares these metrics before Cherry interprets
-them. Cherry retains `run_metric`, `describe_schema` and `execute_sql` to complete missing
+Data Builder has `run_metric(metric, dimension)` alongside `describe_schema` and `execute_sql`.
+Orchestrator's live plan lists all required catalog metrics, including one request per survey
+dimension in a comparison. The application prepares these metrics before Data Builder interprets
+them. Data Builder retains `run_metric`, `describe_schema` and `execute_sql` to complete missing
 or custom calculations. Identical metric arguments reuse the original result/citation ID
-within the workflow. Single-metric selection no longer disables Cherry's tools.
+within the workflow. Single-metric selection no longer disables Data Builder's tools.
 The catalog runs read-only SQL on the physically scoped in-memory copy:
 
 | Metric | Definition |
@@ -715,59 +715,59 @@ selected interaction period; missing notes do not prove absent recognition or un
 `survey_trend` version 2 matches complete dimension names without case sensitivity and
 strips surrounding input whitespace; it does not use fuzzy matching. Empty survey results
 mean no matching publishable rows, not zero scores or proof of a backend error. Prepared
-metric rows and citation IDs are included in Cherry's model history before interpretation.
-Original validates a planned survey dimension against the authorized copy's schema metadata
+metric rows and citation IDs are included in Data Builder's model history before interpretation.
+Orchestrator validates a planned survey dimension against the authorized copy's schema metadata
 and requests a corrected plan for an unknown topic such as `quarter` before executing it.
-Metric artifacts include version, definition, arguments, SQL and parameters. ZeroSugar
+Metric artifacts include version, definition, arguments, SQL and parameters. Verifier
 replays both SQL and metric definition. Custom SQL remains available. A conservative guard
 rejects the known contribution/feedback JOIN + COUNT(*) mistake; it does not prove the
 semantics of every generated query.
 
 Code-generated `numeric_coverage` records each planned request as `pending`, `error`,
-`no_rows` or `with_results`, with its citation ID where available. Original uses these
-states to coordinate pending work without recalculating metrics; ZeroSugar receives them
+`no_rows` or `with_results`, with its citation ID where available. Orchestrator uses these
+states to coordinate pending work without recalculating metrics; Verifier receives them
 for independent review. Unqueried data is not absent data. The model must still map the
-original question to the right plan, and ZeroSugar must check for omissions in that plan.
+original question to the right plan, and Verifier must check for omissions in that plan.
 
 ## 4. Bounded closure and reuse
 
 The shared specialist loop allows at most seven model turns. In live source-grounded
-Original/Cherry/Vanilla runs, the closing turn retains the response tool
-`submit_grounded_answer`; Cherry/Vanilla can also submit `decline_task`. Data/delegation
+Orchestrator/Data Builder/Text Builder runs, the closing turn retains the response tool
+`submit_grounded_answer`; Data Builder/Text Builder can also submit `decline_task`. Data/delegation
 tools close at the bound. The legacy/scripted path can ask for free-form closure without
 data tools; this is not the live factual-answer contract.
 Each turn states the remaining allowance. Identical tool requests reuse their result within
-that run and trigger closure only when no planned Cherry metrics remain unresolved.
+that run and trigger closure only when no planned Data Builder metrics remain unresolved.
 Hard turn/tool/time limits still force bounded closure with explicit limitations. A failed or
 noncompliant model produces an explicit failure instead of invented conclusions.
 
 ## 5. Selective roles
 
-Original submits a typed plan: numeric evidence, text evidence, optional chart or a
+Orchestrator submits a typed plan: numeric evidence, text evidence, optional chart or a
 necessary task clarification. Full comment sentiment has its own `needs_sentiment` flag;
-its counts/percentages require Vanilla, not SQL/rating metrics. Planned/repair-target
+its counts/percentages require Text Builder, not SQL/rating metrics. Planned/repair-target
 specialists are available, with corrected routing enabled after an out-of-role decline.
-Simple SQL counts can skip Vanilla and Lime. Analytical findings still require ZeroSugar review. Clarification
+Simple SQL counts can skip Text Builder and Visualizer. Analytical findings still require Verifier review. Clarification
 responses contain no analytical findings.
 
 ## 6. Localized repairs
 
-ZeroSugar selects repair targets: Cherry, Vanilla, Lime, Original or clarification. The
+Verifier selects repair targets: Data Builder, Text Builder, Visualizer, Orchestrator or clarification. The
 single correction pass permits only affected specialists. Chart-only repairs reuse the
 candidate and calculations. Unchanged chart plans are reused when another role is repaired.
 Sources and the final package are still reviewed. Tool/classification progress is not
 reused across independent workflows. Optional persistent embedding caches are separate
 and scoped to source/provider/model identity, as described in TESTING_AND_RAG.md.
 Preserve supported facts, meaning and provenance during repair, rather than freezing
-their previous wording or block layout. Original may reorganize, synthesize cited text
+their previous wording or block layout. Orchestrator may reorganize, synthesize cited text
 and remove redundant presentation. The revised candidate is independently reviewed again.
 
 ## 7. Review by finding
 
-For current live Original/Cherry/Vanilla runs, [SOURCE_GROUNDING.md](SOURCE_GROUNDING.md)
+For current live Orchestrator/Data Builder/Text Builder runs, [SOURCE_GROUNDING.md](SOURCE_GROUNDING.md)
 supersedes paragraph splitting: `submit_grounded_answer` selects reproducible facts and
 returns explicit individual claims, with tables and their source citations kept together.
-ZeroSugar receives those claims directly; Python independently rebuilds their numeric
+Verifier receives those claims directly; Python independently rebuilds their numeric
 content before accepting any model verdict. The paragraph path below remains for older
 artifacts and scripted fixtures, not a guarantee of semantic correctness.
 
@@ -788,7 +788,7 @@ fixtures; live reviews require finding coverage and repair targets.
 
 ## 8. Informative outcomes
 
-| Original status | Released content | Exit |
+| Orchestrator status | Released content | Exit |
 | --- | --- | --- |
 | `complete` | Accepted answer and findings | 0 |
 | `partial` | Independently supported blocks plus unresolved work | 2 |
@@ -809,8 +809,8 @@ saved before printing. Cancellation remains exit 130 with an incremental executi
 
 [policies.py](agents/policies.py) contains six short instruction rules: evidence,
 uncertainty, authorized scope, clarification, untrusted content and execution limits.
-The existing runtime composes them with Original/Cherry/Vanilla role instructions;
-Original's separate planning call, Vanilla's sentiment batches, ZeroSugar and Lime
+The existing runtime composes them with Orchestrator/Data Builder/Text Builder role instructions;
+Orchestrator's separate planning call, Text Builder's sentiment batches, Verifier and Visualizer
 compose the same rules directly. Connection probes remain minimal diagnostic calls.
 General duplicate instructions were removed; role-specific tools, privacy restrictions,
 source checks, source-bound rendering and independent verification stay in their modules.
@@ -820,7 +820,7 @@ Initial plans now require nullable `clarification_basis` alongside
 `clarification_question`. A proposed question identifies a missing field/detail, its
 blocking reason and an exact excerpt from the original request. Code rejects invented
 excerpts, incomplete justification and requests for already supplied scope fields.
-Before showing an otherwise valid planning clarification, Original must reconsider the
+Before showing an otherwise valid planning clarification, Orchestrator must reconsider the
 complete original question and scope in its existing two-attempt planning loop. It can
 remove the question and continue, or confirm a necessary ambiguity. A plan without a
 clarification needs no extra call. Exhausted retries/budgets fail explicitly; the system
@@ -830,8 +830,8 @@ shared with schema repair; a late clarification has no additional retry allowanc
 These observable checks are not a general semantic detector: a literal excerpt and
 plausible justification can still misinterpret the request. Reconsideration uses the
 same model, not an independent reviewer. Review-driven clarification retains the existing
-ZeroSugar/Original release gates and now receives the common instructions too.
-Delegated Cherry/Vanilla tasks include the full original request as context while keeping
+Verifier/Orchestrator release gates and now receives the common instructions too.
+Delegated Data Builder/Text Builder tasks include the full original request as context while keeping
 their bounded specialist task and fixed access scope. Resolved information is reused only
 within supplied context; there is no persisted conversation between terminal invocations.
 
@@ -848,7 +848,7 @@ remain deferred; `run_agent.py`, connections and request pacing are unchanged.
 
 ### Planning normalization and diagnostics (2026-10-21)
 
-When Original proposes no clarification question (including the existing empty/null-like
+When Orchestrator proposes no clarification question (including the existing empty/null-like
 string normalization), an unused non-null `clarification_basis` is set to null rather
 than rejecting the plan. All other plan checks remain in force. A real clarification
 still requires a valid basis and reconsideration within the same two planning attempts.
@@ -916,8 +916,8 @@ data; this change does not anonymize an entire report.
 
 Entries remain `rejected_unverified`; `resolution=accepted_source_submission` and
 `accepted_model_turn` indicate a later locally valid submission, not semantic approval.
-The accepted payload remains separately in `grounding.payload` and goes through ZeroSugar.
-Original's history survives its independent-review repair rounds; each child's history
+The accepted payload remains separately in `grounding.payload` and goes through Verifier.
+Orchestrator's history survives its independent-review repair rounds; each child's history
 is retained in that child's delegation artifact. New workflows reset their history.
 Retention is capped at 16 entries per agent history, with `rejected_attempts_omitted`
 counting excess entries. No diagnostic content is added to released claims or the normal
@@ -930,7 +930,7 @@ failure persistence, repair-round continuity and unchanged call counts. An offli
 also reproduced the fourth run's accepted answer and claims exactly. No API calls were
 made for this diagnostic update; roles, tools, budgets, connections and pacing are unchanged.
 
-Vanilla permits exact contiguous quote excerpts of 1-400 characters; 400 is a maximum,
+Text Builder permits exact contiguous quote excerpts of 1-400 characters; 400 is a maximum,
 not a requested length. Explanations remain capped at 160 characters. Classification uses
 20-comment batches and at most three attempts per batch. Valid records are retained while
 only unresolved comments and bounded error reasons are sent in a fresh repair request.
@@ -943,24 +943,24 @@ checks do not replace the deferred comparative live evaluation.
 
 ## Sentiment routing, retained progress and task declines (2026-10-21)
 
-The fifth Luna run failed before ZeroSugar: the plan confused comment-label percentages
-with SQL ratings, repeated Vanilla delegations restarted classification, and individual
+The fifth Luna run failed before Verifier: the plan confused comment-label percentages
+with SQL ratings, repeated Text Builder delegations restarted classification, and individual
 comment IDs were unavailable as text evidence for the final claim contract. The repair
 keeps the five existing roles and their source checks; it adds no preflight agent or
 mandatory model call.
 
-- Original's plan marks full comment classification with `needs_sentiment=true` and
+- Orchestrator's plan marks full comment classification with `needs_sentiment=true` and
   `needs_text=true`. This does not imply `needs_numbers` or survey-rating metrics.
-  Counts/percentages derived from labels stay with Vanilla; separate SQL requests stay
-  with Cherry. The model must still correctly interpret the user's question.
-- Cherry, Vanilla and Lime can submit `decline_task` alone, in an existing turn, with
+  Counts/percentages derived from labels stay with Text Builder; separate SQL requests stay
+  with Data Builder. The model must still correctly interpret the user's question.
+- Data Builder, Text Builder and Visualizer can submit `decline_task` alone, in an existing turn, with
   a bounded explanation and `out_of_role`, `missing_input` or `insufficient_evidence`.
-  Original receives the structured outcome and can correct the recipient/task. Identical
+  Orchestrator receives the structured outcome and can correct the recipient/task. Identical
   declined or incomplete requests return their existing outcome without another child
   call; an out-of-role decline enables corrected specialist routing. Optional no-chart
   completion remains distinct. Standalone CLI declines/incomplete results exit with 2;
   these outcomes do not masquerade as successful analysis or absent data.
-- Vanilla retains valid records and per-batch attempt counters across delegations in
+- Text Builder retains valid records and per-batch attempt counters across delegations in
   one workflow. Input identity includes scope, source content, model instance/name,
   mode, dimension and rubric version. Only pending comments consume up to three total
   classification attempts per batch; a provider interruption also consumes an attempt.
@@ -969,9 +969,9 @@ mandatory model call.
 - A quote copies contiguous response text verbatim, including punctuation and relevant
   negation, with a 400-character maximum. Summaries/explanations belong in `reason`, not
   `quote`. Publishable summary examples expose canonical individual text evidence so
-  Vanilla and Original can submit valid source-linked interpretations. ZeroSugar checks
+  Text Builder and Orchestrator can submit valid source-linked interpretations. Verifier checks
   those records against trusted scoped responses as well as recomputing the full summary.
-- ZeroSugar receives task outcomes and the required-classification flag, retained for
+- Verifier receives task outcomes and the required-classification flag, retained for
   standalone artifact review. Requested classification without complete evidence cannot
   receive final acceptance. This is a coverage failure, allowing unrelated independently
   supported findings to remain partial; an actual integrity/safety failure still blocks
@@ -982,23 +982,23 @@ code, safe field/index, source ID, batch/attempt and a hashed classification ref
 They omit rejected quotes, arbitrary text and credentials; general logs retain metadata
 only. History is capped at 16 entries with an omission count. Resolution indicates later
 local batch acceptance, never verified sentiment accuracy. Completed reports and rejection
-diagnostics survive specialist failure and remain in delegation artifacts; Original also
+diagnostics survive specialist failure and remain in delegation artifacts; Orchestrator also
 preserves completed child reports if final synthesis fails. Unknown final-answer field
 errors now list missing allowlisted fields and count extra fields without storing their
 arbitrary names. Existing local evidence files still contain authorized source text.
 
 The 22 new offline regressions cover third-attempt repair, non-resetting limits,
 interruption/reuse, incomplete coverage, role declines/reassignment, privacy, CLI outcomes,
-canonical sources and Original -> Vanilla -> ZeroSugar integration. Scripted labels test
+canonical sources and Orchestrator -> Text Builder -> Verifier integration. Scripted labels test
 software contracts, not Luna's semantic accuracy. No real provider request was made for
 this update; the next live run must test the repaired behavior.
 
 ## Repair feedback and retained evidence (2026-10-21)
 
 The saved sixth run (`apinex_prueba_vanilla_6.json`, log
-`20261021_140043_cc88dedfe33b.jsonl`) failed after completing 13 labels. Vanilla's later
-generation hit its output limit; six Original submissions failed validation, including
-two digit matches in `Q3`. No ZeroSugar review ran. This observation motivates these
+`20261021_140043_cc88dedfe33b.jsonl`) failed after completing 13 labels. Text Builder's later
+generation hit its output limit; six Orchestrator submissions failed validation, including
+two digit matches in `Q3`. No Verifier review ran. This observation motivates these
 changes; it does not validate the sentiment labels.
 
 - Source-bound interpretations/proposals permit Q1-Q4, quarter/year forms and valid ISO
@@ -1010,13 +1010,13 @@ changes; it does not validate the sentiment labels.
   an error string. It retains only allowlisted condition metadata and explicitly marks
   repeated conditions; it does not add retries or guarantee the model will correct them.
 - An interrupted specialist retains evidence and reports `presentation_complete=false`.
-  Original reuses its prior specialist evidence within the same scoped workflow. Vanilla
+  Orchestrator reuses its prior specialist evidence within the same scoped workflow. Text Builder
   also reports completed classifications and whether classifications remain pending.
-  ZeroSugar assesses the candidate and requested coverage, not the failure flag alone.
+  Verifier assesses the candidate and requested coverage, not the failure flag alone.
   A completed independent review may accept recovered evidence; incomplete classification,
   missing evidence or failed integrity checks cannot be treated as completed work.
-- Lime keeps its existing valid-plan reuse in Original. Chart source/column errors now
-  identify their field; minimized Lime/ZeroSugar rejection histories survive correction
+- Visualizer keeps its existing valid-plan reuse in Orchestrator. Chart source/column errors now
+  identify their field; minimized Visualizer/Verifier rejection histories survive correction
   or failure. Plans are still exported only after acceptance, never from partial packages.
 - `verification.status` distinguishes `not_run`, `failed` and `completed` while retaining
   the existing decision field. The CLI displays that distinction. Failure metadata names
@@ -1040,9 +1040,9 @@ The approved update uses the existing tools and five roles: `source-facts-v2` pe
 qualitative synthesis across cited text sources, keeps individual excerpts literal, groups
 narrative labels and removes exact table/cell repetition. Numeric calculations remain
 source-bound and no prevalence is inferred from selected excerpts. The v1 replay path
-preserves older artifacts. Original's repair instructions preserve facts/provenance while
+preserves older artifacts. Orchestrator's repair instructions preserve facts/provenance while
 allowing rephrasing and restructuring; no additional writing agent or post-review rewrite
-is introduced. ZeroSugar checks all cited sources and separates mandatory `issues` from
+is introduced. Verifier checks all cited sources and separates mandatory `issues` from
 optional `suggestions`. Existing source, completeness and safety gates still force revision.
 Old review payloads without suggestions remain readable; the live tool requests the new field.
 

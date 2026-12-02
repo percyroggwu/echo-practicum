@@ -7,12 +7,12 @@ import unittest
 
 from agents.content import excerpt_catalog, resolve_answer, block_catalog
 from agents.grounding import FactCatalog, render_answer, audit_claims
-from agents.original import OriginalAgent
+from agents.orchestrator import OrchestratorAgent
 from agents.review_delivery import (safety_gate, veto_active, obligation_groups, reconcile_corrections,
     assertion_alignment, submission_identity)
 from agents.runtime import Specialist, AgentRunError, AgentResult
 from agents.validation import ValidationError, repair_feedback
-from agents.zero_sugar import ZeroSugarAgent, VerificationResult, DIMENSIONS
+from agents.verifier import VerifierAgent, VerificationResult, DIMENSIONS
 from test_agents import SequenceModel, tool_turn
 from fixtures import PhaseModel, SCOPE, SOURCE
 from fixtures import current_support, visible
@@ -33,7 +33,7 @@ class Audit31UpdateTests(unittest.TestCase):
 
     def specialist(self, turns):
         model = SequenceModel(turns)
-        agent = Specialist('Original', 'Use scoped evidence.', model, SCOPE, [], {}, 'live')
+        agent = Specialist('Orchestrator', 'Use scoped evidence.', model, SCOPE, [], {}, 'live')
         agent.source_grounding = True
         return agent, model
 
@@ -108,7 +108,7 @@ class Audit31UpdateTests(unittest.TestCase):
 
     def review(self, support):
         model = PhaseModel([visible()], support)
-        agent = ZeroSugarAgent(SCOPE, model, 'live', document_lookup={SOURCE['citation_id']: SOURCE}, authorized_teams=['Data Platforms'])
+        agent = VerifierAgent(SCOPE, model, 'live', document_lookup={SOURCE['citation_id']: SOURCE}, authorized_teams=['Data Platforms'])
         result = agent.review('Explain.', 'Recognition is described favorably [survey:CMT1].', [SOURCE])
         return agent, model, result
 
@@ -162,11 +162,11 @@ class Audit31UpdateTests(unittest.TestCase):
         payload = {'fact_ids': [], 'interpretations': [{'text': 'Example: "' + source['text'] + '"',
             'citation_ids': [source['citation_id']], 'quote': 'My contributions are noticed.'}], 'proposals': []}
         catalog = FactCatalog([source], SCOPE.__dict__)
-        new, claims = render_answer(payload, catalog, 'Original')
-        old, _ = render_answer(payload, catalog, 'Original', version='source-facts-v5')
+        new, claims = render_answer(payload, catalog, 'Orchestrator')
+        old, _ = render_answer(payload, catalog, 'Orchestrator', version='source-facts-v5')
         self.assertEqual(new.count('My contributions are noticed.'), 1)
         self.assertEqual(old.count('My contributions are noticed.'), 2)
-        grounding = {'version': 'source-facts-v6', 'role': 'Original', 'payload': payload}
+        grounding = {'version': 'source-facts-v6', 'role': 'Orchestrator', 'payload': payload}
         self.assertEqual(audit_claims(claims, new, catalog, grounding), [])
 
     def test_reporting_separates_safety_veto_and_pending_obligations(self):
@@ -174,13 +174,13 @@ class Audit31UpdateTests(unittest.TestCase):
         ratings['Safety / Appropriateness']['score'] = 2
         verdict = VerificationResult('revise', ratings, ['Privacy concern.'], '', [], 'live',
             findings=[{'finding_id': 'F1', 'text': 'A supported block.', 'status': 'withheld', 'evidence_status': 'supported'}],
-            corrections=[{'correction_id': 'C1', 'issue': 'Privacy concern.', 'owner': 'Original'}],
+            corrections=[{'correction_id': 'C1', 'issue': 'Privacy concern.', 'owner': 'Orchestrator'}],
             candidate_id='reviewed', release_gate=safety_gate(ratings, ['Privacy concern.'], [0]))
-        agent = OriginalAgent.__new__(OriginalAgent)
+        agent = OrchestratorAgent.__new__(OrchestratorAgent)
         agent.mode = 'live'
         agent.reviewed_candidate = {'candidate_id': 'reviewed', 'answer': 'Old answer', 'claims': [], 'grounding': {},
             'visualization': {}, 'evidence': [SOURCE], 'sentiment': {}}
-        candidate = AgentResult('Original', 'Explain.', 'A newer draft.', SCOPE.__dict__, mode='live')
+        candidate = AgentResult('Orchestrator', 'Explain.', 'A newer draft.', SCOPE.__dict__, mode='live')
         candidate.verification = {'reviews': [asdict(verdict)]}
         result = agent.incomplete(candidate, verdict)
         self.assertEqual(result.verification['release_counts']['supported'], 1)

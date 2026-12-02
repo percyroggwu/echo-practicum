@@ -184,7 +184,7 @@ export default function Run() {
                       <span className="rounded-md px-2 py-0.5 text-xs font-semibold text-white" style={{ background: agent?.color }}>
                         {d.agent}
                       </span>
-                      <span className="text-xs text-slate-500">asked by Original</span>
+                      <span className="text-xs text-slate-500">asked by Orchestrator</span>
                     </div>
                     <p className="text-sm font-medium">{d.question}</p>
                     <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">

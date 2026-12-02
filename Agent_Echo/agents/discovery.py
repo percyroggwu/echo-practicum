@@ -141,7 +141,7 @@ class DiscoveryAgent:
 
     def __init__(self, data, model, budget, call_seconds=CALL_SECONDS, pause_clock=True):
         self.data, self.model, self.budget, self.call_seconds = data, model, budget, call_seconds
-        # False when Discovery runs beside Original: its time is then not taken from Original's clock.
+        # False when Discovery runs beside Orchestrator: its time is then not taken from Orchestrator's clock.
         self.pause_clock = pause_clock
 
     # One logical call: budget check first, refund on every outcome.
@@ -152,7 +152,7 @@ class DiscoveryAgent:
         self.calls += 1
         self.kinds.append(kind)
         record("agent_turn", agent=self.name, turn=self.calls, call=kind, closing=False, remaining=remaining)
-        # Only this call's own models and costs: Original may be calling the model at the same time.
+        # Only this call's own models and costs: Orchestrator may be calling the model at the same time.
         ledger = {"models": 0, "costs": []}
         token, started = call_ledger.set(ledger), time.monotonic()
         try:

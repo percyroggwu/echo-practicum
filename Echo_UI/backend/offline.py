@@ -54,7 +54,7 @@ class Query:
         for name, value in sorted(params.items(), key=lambda item: -len(item[0])):
             readable = readable.replace(f":{name}", f"'{value}'" if isinstance(value, str) else str(value))
         citation = f"SQL{len(self.evidence) + 1}"
-        self.evidence.append({"citation_id": citation, "producer": "Cherry", "sql": " ".join(readable.split()),
+        self.evidence.append({"citation_id": citation, "producer": "DataBuilder", "sql": " ".join(readable.split()),
                               "rows": rows, "truncated": False, "scope": self.scope.__dict__, "parameters": []})
         return citation, rows
 
@@ -210,7 +210,7 @@ def this_quarter_recognition(q):
     chart_rows = [{"Measure": "Cross-team contributions", "Count": total},
                   {"Measure": "With partner feedback", "Count": w["With_Partner_Feedback"] or 0},
                   {"Measure": "With manager recognition", "Count": w["With_Manager_Recognition"] or 0}]
-    q.evidence.append({"citation_id": "SQL3", "producer": "Cherry", "sql": f"-- reshaped from {c2} for charting",
+    q.evidence.append({"citation_id": "SQL3", "producer": "DataBuilder", "sql": f"-- reshaped from {c2} for charting",
                        "rows": chart_rows, "truncated": False, "scope": q.scope.__dict__, "parameters": []})
     chart = {"source_id": "SQL3", "kind": "bar", "x": "Measure", "y": "Count", "title": "Cross-team work this quarter",
              "x_label": "Measure", "y_label": "Contributions", "unit": "contributions"}
@@ -355,7 +355,7 @@ def biggest_survey_change(q):
         return f"There is less than a year of comparable survey results in this period [{cite}].", [], [], []
     changes.sort(key=lambda c: c["Change"])
     up, down = changes[-1], changes[0]
-    q.evidence.append({"citation_id": "SQL2", "producer": "Cherry", "sql": f"-- change per dimension computed from {cite}",
+    q.evidence.append({"citation_id": "SQL2", "producer": "DataBuilder", "sql": f"-- change per dimension computed from {cite}",
                        "rows": changes, "truncated": False, "scope": q.scope.__dict__, "parameters": []})
     findings = [
         (f"The biggest improvement was {up['Dimension']} ({_signed(up['Change'])} points between "
@@ -570,7 +570,7 @@ def work_outside_goals(q):
     ]
     rows = [{"Group": "In a goal", "Items": planned}, {"Group": "Outside goals, own team", "Items": own},
             {"Group": "Other team, on record", "Items": on_record}, {"Group": "Other team, no record", "Items": no_record}]
-    q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "Cherry", "sql": f"-- reshaped from {c1} for charting",
+    q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "DataBuilder", "sql": f"-- reshaped from {c1} for charting",
                        "rows": rows, "truncated": False, "scope": q.scope.__dict__, "parameters": []})
     chart = {"source_id": q.evidence[-1]["citation_id"], "kind": "bar", "x": "Group", "y": "Items",
              "title": "What your team reported in 2025 self-reviews", "x_label": "Where the work sits", "y_label": "Items", "unit": "items"}
@@ -705,11 +705,11 @@ def invisible_work(q):
     voice_tone = _tone(favorable) if favorable is not None else None
     conflict = voice_tone is not None and (voice_tone == "good") != (feedback_tone == "good")
     q.extra["triangle"] = {
-        "work": {"value": str(total), "label": "contributions to other teams", "tone": "neutral", "agent": "Cherry"},
-        "feedback": {"value": f"{recognized_pct:.0f}%", "label": "of that work recognized by a manager", "tone": feedback_tone, "agent": "Cherry"},
+        "work": {"value": str(total), "label": "contributions to other teams", "tone": "neutral", "agent": "DataBuilder"},
+        "feedback": {"value": f"{recognized_pct:.0f}%", "label": "of that work recognized by a manager", "tone": feedback_tone, "agent": "DataBuilder"},
         "voice": {"value": f"{favorable:.0f}%" if favorable is not None else "n/a",
                   "label": "say recognition is good" if favorable is not None else "not enough survey responses",
-                  "tone": voice_tone or "neutral", "agent": "Vanilla"},
+                  "tone": voice_tone or "neutral", "agent": "TextBuilder"},
         "agreement": "conflict" if conflict else "aligned",
         "note": ("The records and the survey disagree: people feel recognized overall, but most help given to other teams "
                  "has no recognition record. Both can be true: informal thanks may be unrecorded, or the people doing the "
@@ -770,7 +770,7 @@ def invisible_work(q):
                   {"Stage": "Praise not passed on", "Contributions": v["Praise_Not_Passed_On"]},
                   {"Stage": "Praised, not recognized", "Contributions": v["Unrecognized"]},
                   {"Stage": "Recognized", "Contributions": v["Recognized"]}]
-    q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "Cherry", "sql": f"-- reshaped from {c1} for charting",
+    q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "DataBuilder", "sql": f"-- reshaped from {c1} for charting",
                        "rows": chart_rows, "truncated": False, "scope": q.scope.__dict__, "parameters": []})
     chart = {"source_id": q.evidence[-1]["citation_id"], "kind": "bar", "x": "Stage", "y": "Contributions",
              "title": f"How far your team's cross-team work was seen ({_quarter(end)})", "x_label": "Stage", "y_label": "Contributions",
@@ -920,7 +920,7 @@ def team_meeting(q):
     chart_rows = [{"Survey_Area": c["Dimension"], "Change": c["Change"]} for c in changes if c["Change"] is not None]
     charts = []
     if chart_rows:
-        q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "Cherry", "sql": f"-- change since last survey, from {c1}",
+        q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "DataBuilder", "sql": f"-- change since last survey, from {c1}",
                            "rows": chart_rows, "truncated": False, "scope": q.scope.__dict__, "parameters": []})
         charts.append({"source_id": q.evidence[-1]["citation_id"], "kind": "bar", "x": "Survey_Area", "y": "Change",
                        "title": f"Change in favorable % since the last survey ({_quarter(latest)})", "x_label": "Survey area",
@@ -1355,7 +1355,7 @@ def team_morale(q):
     q.extra["impact"] = [("A falling survey area is often where disengagement shows up first, so it is the cheapest place to act now."
                           if falling else f"Morale moved {average:+.0f} points on average. Keeping it there costs less than winning it back.")]
     q.extra["next_steps"] = [a["title"] + "." for a in q.extra["actions"]]
-    q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "Cherry", "sql": f"-- reshaped from {cite} for charting",
+    q.evidence.append({"citation_id": f"SQL{len(q.evidence) + 1}", "producer": "DataBuilder", "sql": f"-- reshaped from {cite} for charting",
                        "rows": [{"Area": a, "Change": round(c, 1)} for a, c in changes.items()], "truncated": False, "scope": q.scope.__dict__, "parameters": []})
     chart = {"source_id": q.evidence[-1]["citation_id"], "kind": "bar", "x": "Area", "y": "Change",
              "title": f"Change in favorable answers, {q_before} to {q_now}", "x_label": "Survey area", "y_label": "Change", "unit": "pts"}
@@ -1466,14 +1466,14 @@ def declined(scope, question):
     answer = ("Echo can't identify who wrote a survey response. Responses are anonymous by design, and using Echo to "
               "trace them back to people would break the trust the survey depends on. I can show what the team is saying "
               "as overall themes, or look at recorded work and feedback, which are not anonymous.")
-    artifact = {"agent": "Original", "question": question, "answer": answer, "scope": scope.__dict__, "evidence": [],
+    artifact = {"agent": "Orchestrator", "question": question, "answer": answer, "scope": scope.__dict__, "evidence": [],
                 "mode": "offline-demo", "status": "declined", "verification": {"decision": "declined", "drafts_checked": 1},
                 "delegations": [], "visualization": {"charts": []}, "rag": {}, "execution": {}, "sentiment": {}, "findings": [],
                 "limitations": [], "next_steps": ["Open Team pulse to see themes from the survey without individual responses.",
                                                   "Ask \"Is my team's cross-team work being recognized?\" to look at recorded work instead."],
                 "clarification_questions": [], "failure": {},
                 "guardrail": {"rule": "No re-identification of anonymous survey responses",
-                              "checked_by": "ZeroSugar", "detail": "Requests to find out who said something are declined before any data is read."}}
+                              "checked_by": "Verifier", "detail": "Requests to find out who said something are declined before any data is read."}}
     return artifact, events(scope, 0, False, 0, declined=True)
 
 
@@ -1598,7 +1598,7 @@ def _subject_plan(data, question):
 
 
 def _stopped(scope, question, status, answer):
-    return {"agent": "Original", "question": question, "answer": answer, "scope": scope.__dict__, "evidence": [],
+    return {"agent": "Orchestrator", "question": question, "answer": answer, "scope": scope.__dict__, "evidence": [],
             "mode": "offline-demo", "status": status, "delegations": [], "visualization": {"charts": []}, "rag": {},
             "execution": {}, "sentiment": {}, "findings": [], "limitations": [], "next_steps": [],
             "clarification_questions": [], "failure": {}, "discovery": {}, "discovery_section": deepcopy(NOT_RUN)}
@@ -1624,12 +1624,12 @@ def _discovery(database, scope, question, run, clarification=None):
     from agents import execution_log
     from agents.discovery import DiscoveryAgent
     from agents.discovery_tools import resolve_subject
-    from agents.original import OUT_OF_SCOPE_RULE
+    from agents.orchestrator import OUT_OF_SCOPE_RULE
     from agents.runtime import RunBudget
     data = DiscoveryData(database, DiscoveryScope(scope.manager_id, scope.start_date, scope.end_date))
     try:
         resolution = resolve_subject(data, _subject_plan(data, question), clarification)
-        resolved = ("subject_resolved", {"agent": "Original", "status": resolution["status"],
+        resolved = ("subject_resolved", {"agent": "Orchestrator", "status": resolution["status"],
                                          "subject_kind": (resolution.get("subject") or {}).get("kind")})
         if resolution["status"] == "declined":
             reason, rule = resolution.get("reason_code", "subject_out_of_scope"), resolution.get("rule", OUT_OF_SCOPE_RULE)
@@ -1641,7 +1641,7 @@ def _discovery(database, scope, question, run, clarification=None):
                             next_steps=resolution.get("next_steps") or ["Ask about your own team or one of its members",
                                                                         "Ask who on your team helped that team"])
             return {"stop": (artifact, events(scope, 0, False, 0, end="declined", stage=[
-                resolved, ("subject_declined", {"agent": "Original", "reason_code": reason})]))}
+                resolved, ("subject_declined", {"agent": "Orchestrator", "reason_code": reason})]))}
         if resolution["status"] == "clarification":
             message = resolution.get("message") or "Please clarify who you mean."
             candidates = resolution.get("clarification_candidates") or [
@@ -1650,7 +1650,7 @@ def _discovery(database, scope, question, run, clarification=None):
             artifact.update(clarification_questions=[message], clarification_candidates=candidates,
                             verification={"decision": "needs_clarification", "reviews": [], "drafts_checked": 0})
             return {"stop": (artifact, events(scope, 0, False, 0, end="needs_clarification", stage=[
-                resolved, ("subject_clarification", {"agent": "Original", "missing_field": "subject", "candidates": len(candidates)})]))}
+                resolved, ("subject_clarification", {"agent": "Orchestrator", "missing_field": "subject", "candidates": len(candidates)})]))}
         if not run:
             return {}
         # The demo's Discovery output depends on the team, period and resolved subject, not the wording
@@ -1677,7 +1677,7 @@ def _discovery(database, scope, question, run, clarification=None):
     section.update(mode="offline-demo", note=DEMO_NOTE, rendered="\n".join(lines[:1] + [DEMO_NOTE] + lines[1:]))
     result = {**{k: v for k, v in result.items() if k != "section"}, "mode": "offline-demo", "note": DEMO_NOTE}
     stage = [resolved] + items + [("discovery_section_attached", {
-        "agent": "Original", "discovery_applied": True, "status": section["status"], "present": True,
+        "agent": "Orchestrator", "discovery_applied": True, "status": section["status"], "present": True,
         "findings": len(section["finding_ids"])})]
     return {"discovery": result, "discovery_section": section, "stage": stage}
 
@@ -1709,10 +1709,10 @@ def build(database, scope, question, clarification=None):
                       "reason": "Numbers recomputed from the cited query.", "deterministic_issues": []}
                      for i, (text, cites) in enumerate(findings)]
     artifact = {
-        "agent": "Original", "question": question, "answer": answer or "No answer.", "scope": scope.__dict__,
+        "agent": "Orchestrator", "question": question, "answer": answer or "No answer.", "scope": scope.__dict__,
         "evidence": q.evidence, "tool_trace": [], "mode": "offline-demo", "status": "complete",
         "verification": {"decision": "accept" if replay_ok else "revise", "reviews": [], "drafts_checked": 1},
-        "delegations": [{"agent": "Cherry", "question": question, "answer": "Ran scoped SQL for the requested metrics.",
+        "delegations": [{"agent": "DataBuilder", "question": question, "answer": "Ran scoped SQL for the requested metrics.",
                          "scope": scope.__dict__, "evidence": q.evidence}],
         "connections": {}, "visualization": {"charts": charts, "reason": "Chart chosen by a fixed offline rule." if charts else
                                               "No chart for this question.", "mode": "offline-demo", "tool_trace": [], "files": []},
@@ -1731,7 +1731,7 @@ def build(database, scope, question, clarification=None):
 def unsupported(scope, question):
     answer = ("The offline demo can answer the suggested questions using your team's real data. "
               "For other questions, switch to Live AI.")
-    artifact = {"agent": "Original", "question": question, "answer": answer, "scope": scope.__dict__, "evidence": [],
+    artifact = {"agent": "Orchestrator", "question": question, "answer": answer, "scope": scope.__dict__, "evidence": [],
                 "mode": "offline-demo", "status": "needs_clarification", "verification": {}, "delegations": [],
                 "visualization": {"charts": []}, "rag": {}, "execution": {}, "sentiment": {}, "findings": [],
                 "limitations": [], "next_steps": [], "clarification_questions": [], "failure": {}}
@@ -1749,11 +1749,11 @@ def events(scope, queries, chart, findings, plan_only=False, voice=False, declin
         log.append({"time_utc": datetime.now(timezone.utc).isoformat(), "run_id": run_id,
                     "elapsed_seconds": round(clock[0], 2), "event": event, **fields})
 
-    add("run_started", 0, agent="original", mode="offline_demo")
+    add("run_started", 0, agent="orchestrator", mode="offline_demo")
     add("scope_ready", **scope.__dict__)
-    add("model_started", agent="Original", profile="offline_fixture")
-    add("model_finished", agent="Original", profile="offline_fixture", tools=["submit_plan"])
-    add("workflow_plan", agent="Original", needs_numbers=not (plan_only or declined), needs_text=voice, include_chart=chart,
+    add("model_started", agent="Orchestrator", profile="offline_fixture")
+    add("model_finished", agent="Orchestrator", profile="offline_fixture", tools=["submit_plan"])
+    add("workflow_plan", agent="Orchestrator", needs_numbers=not (plan_only or declined), needs_text=voice, include_chart=chart,
         needs_clarification=plan_only)
     for name, fields in stage:
         add(name, **fields)
@@ -1762,9 +1762,9 @@ def events(scope, queries, chart, findings, plan_only=False, voice=False, declin
         add("run_finished", status=end)
         return log
     if declined:
-        add("model_started", agent="ZeroSugar", profile="offline_fixture", step=0.6)
-        add("model_finished", agent="ZeroSugar", profile="offline_fixture", tools=["submit_review"])
-        add("verification_finished", agent="ZeroSugar", decision="declined", step=0.6)
+        add("model_started", agent="Verifier", profile="offline_fixture", step=0.6)
+        add("model_finished", agent="Verifier", profile="offline_fixture", tools=["submit_review"])
+        add("verification_finished", agent="Verifier", decision="declined", step=0.6)
         add("response_finished", status="declined")
         add("run_finished", status="declined")
         return log
@@ -1772,32 +1772,32 @@ def events(scope, queries, chart, findings, plan_only=False, voice=False, declin
         add("response_finished", status="needs_clarification")
         add("run_finished", status="needs_clarification")
         return log
-    add("tool_started", agent="Original", tool="ask_cherry")
-    add("agent_started", agent="Cherry")
-    add("tool_started", agent="Cherry", tool="describe_schema")
-    add("tool_finished", agent="Cherry", tool="describe_schema")
+    add("tool_started", agent="Orchestrator", tool="ask_data_builder")
+    add("agent_started", agent="DataBuilder")
+    add("tool_started", agent="DataBuilder", tool="describe_schema")
+    add("tool_finished", agent="DataBuilder", tool="describe_schema")
     for _ in range(max(1, queries)):
-        add("tool_started", agent="Cherry", tool="execute_sql")
-        add("tool_finished", agent="Cherry", tool="execute_sql", step=0.6)
-    add("agent_finished", agent="Cherry")
-    add("tool_finished", agent="Original", tool="ask_cherry")
+        add("tool_started", agent="DataBuilder", tool="execute_sql")
+        add("tool_finished", agent="DataBuilder", tool="execute_sql", step=0.6)
+    add("agent_finished", agent="DataBuilder")
+    add("tool_finished", agent="Orchestrator", tool="ask_data_builder")
     if voice:
-        add("tool_started", agent="Original", tool="ask_vanilla")
-        add("agent_started", agent="Vanilla")
-        add("tool_started", agent="Vanilla", tool="summarize_voice", step=0.6)
-        add("tool_finished", agent="Vanilla", tool="summarize_voice", step=0.9)
-        add("agent_finished", agent="Vanilla")
-        add("tool_finished", agent="Original", tool="ask_vanilla")
-    add("model_started", agent="Original", profile="offline_fixture")
-    add("model_finished", agent="Original", profile="offline_fixture", step=0.6)
-    add("model_started", agent="Lime", profile="offline_fixture")
-    add("model_finished", agent="Lime", profile="offline_fixture", tools=["submit_visuals"])
-    add("visual_plan_validated", agent="Lime", charts=1 if chart else 0)
-    add("model_started", agent="ZeroSugar", profile="offline_fixture")
-    add("model_finished", agent="ZeroSugar", profile="offline_fixture", tools=["submit_review"])
+        add("tool_started", agent="Orchestrator", tool="ask_text_builder")
+        add("agent_started", agent="TextBuilder")
+        add("tool_started", agent="TextBuilder", tool="summarize_voice", step=0.6)
+        add("tool_finished", agent="TextBuilder", tool="summarize_voice", step=0.9)
+        add("agent_finished", agent="TextBuilder")
+        add("tool_finished", agent="Orchestrator", tool="ask_text_builder")
+    add("model_started", agent="Orchestrator", profile="offline_fixture")
+    add("model_finished", agent="Orchestrator", profile="offline_fixture", step=0.6)
+    add("model_started", agent="Visualizer", profile="offline_fixture")
+    add("model_finished", agent="Visualizer", profile="offline_fixture", tools=["submit_visuals"])
+    add("visual_plan_validated", agent="Visualizer", charts=1 if chart else 0)
+    add("model_started", agent="Verifier", profile="offline_fixture")
+    add("model_finished", agent="Verifier", profile="offline_fixture", tools=["submit_review"])
     for i in range(findings):
-        add("finding_reviewed", agent="ZeroSugar", finding_id=f"F{i + 1}", status="supported", step=0.3)
-    add("verification_finished", agent="ZeroSugar", decision="accept")
+        add("finding_reviewed", agent="Verifier", finding_id=f"F{i + 1}", status="supported", step=0.3)
+    add("verification_finished", agent="Verifier", decision="accept")
     add("response_finished", status="complete")
     add("run_finished", status="complete")
     return log

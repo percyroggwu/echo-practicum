@@ -157,7 +157,7 @@ def resolve_answer(submitted, evidence, scope, available, previous, draft_texts=
                    truncate=False, truncations=None, reserved=()):
     """Resolve IDs and edits to the existing replayable source-facts-v4 payload.
 
-    reserved: fact IDs code always displays (Original's classification table); they count
+    reserved: fact IDs code always displays (Orchestrator's classification table); they count
     toward FACT_ID_LIMIT and a truncation never drops them.
     """
     if not isinstance(submitted, dict):

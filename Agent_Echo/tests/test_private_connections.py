@@ -65,7 +65,7 @@ class PrivateConnectionTests(unittest.TestCase):
         with patch.object(ModelRegistry, "_key", return_value="offline-key"), \
              patch.dict("sys.modules", {"openai": SimpleNamespace(AzureOpenAI=client, OpenAI=client)}):
             registry = ModelRegistry(config=self.shared, force_profile="gw_azure", env_file=None)
-            model = registry.get("Original")
+            model = registry.get("Orchestrator")
             self.assertEqual(model.model, "offline-private-deployment")
             self.assertEqual(clients[0]["azure_endpoint"],
                              "https://offline-private-resource.openai.azure.com/")

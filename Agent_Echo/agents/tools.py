@@ -97,7 +97,7 @@ class SQLReader:
                              "Use run_metric or count distinct Contribution_ID; count feedback records at their own grain.")
         # Live run jonah2_3 sorted work into teams with 16 Project_Name LIKE '%Sales%'/'%People Ops%' keywords (none a real
         # team name). One or two title filters can be a real project lookup; a literal that is a team name never is.
-        # shortcut: inline literals only, not bound parameters or IN lists; upgrade if Cherry starts binding them.
+        # shortcut: inline literals only, not bound parameters or IN lists; upgrade if Data Builder starts binding them.
         titles = re.findall(r"\b(project_name|work_title)\s*(?:like|=)\s*'([^']*)'", sql, re.I)
         team = next((t.strip("% ").lower() for _, t in titles if t.strip("% ").lower() in self.team_names), None)
         if team or len(titles) >= 3:
@@ -116,10 +116,10 @@ class SQLReader:
         finally:
             self.connection.set_progress_handler(None, 0)
         self.counter += 1
-        result = {"citation_id": f"SQL{self.counter}", "producer": "Cherry", "sql": sql,
+        result = {"citation_id": f"SQL{self.counter}", "producer": "DataBuilder", "sql": sql,
                   "rows": rows[:100], "truncated": len(rows) > 100,
                   "scope": self.scope.__dict__, "parameters": list(parameters)}
-        if len(rows) > 100:  # chart_rows is for Lime only; runtime.without_chart_rows keeps it out of model prompts
+        if len(rows) > 100:  # chart_rows is for Visualizer only; runtime.without_chart_rows keeps it out of model prompts
             result.update(chart_rows=rows[:300], truncated_chart=len(rows) > 300)
         return result
 

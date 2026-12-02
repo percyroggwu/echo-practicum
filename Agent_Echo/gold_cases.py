@@ -19,7 +19,7 @@ from agents import AccessScope
 from agents.data_access import ScopedData
 from agents.grounding import FactCatalog, render_answer, audit_claims, GROUNDING_VERSION
 from agents.tools import SQLReader
-from agents.zero_sugar import ZeroSugarAgent
+from agents.verifier import VerifierAgent
 
 HERE = Path(__file__).resolve().parent
 CASEBOOK = HERE / "GOLD_CASEBOOK_v1.md"
@@ -103,13 +103,13 @@ def build_payload(catalog, change):
     aggregate = next(key for key, f in catalog.facts.items()
                      if f["kind"] == "table" and f["operation"].get("type") != "sentiment_classifications")
     payload = {"fact_ids": [aggregate], "interpretations": interpretations, "proposals": proposals}
-    return payload if change.get("no_classification_table") else catalog.bind_classification_display(payload, "Original")
+    return payload if change.get("no_classification_table") else catalog.bind_classification_display(payload, "Orchestrator")
 
 
 def render_case(evidence, scope, change):
     catalog = FactCatalog(evidence, scope)
     payload = build_payload(catalog, change)
-    answer, claims = render_answer(payload, catalog, "Original")
+    answer, claims = render_answer(payload, catalog, "Orchestrator")
     if change.get("tamper") == "E2_cited_to_CMT27500":
         # Not producible by the renderer (the quote is not in CMT27500); tamper text, claims and payload alike.
         for claim in claims:
@@ -120,11 +120,18 @@ def render_case(evidence, scope, change):
             if entry["quote"] == BASE["E2"]["quote"]:
                 entry["citation_ids"] = ["survey:CMT27500"]
         answer = "\n\n".join(c["text"] for c in claims)
-    return answer, claims, {"version": GROUNDING_VERSION, "payload": payload, "role": "Original"}
+    return answer, claims, {"version": GROUNDING_VERSION, "payload": payload, "role": "Orchestrator"}
+
+
+OLD_ROLE_IDS = {"Original": "Orchestrator", "Cherry": "DataBuilder", "Vanilla": "TextBuilder", "Lime": "Visualizer", "ZeroSugar": "Verifier"}
 
 
 def load_report(name):
-    return json.loads((REPORTS / name).read_text(encoding="utf-8"))
+    # Gold reports were saved before the 2026-12-01 rename; map their exact role-id strings to the current ones.
+    text = (REPORTS / name).read_text(encoding="utf-8")
+    for old, new in OLD_ROLE_IDS.items():
+        text = text.replace(f'"{old}"', f'"{new}"')
+    return json.loads(text)
 
 
 def real_cases():
@@ -161,7 +168,7 @@ def repair_inputs():
     for case, (candidate, kind, issue, change) in REPAIRS.items():
         identity = hashlib.sha256(("gold-v1:" + case).encode()).hexdigest()[:16]
         result[case] = {"candidate": candidate, "false_correction": case == "R6", "correction": {
-            "correction_id": f"C_{identity}_gold_{case}", "kind": kind, "owner": "Original", "issue": issue,
+            "correction_id": f"C_{identity}_gold_{case}", "kind": kind, "owner": "Orchestrator", "issue": issue,
             "requested_change": change, "request_excerpt": None, "citation_ids": [], "detected_phases": ["gold"]}}
     return result
 
@@ -187,8 +194,8 @@ def parse_casebook(path=CASEBOOK):
     return sections
 
 
-def prepared_reviewer(case, database, cls=ZeroSugarAgent, model=None, budget=None):
-    """The same trusted lookups ZeroSugarAgent.run() builds from the database."""
+def prepared_reviewer(case, database, cls=VerifierAgent, model=None, budget=None):
+    """The same trusted lookups VerifierAgent.run() builds from the database."""
     scope = AccessScope(**case["scope"])
     agent = cls(scope, model, "live", budget=budget)
     backend = ScopedData(database, scope)

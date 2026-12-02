@@ -1,11 +1,11 @@
 {
   "default_profile": "gw_azure",
   "agents": {
-    "Original": null,
-    "Cherry": null,
-    "Vanilla": null,
-    "Lime": null,
-    "ZeroSugar": null,
+    "Orchestrator": null,
+    "DataBuilder": null,
+    "TextBuilder": null,
+    "Visualizer": null,
+    "Verifier": null,
     "Discovery": null
   },
   "retrieval": {

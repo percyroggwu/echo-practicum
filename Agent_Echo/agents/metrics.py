@@ -6,7 +6,7 @@ METRICS = ("cross_team_contributions", "survey_trend")
 
 
 class MetricCatalog:
-    def __init__(self, reader, actor="Cherry"):
+    def __init__(self, reader, actor="DataBuilder"):
         self.reader = reader
         self.actor = actor
 
@@ -87,6 +87,6 @@ class MetricCatalog:
         result = self.reader.execute(sql, parameters)
         result.update(metric_id=metric, metric_version=version, metric_arguments={"dimension": dimension},
                       metric_definition=definition)
-        record("metric_replayed" if self.actor == "ZeroSugar" else "metric_executed", agent=self.actor, metric_id=metric, metric_version=version,
+        record("metric_replayed" if self.actor == "Verifier" else "metric_executed", agent=self.actor, metric_id=metric, metric_version=version,
                rows=len(result["rows"]), truncated=result["truncated"])
         return result

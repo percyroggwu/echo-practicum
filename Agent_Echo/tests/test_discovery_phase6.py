@@ -105,12 +105,12 @@ class DiscoveryPhase6Tests(unittest.TestCase):
                 self.assertEqual(pointer(status, len(ids)), line)
                 self.assertEqual(text.splitlines()[1], line)
                 self.assertEqual(section, {'present': True, 'status': status, 'finding_ids': ids,
-                                          'reviewed_by_zerosugar': False, 'checked_by_code': True, 'rendered': text})
+                                          'reviewed_by_verifier': False, 'checked_by_code': True, 'rendered': text})
         self.assertEqual(NOT_RUN['finding_ids'], [])
 
 
 class DiscoveryPhase6IntegrationTests(unittest.TestCase):
-    workflow = phase4.OriginalDiscoveryTests.workflow
+    workflow = phase4.OrchestratorDiscoveryTests.workflow
 
     def test_recorded_temporal_comparison_stays_team_scoped(self):
         question = 'How are we doing compared with last quarter?'
@@ -123,10 +123,10 @@ class DiscoveryPhase6IntegrationTests(unittest.TestCase):
                          ('2026-01-01', '2026-03-31'))
         self.assertTrue(result.discovery_section['present'])
 
-    def test_original_failure_section_survives_artifact_and_manager_projection(self):
+    def test_orchestrator_failure_section_survives_artifact_and_manager_projection(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Echo_UI' / 'backend'))
         import app as ui
-        (result,), _, _, _, _ = self.workflow(fail_role='ZeroSugar')
+        (result,), _, _, _, _ = self.workflow(fail_role='Verifier')
         self.assertNotEqual(result.status, 'complete')
         self.assertTrue(result.discovery_section['present'])
         with tempfile.TemporaryDirectory() as folder, patch.object(ui, 'RUNS', Path(folder)):
@@ -139,7 +139,7 @@ class DiscoveryPhase6IntegrationTests(unittest.TestCase):
             shown = ui.get_run('run_failure', view='manager')['artifact']
         self.assertEqual(stored['discovery_section'], result.discovery_section)
         self.assertEqual(shown['discovery_section'], result.discovery_section)
-        self.assertFalse(shown['discovery_section']['reviewed_by_zerosugar'])
+        self.assertFalse(shown['discovery_section']['reviewed_by_verifier'])
         self.assertTrue(shown['discovery_section']['checked_by_code'])
         self.assertFalse({'internal', 'usage', 'quotes'} & set(shown.get('discovery') or {}))  # allow-listed view only
         self.assertNotIn(result.discovery_section['rendered'], shown['answer'])
@@ -147,7 +147,7 @@ class DiscoveryPhase6IntegrationTests(unittest.TestCase):
     def test_findings_then_declined_resets_section_in_same_agent(self):
         (first,), _, models, agent, _ = self.workflow()
         self.assertTrue(first.discovery_section['present'])
-        models['Original'].plan = plan_args(subject_kind='other_team', subject_names=['Customer Renewals'])
+        models['Orchestrator'].plan = plan_args(subject_kind='other_team', subject_names=['Customer Renewals'])
         second = agent.run('How does my team compare with Customer Renewals?')
         self.assertEqual(second.status, 'declined')
         self.assertEqual(second.discovery_section, NOT_RUN)
@@ -158,7 +158,7 @@ class DiscoveryPhase6IntegrationTests(unittest.TestCase):
         question = 'What should I recognize Isabel for this quarter?'
         (first,), _, models, agent, _ = self.workflow(plan=plan_args(subject_kind='person', subject_names=['Unknown']))
         self.assertEqual(first.diagnostics['clarification_basis']['missing_field'], 'subject')
-        models['Original'].plan = plan_args(subject_kind='person', subject_names=['Different planner name'], period_hint='this quarter')
+        models['Orchestrator'].plan = plan_args(subject_kind='person', subject_names=['Different planner name'], period_hint='this quarter')
         result = agent.run(question, {'name_as_written': 'Isabel', 'employee_id': 'E0010'})
         self.assertEqual(result.discovery['subject']['employee_ids'], ['E0010'])
         self.assertEqual((result.discovery['period']['start'], result.discovery['period']['end']), ('2026-04-01', '2026-06-30'))

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from agents import AccessScope, CherryAgent, VanillaAgent
+from agents import AccessScope, DataBuilderAgent, TextBuilderAgent
 from agents.data_access import ScopedData, open_source
 from agents.model import ConfigurationError, ModelTurn, ResponsesModel, ScriptedDemoModel, ToolCall
 from agents.runtime import Specialist, function_tool, parse_decline, without_chart_rows, without_rows
@@ -132,9 +132,9 @@ def live_fixture(turn, instructions, history, tools):
 
 
 def fixture_specialist(*args, **kwargs):
-    """A Cherry-shaped runtime double must expose the real role's reader counter."""
+    """A Data Builder-shaped runtime double must expose the real role's reader counter."""
     agent = Specialist(*args, **kwargs)
-    if agent.name == 'Cherry':
+    if agent.name == 'DataBuilder':
         agent.reader = SimpleNamespace(counter=0)
     return agent
 
@@ -163,7 +163,7 @@ class StructuredAgentTests(unittest.TestCase):
     def setUpClass(cls):
         cls.original_hash = hashlib.sha256(DATABASE.read_bytes()).hexdigest()
         cls.scope = AccessScope("M14", "2026-07-01", "2026-09-30")
-        cls.agent = CherryAgent(DATABASE, cls.scope, ScriptedDemoModel("Cherry"), "offline-scripted-demo")
+        cls.agent = DataBuilderAgent(DATABASE, cls.scope, ScriptedDemoModel("DataBuilder"), "offline-scripted-demo")
 
     @classmethod
     def tearDownClass(cls):
@@ -264,7 +264,7 @@ class TextualAgentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.scope = AccessScope("M14", "2026-07-01", "2026-09-30")
-        cls.agent = VanillaAgent(DATABASE, cls.scope, ScriptedDemoModel("Vanilla"), "offline-scripted-demo")
+        cls.agent = TextBuilderAgent(DATABASE, cls.scope, ScriptedDemoModel("TextBuilder"), "offline-scripted-demo")
 
     @classmethod
     def tearDownClass(cls):
@@ -406,7 +406,7 @@ class RuntimeTests(unittest.TestCase):
             ModelTurn(text="One employee [SQL999]."),
             ModelTurn(text="One employee [SQL1]."),
         ])
-        agent = fixture_specialist("Cherry", "Use evidence.", model, scope, [], {"execute_sql": reader.execute})
+        agent = fixture_specialist("DataBuilder", "Use evidence.", model, scope, [], {"execute_sql": reader.execute})
         try:
             result = agent.run("Count employees.")
             self.assertIn("error", result.tool_trace[0]["result"])
@@ -424,8 +424,8 @@ class RuntimeTests(unittest.TestCase):
 
     def test_exhausted_citation_repairs_identify_the_agent_and_reason(self):
         turns = [ModelTurn(text="Unsupported source [SQL999].") for _ in range(7)]
-        agent = fixture_specialist("Cherry", "", SequenceModel(turns), AccessScope("M14"), [], {})
-        with self.assertRaisesRegex(RuntimeError, "Cherry agent turn budget.*repairing missing or unknown evidence citations"):
+        agent = fixture_specialist("DataBuilder", "", SequenceModel(turns), AccessScope("M14"), [], {})
+        with self.assertRaisesRegex(RuntimeError, "DataBuilder agent turn budget.*repairing missing or unknown evidence citations"):
             agent.run("Count contributions.")
 
     def test_responses_adapter_preserves_tool_call_items(self):

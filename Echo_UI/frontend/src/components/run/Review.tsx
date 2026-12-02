@@ -7,11 +7,11 @@ import { Badge, Empty } from '../ui'
 
 const asText = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value))
 
-/** ZeroSugar's rubric ratings, issues and per-draft decisions. */
+/** Verifier's rubric ratings, issues and per-draft decisions. */
 export default function Review({ artifact }: { artifact: Artifact }) {
   const reviews = artifact.verification?.reviews ?? []
   const [selected, setSelected] = useState(Math.max(0, reviews.length - 1))
-  if (!reviews.length) return <Empty icon={ShieldCheck} title="No review recorded">The run ended before ZeroSugar reviewed a draft.</Empty>
+  if (!reviews.length) return <Empty icon={ShieldCheck} title="No review recorded">The run ended before Verifier reviewed a draft.</Empty>
   const review = reviews[selected]
   const ratings = Object.entries(review.ratings ?? {})
   const average = ratings.length ? ratings.reduce((sum, [, r]) => sum + r.score, 0) / ratings.length : 0
@@ -65,7 +65,7 @@ export default function Review({ artifact }: { artifact: Artifact }) {
 
       {review.uncertainty && (
         <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/50">
-          <span className="font-medium">Reviewer uncertainty: </span>
+          <span className="font-medium">Verifier uncertainty: </span>
           <span className="text-slate-600 dark:text-slate-300">{review.uncertainty}</span>
         </div>
       )}

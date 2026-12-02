@@ -1,32 +1,34 @@
 # Echo: current project context
 
-## Chart pipeline (Cherry and Lime), 2026-11-25
+**Agent rename, 2026-12-01.** After the professor's 2026-11-18 feedback (Drafts/meeting_nov18.txt), the soft-drink code names became role names: Original -> Orchestrator, Cherry -> Data Builder, Vanilla -> Text Builder, Lime -> Visualizer, ZeroSugar -> Verifier (Discovery unchanged). Code, config and file names follow the role (`agents/orchestrator.py`, `data_builder.py`, `text_builder.py`, `visualizer.py`, `verifier.py`; `ask_data_builder`, `ask_text_builder`, `reviewed_by_verifier`). Dated sections, run tables and reports below keep the old names.
+
+## Chart pipeline (Data Builder and Visualizer), 2026-11-25
 
 Branch `chart-pipeline`, cut from `main` at `24920c4` (PR #12 merge; `main` already holds PRs #9-#12). Not pushed:
 the user runs one Live round first, then pushes and opens the PR. Commits: `774cfef` charts export on the
-result's (narrowed) scope; `4c5298c` a per-case Cherry pattern (one row per group), superseded and deleted by
+result's (narrowed) scope; `4c5298c` a per-case Data Builder pattern (one row per group), superseded and deleted by
 `a422a2a`, the general fix below. Run outputs stay local.
 
 **Why.** UI Live run 2026-11-18 23:19 UTC (`Echo_UI/runs/20261118_181917_7bdbf4`, log
-`reports/logs/20261118_231918_65f866924653.jsonl`) asked for a monthly line graph. Cherry mixed monthly rows with
-NULL-month totals in one result (and used `YYYY-MM`, which Lime then rejected); Lime put a sentence in `denominator`
-and resubmitted the same spec 8 times against a generic `visual_columns` error; each repair draft re-ran Lime on
-unchanged evidence and routed the fix to Original only; the run hit the 32-call limit mid-review (partial).
+`reports/logs/20261118_231918_65f866924653.jsonl`) asked for a monthly line graph. Data Builder mixed monthly rows with
+NULL-month totals in one result (and used `YYYY-MM`, which Visualizer then rejected); Visualizer put a sentence in `denominator`
+and resubmitted the same spec 8 times against a generic `visual_columns` error; each repair draft re-ran Visualizer on
+unchanged evidence and routed the fix to Orchestrator only; the run hit the 32-call limit mid-review (partial).
 Earlier runs (17:40, 17:45 local) failed on one wide row (`Jonah_*`, `Team_*`). The UI showed the presenter's
 WorkJourney bars, which read as the requested chart. Five read-only researcher reports led to the plan below.
 
 **What changed (`a422a2a`), for any chart kind.**
 - **One contract.** [chart_export.py](agents/chart_export.py) holds `KINDS` (`bar` 18, `line` 24 x values),
-  `LINE_X`, `MAX_ROWS` 48, `MAX_SERIES` 6 and `time_key`. Lime validates with them; Cherry's prompt is built from
+  `LINE_X`, `MAX_ROWS` 48, `MAX_SERIES` 6 and `time_key`. Visualizer validates with them; Data Builder's prompt is built from
   them. Line x accepts `YYYY-MM-DD`, `YYYY-MM` and `YYYY-Qn`, sorted by date; an unknown kind raises.
-- **Cherry** ([cherry.py](agents/cherry.py) `CHART_DATA_RULES`): one long-format query per chart, totals in a
+- **Data Builder** ([data_builder.py](agents/data_builder.py) `CHART_DATA_RULES`): one long-format query per chart, totals in a
   separate query, no NULL x or group, first-of-month dates, denominators beside averages, histograms binned in
-  SQL, scatter/bubble declared unsupported. Original adds `chart_requested` to Cherry's context when Lime is planned.
-- **Lime** ([lime.py](agents/lime.py)): the validator collects every row problem into one `ChartError` naming
-  fields, columns, counts and row indices (never row or submitted values) with an owner: `Cherry` for data shape,
-  `Lime` for the spec. An identical failed resubmission ends the plan with `ChartPlanError`. Histograms are bars
-  over Cherry's bins; other kinds are declined with the nearest bar or line offered.
-- **Original** ([original.py](agents/original.py)): chart failures are memoised per evidence fingerprint (Lime is
+  SQL, scatter/bubble declared unsupported. Orchestrator adds `chart_requested` to Data Builder's context when Visualizer is planned.
+- **Visualizer** ([visualizer.py](agents/visualizer.py)): the validator collects every row problem into one `ChartError` naming
+  fields, columns, counts and row indices (never row or submitted values) with an owner: `DataBuilder` for data shape,
+  `Visualizer` for the spec. An identical failed resubmission ends the plan with `ChartPlanError`. Histograms are bars
+  over Data Builder's bins; other kinds are declined with the nearest bar or line offered.
+- **Orchestrator** ([orchestrator.py](agents/orchestrator.py)): chart failures are memoised per evidence fingerprint (Visualizer is
   not re-run on the same rows), the chart correction goes to the error's owner, and the repair loop stops on
   `chart_unfixable` or `budget_reserve` (fewer than `REVIEW_RESERVE_CALLS` = 8 model calls left). The reason reads
   "Requested chart could not be built: ..."; `visualization.requested` records whether the question asked for one.
@@ -34,13 +36,13 @@ WorkJourney bars, which read as the requested chart. Five read-only researcher r
 - **Run and UI.** `run_agent.py` keeps the artifact when chart export fails. `Echo_UI/backend/app.py` passes
   `requested`; Brief and AnswerBubble show an amber "Requested chart could not be built" note in the chart slot
   (WorkJourney stays beside it); the run chart sorts line x and names unsupported kinds. Restart the server.
-- **Deferred.** A Lime row filter (only if Cherry still mixes row types) and ZeroSugar's repeated
+- **Deferred.** A Visualizer row filter (only if Data Builder still mixes row types) and Verifier's repeated
   `finding_missing` (one call per draft). Stacked bars, scatter/bubble and the multi-chart UI came in the second fix below.
 - **Tests.** 120 tests in the 7 touched files pass (about 18 new; one budget test now expects the review reserve
   to stop the loop instead of `workflow_call_limit`); frontend build passes. No full suite (user decision), no
   browser check. Commands: [TESTING_AND_RAG.md](TESTING_AND_RAG.md#chart-pipeline-checks).
-- **Expected cost.** About +130 tokens per Cherry call and +170 per Lime call (prompt text); far fewer calls when
-  a chart fails (the incident spent 12 Lime calls and about 20 of 32 calls on repeats). An estimate, not measured.
+- **Expected cost.** About +130 tokens per Data Builder call and +170 per Visualizer call (prompt text); far fewer calls when
+  a chart fails (the incident spent 12 Visualizer calls and about 20 of 32 calls on repeats). An estimate, not measured.
 
 ### UI Live round, 2026-11-28 (7 runs on `a422a2a` + PR #14 merge `d9530c3`)
 
@@ -75,7 +77,7 @@ User decisions: Lime supports more chart kinds; several distinct charts are show
 split, change or add charts, only flags a chart whose metric is absent from the evidence, mislabeled or repeated.
 - **Kinds.** `KINDS`: bar, line, histogram, stacked_bar, scatter, bubble (new nullable `size` field; old specs
   without it still validate), pie, heatmap; per-kind validation and SVG drawing in
-  [chart_export.py](agents/chart_export.py) and [lime.py](agents/lime.py). `CHART_REQUEST` moved to chart_export
+  [chart_export.py](agents/chart_export.py) and [visualizer.py](agents/visualizer.py). `CHART_REQUEST` moved to chart_export
   and matches the new kinds.
 - **Lime.** NULL denominator allowed (non-null must be finite, >= 0, not 0 with y); a requested chart cannot
   return `charts=[]` (chart or decline: `out_of_role` unsupported, `insufficient_evidence` data); duplicate or
@@ -84,7 +86,7 @@ split, change or add charts, only flags a chart whose metric is absent from the 
   `explain_failure` has `task_declined`; partial runs keep the reviewed visualization; a repeated chart failure
   stops (`requested_specialist_declined` / `chart_unfixable`) when no other correction is pending, and is never
   sent back to its owner on a repeat.
-- **ZeroSugar** ([zero_sugar.py](agents/zero_sugar.py)): `CHART_RULE` in both phases; code drops chart omissions
+- **ZeroSugar** ([verifier.py](agents/verifier.py)): `CHART_RULE` in both phases; code drops chart omissions
   (`chart_omission_dropped`, matched on the issue text) and Lime layout issues (`chart_layout_issue_dropped`);
   the support payload always carries `visualization`. A text promise of a chart not shown is a contradiction.
 - **Cherry.** One value column plus a group label for comparisons (NULL only in a denominator); no SQL keywords as
@@ -126,10 +128,10 @@ the other four:
 
 - [tools.py](agents/tools.py): reads with `database=None` (CTEs, COUNT(*)) are allowed; real tables must still be
   in `main` and authorized, `sqlite_master` stays denied.
-- [original.py](agents/original.py) `chart_data_task`: when Lime is planned, code appends a required CHART DATA
+- [orchestrator.py](agents/orchestrator.py) `chart_data_task`: when Lime is planned, code appends a required CHART DATA
   task to every Cherry delegation, with the row shape for the requested kind (bar, line, histogram, heatmap, pie,
   scatter, bubble) and, after a Cherry-owned chart failure, Lime's reason plus "run execute_sql again now".
-- [lime.py](agents/lime.py) / [chart_export.py](agents/chart_export.py): heatmap up to `HEATMAP_ROWS` 100 cells and
+- [visualizer.py](agents/visualizer.py) / [chart_export.py](agents/chart_export.py): heatmap up to `HEATMAP_ROWS` 100 cells and
   36 x categories; code puts the larger category on x. Replayed: the real 84-row heatmap SQL2 now validates.
 - Not changed: 429 pacing (the heatmap's main time cost), the unpivot of wide rows (the code task should prevent
   them), and Original still writes its own repair question around the code task.
@@ -142,7 +144,7 @@ From the auditor's list. Each fix was checked against the logged live run that s
   `ECHO PREFLIGHT: database=... range=... live_config=ok|MISSING`. `GET /api/health` returns the database, its
   range and `live_config_ok`, never secret values. A Live start with missing config gets 503 before a run
   folder is made. The steps are in [Echo_UI/README.md](../Echo_UI/README.md) ("Before a Live round").
-- **No team metric on person questions** ([original.py](agents/original.py), [cherry.py](agents/cherry.py)).
+- **No team metric on person questions** ([orchestrator.py](agents/orchestrator.py), [data_builder.py](agents/data_builder.py)).
   In `jonah2_2` the plan asked for `cross_team_contributions`, and the team totals were attributed to Jonah.
   When people are resolved, the metric is dropped from the plan (`team_metric_dropped`). Cherry's
   `run_metric` refuses it and tells Cherry to filter by `Employee_ID`.
@@ -156,7 +158,7 @@ From the auditor's list. Each fix was checked against the logged live run that s
 - **Word boundaries.** `CHART_SHAPES` ("deadline" is not a line chart, "scattered" is not a scatter) and
   `CHART_REQUEST` in [chart_export.py](agents/chart_export.py) ("pieces", "charter" and "scattered" are not chart
   requests).
-- **Mixed units on one axis** ([lime.py](agents/lime.py)). A chart whose x or series labels name measures of
+- **Mixed units on one axis** ([visualizer.py](agents/visualizer.py)). A chart whose x or series labels name measures of
   different units (hours vs counts, scores, percents) is rejected, or whose x or series column is a
   `Metric`/`Measure` column with 2 or more values. The owner is Cherry: one query per unit. This is a keyword
   heuristic (`shortcut:` comment).
@@ -261,16 +263,16 @@ Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-disco
 
 | Question | What we expect to see |
 |---|---|
-| "For Q2 2026, show a line chart of Jonah's contributions to other teams per month compared with my team's average per person." (x2) | One value column plus a group label; Lime accepts on the first attempt (no denominator rejection); complete with a line chart |
-| "For Q2 2026, compare Jonah's contributions and hours for other teams with my team's average per person in a bar chart." | One or two bar charts, both shown; no merge/split request from ZeroSugar |
-| "For Q2 2026, show a histogram of hours per cross-team contribution for my team." | Cherry bins with `execute_sql` and CASE; Lime kind `histogram`; `requested` true |
-| "For Q2 2026, show a bubble chart of my team's contributions, hours and people by partner team." | Lime kind `bubble` with `size`; chart shown |
-| "For Q2 2026, show a pie chart of my team's cross-team hours by partner team." | Kind `pie`, at most 8 slices (Cherry groups the rest) |
+| "For Q2 2026, show a line chart of Jonah's contributions to other teams per month compared with my team's average per person." (x2) | One value column plus a group label; Visualizer accepts on the first attempt (no denominator rejection); complete with a line chart |
+| "For Q2 2026, compare Jonah's contributions and hours for other teams with my team's average per person in a bar chart." | One or two bar charts, both shown; no merge/split request from Verifier |
+| "For Q2 2026, show a histogram of hours per cross-team contribution for my team." | Data Builder bins with `execute_sql` and CASE; Visualizer kind `histogram`; `requested` true |
+| "For Q2 2026, show a bubble chart of my team's contributions, hours and people by partner team." | Visualizer kind `bubble` with `size`; chart shown |
+| "For Q2 2026, show a pie chart of my team's cross-team hours by partner team." | Kind `pie`, at most 8 slices (Data Builder groups the rest) |
 | "For Q2 2026, show a heatmap of my team's cross-team contributions by partner team and month." | Kind `heatmap` with partner teams on x and months as series (up to 100 cells); Excel/PowerPoint export says it is not supported |
-| "For Q2 2026, how many contributions did Jonah make to other teams and how many hours?" | Control: no Lime call; 8 contributions, 117 h |
+| "For Q2 2026, how many contributions did Jonah make to other teams and how many hours?" | Control: no Visualizer call; 8 contributions, 117 h |
 
 In every chart run: no `chart_omission_dropped` loop, no "no detail" or "execution error" text, no
-`workflow_call_limit`; a failed requested chart shows the amber note with Lime's reason. Then push and open the PR.
+`workflow_call_limit`; a failed requested chart shows the amber note with Visualizer's reason. Then push and open the PR.
 
 ## Discovery implementation status, 2026-11-18
 
@@ -281,7 +283,7 @@ was merged into it (`c0ff87f`; `ManagerApp.tsx` keeps both; build and 522 tests 
 `0afc67a` the follow-up fixes P1-P4/P6, the pacing test isolation and the round's docs; `9866c48` status.
 The user runs pushes. Live run outputs (`reports/`, `data/`) stay local and are gitignored.
 
-**Latest live round (fix2, 12 runs, 2026-11-18 UTC).** 10 complete, 2 partial (Cherry declined). P3, P4 and P6
+**Latest live round (fix2, 12 runs, 2026-11-18 UTC).** 10 complete, 2 partial (Data Builder declined). P3, P4 and P6
 behave as expected; the main open problem is aggregate answers to "who"/"what work" questions (D1), with
 proposals A-F not yet approved: [the T6.5 report](DISCOVERY_T65_LIVE_REPORT_2026-11-17.md#live-m14-fix2-round-12-runs-2026-11-18-utc).
 
@@ -290,13 +292,13 @@ runs are in progress: [DISCOVERY_T65_LIVE_REPORT_2026-11-17.md](DISCOVERY_T65_LI
 Earlier results: [T6.4 review](DISCOVERY_T64_REVIEW_2026-11-16.md),
 [DISCOVERY_PHASE6_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE6_OFFLINE_REPORT_2026-11-16.md) (test coverage, scorer and regression fixtures),
 [DISCOVERY_PHASE5_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE5_OFFLINE_REPORT_2026-11-16.md) (actions, follow-up, UI),
-[DISCOVERY_PHASE4_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE4_OFFLINE_REPORT_2026-11-16.md) (Original integration)
+[DISCOVERY_PHASE4_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE4_OFFLINE_REPORT_2026-11-16.md) (Orchestrator integration)
 and [DISCOVERY_PHASE3_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE3_OFFLINE_REPORT_2026-11-16.md) (the agent).
 The [phase 2 report](DISCOVERY_PHASE2_OFFLINE_REPORT_2026-11-16.md) has outdated numbers.
 - **Team pool (user decision 2026-11-15).** 5 people chosen by code from the lowest satisfaction
   scores, plus 5 chosen by Discovery's selection call from a factual summary. No coded ranking.
 - **Calls.** At most 3 logical calls: selection, judgment and one shared schema retry.
-- **Original integration.** Discovery runs only on `data/echo_discovery_v1.db` (fixed range
+- **Orchestrator integration.** Discovery runs only on `data/echo_discovery_v1.db` (fixed range
   2025-10-01 to 2026-06-30, `run_agent.py --database discovery_v1`). Its section is
   `discovery_section`, appended after review and outside `answer`.
 - **UI.** `ECHO_DATABASE=discovery_v1` switches the Echo UI to the Discovery database (fixed range).
@@ -309,7 +311,7 @@ The [phase 2 report](DISCOVERY_PHASE2_OFFLINE_REPORT_2026-11-16.md) has outdated
   with both requirements files (the old one pointed to a removed Python); `Echo_UI/.venv` and
   `Echo_UI/.venv-windows` were deleted and `.claude/launch.json` uses the new environment. Full
   suite: 522 tests, OK, 4 skipped; offline demo and UI startup checked. A missing Discovery role
-  uses Original's profile plus `_discovery` with `DISCOVERY_OVERRIDES` in
+  uses Orchestrator's profile plus `_discovery` with `DISCOVERY_OVERRIDES` in
   [connections.py](agents/connections.py); a public-template-only probe confirmed this fallback.
 
 ### UI question startup, 2026-11-18
@@ -351,7 +353,7 @@ Jonah's work for Customer Renewals, but Original's answer said no Jonah rows exi
 E0001, but the resolved ID did not reach Cherry or Vanilla.
 - **Fix.** When the subject check resolves named people, Original keeps `resolved_people` (ID and full
   name) and adds it to the context of every Cherry and Vanilla task, with a note to filter by
-  `Employee_ID` ([agents/original.py](agents/original.py), `delegate` and the subject check). Team
+  `Employee_ID` ([agents/orchestrator.py](agents/orchestrator.py), `delegate` and the subject check). Team
   questions get nothing extra. This comes from the code subject check, not from Discovery's findings,
   so Original still receives nothing from Discovery.
 - **Tests.** Two offline tests in [tests/test_discovery_t65_runners.py](tests/test_discovery_t65_runners.py):
@@ -2287,17 +2289,17 @@ Local UI setup, 2026-10-22: copied only `Echo_UI/` from `origin/main` at `fcc014
 
 | Role | Current responsibility | Main implementation |
 | --- | --- | --- |
-| Original | Plan the analysis, select specialists, integrate proposed actions, and coordinate corrections. | [original.py](agents/original.py) |
-| Cherry | Obtain scoped numeric evidence through SQL and prepared metrics. | [cherry.py](agents/cherry.py), [metrics.py](agents/metrics.py) |
-| Vanilla | Retrieve source-linked text and classify scoped survey sentiment when requested. | [vanilla.py](agents/vanilla.py), [tools.py](agents/tools.py), [semantic_search.py](agents/semantic_search.py) |
-| Lime | Select supported charts from Cherry's evidence and export accepted SVG/CSV/provenance artifacts. | [lime.py](agents/lime.py), [chart_export.py](agents/chart_export.py) |
-| ZeroSugar | Review evidence, findings, and chart plans; identify corrections. | [zero_sugar.py](agents/zero_sugar.py), [findings.py](agents/findings.py) |
+| Orchestrator | Plan the analysis, select specialists, integrate proposed actions, and coordinate corrections. | [orchestrator.py](agents/orchestrator.py) |
+| Data Builder | Obtain scoped numeric evidence through SQL and prepared metrics. | [data_builder.py](agents/data_builder.py), [metrics.py](agents/metrics.py) |
+| Text Builder | Retrieve source-linked text and classify scoped survey sentiment when requested. | [text_builder.py](agents/text_builder.py), [tools.py](agents/tools.py), [semantic_search.py](agents/semantic_search.py) |
+| Visualizer | Select supported charts from Data Builder's evidence and export accepted SVG/CSV/provenance artifacts. | [visualizer.py](agents/visualizer.py), [chart_export.py](agents/chart_export.py) |
+| Verifier | Review evidence, findings, and chart plans; identify corrections. | [verifier.py](agents/verifier.py), [findings.py](agents/findings.py) |
 
-Typical flow: question/scope -> Original's plan -> Cherry and/or Vanilla -> candidate answer -> Lime when needed -> ZeroSugar -> accepted output or localized correction. Specialists are selected by need, not always all invoked. Final states include `complete`, `partial`, `needs_clarification`, and `failed`.
+Typical flow: question/scope -> Orchestrator's plan -> Data Builder and/or Text Builder -> candidate answer -> Visualizer when needed -> Verifier -> accepted output or localized correction. Specialists are selected by need, not always all invoked. Final states include `complete`, `partial`, `needs_clarification`, and `failed`.
 
-Specialists can also return structured `declined` or `incomplete` task outcomes. Original
+Specialists can also return structured `declined` or `incomplete` task outcomes. Orchestrator
 uses those to correct routing or explain unresolved work; a decline does not prove absent
-data. Sentiment-label counts belong to Vanilla; SQL/rating metrics belong to Cherry.
+data. Sentiment-label counts belong to Text Builder; SQL/rating metrics belong to Data Builder.
 
 Unsupported findings are withheld. Independently supported blocks may be released as partial output; charts are withheld for incomplete packages. A missing recognition record is not proof that recognition never occurred. Sentiment prevalence requires the complete eligible population, not selected search hits.
 

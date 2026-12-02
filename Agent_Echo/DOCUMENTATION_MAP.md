@@ -1,13 +1,15 @@
 # Echo documentation map
 
-Chart pipeline, 2026-11-25/28: branch `chart-pipeline` (merged, PR #16) makes Cherry and Lime share one chart contract, routes chart fixes to their owner and stops repeats; the 2026-11-28 Live round led to a second fix (8 chart kinds, several charts, ZeroSugar no longer judges chart layout). A second user-run Live round comes before the push. Audit handoff for the whole chart work: [AUDIT_HANDOFF_2026-11-28.md](AUDIT_HANDOFF_2026-11-28.md) (also covers Discovery and the single-employee work). Fix list after Live round 3: [AUDIT_FIX_LIST_2026-11-28.md](AUDIT_FIX_LIST_2026-11-28.md); Live rounds 4-15 (results, analysis, fixes and validation, §1-§18): [LIVE_ROUND4_REPORT_2026-11-29.md](LIVE_ROUND4_REPORT_2026-11-29.md). Changes since the token and time audit, for the auditor: [AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md](AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md). Status, report list and expectations: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md#chart-pipeline-cherry-and-lime-2026-11-25); test command: [TESTING_AND_RAG.md](TESTING_AND_RAG.md#chart-pipeline-checks).
+Agent rename, 2026-12-01: current guides use the role names Orchestrator, Data Builder, Text Builder, Visualizer and Verifier. Historical notes (AUDIT_*, UPDATE_*, RUNS_*, LIVE_*, DISCOVERY_*, GOLD_*, reports) keep the old names Original, Cherry, Vanilla, Lime and ZeroSugar, in that order; see the rename entry in [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
+
+Chart pipeline, 2026-11-25/28: branch `chart-pipeline` (merged, PR #16) makes Data Builder and Visualizer share one chart contract, routes chart fixes to their owner and stops repeats; the 2026-11-28 Live round led to a second fix (8 chart kinds, several charts, Verifier no longer judges chart layout). A second user-run Live round comes before the push. Audit handoff for the whole chart work: [AUDIT_HANDOFF_2026-11-28.md](AUDIT_HANDOFF_2026-11-28.md) (also covers Discovery and the single-employee work). Fix list after Live round 3: [AUDIT_FIX_LIST_2026-11-28.md](AUDIT_FIX_LIST_2026-11-28.md); Live rounds 4-15 (results, analysis, fixes and validation, §1-§18): [LIVE_ROUND4_REPORT_2026-11-29.md](LIVE_ROUND4_REPORT_2026-11-29.md). Changes since the token and time audit, for the auditor: [AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md](AUDIT_CHANGES_SINCE_TOKEN_AUDIT_2026-11-29.md). Status, report list and expectations: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md#chart-pipeline-data-builder-and-visualizer-2026-11-25); test command: [TESTING_AND_RAG.md](TESTING_AND_RAG.md#chart-pipeline-checks).
 
 Discovery implementation status, 2026-11-17: phases 0-6 are implemented; T6.4 is done with R1-R7 fixed; T6.5 live runs are in progress (branch `discovery-phases-0-5`, pushed, no PR). Current status: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
 Current results: [DISCOVERY_PHASE6_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE6_OFFLINE_REPORT_2026-11-16.md); T6.4 review: [DISCOVERY_T64_REVIEW_2026-11-16.md](DISCOVERY_T64_REVIEW_2026-11-16.md); T6.5 live runs (in progress): [DISCOVERY_T65_LIVE_REPORT_2026-11-17.md](DISCOVERY_T65_LIVE_REPORT_2026-11-17.md)
 (coverage, scorer and regression fixtures; final-source suite: 487 tests, 483 passed, 4 skipped, no failures/errors),
 [DISCOVERY_PHASE5_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE5_OFFLINE_REPORT_2026-11-16.md)
 (actions, follow-up, UI), [DISCOVERY_PHASE4_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE4_OFFLINE_REPORT_2026-11-16.md)
-(Original integration) and [DISCOVERY_PHASE3_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE3_OFFLINE_REPORT_2026-11-16.md) (the agent).
+(Orchestrator integration) and [DISCOVERY_PHASE3_OFFLINE_REPORT_2026-11-16.md](DISCOVERY_PHASE3_OFFLINE_REPORT_2026-11-16.md) (the agent).
 [The phase 2 report](DISCOVERY_PHASE2_OFFLINE_REPORT_2026-11-16.md) is history; its numbers
 predate the thread-direction fix and the 5 + 5 pool. Scorer gates 1-5 pass; gate 6 retains
 explicit unverified evidence requirements. Scripted judgments are plumbing checks, not
@@ -36,14 +38,14 @@ The v8 changes it builds on:
 - The date range is fixed.
 
 The v7 design it builds on:
-- **Routing.** Original's planning step identifies the subject. The order is `plan()` →
+- **Routing.** Orchestrator's planning step identifies the subject. The order is `plan()` →
   `resolve_subject` → `set_delegations` → Discovery step.
 - **Discovery.** A small class of its own. For a team question it makes a selection call over a
   factual summary, then one judgment call; one schema retry is shared (at most 3 calls).
-- **What reaches the manager.** Original receives nothing from Discovery. Code writes the
+- **What reaches the manager.** Orchestrator receives nothing from Discovery. Code writes the
   pointer and a section with at most 5 findings and template drafts, appended after review
-  and marked as not reviewed. ZeroSugar is unchanged (`review-v8`).
-- **Budget.** Discovery's actual use is refunded, so Original keeps today's budget.
+  and marked as not reviewed. Verifier is unchanged (`review-v8`).
+- **Budget.** Discovery's actual use is refunded, so Orchestrator keeps today's budget.
 - **Dates.** The as-of is the UI's existing `end_date`. A clarification resends the original
   question plus the choice.
 - **Follow-up.** A separate follow-up scope; follow-up is Python code over seeded records.
@@ -68,12 +70,12 @@ Superseded by v8.
 
 Historical Discovery plan v6, 2026-11-15:
 [DISCOVERY_SCOPE_AND_PLAN_v6_2026-11-15.md](DISCOVERY_SCOPE_AND_PLAN_v6_2026-11-15.md).
-Superseded by v7. It raised the run limit for Discovery and let Original cite findings in a
-pointer that ZeroSugar reviewed.
+Superseded by v7. It raised the run limit for Discovery and let Orchestrator cite findings in a
+pointer that Verifier reviewed.
 
 Historical Discovery plan v5, 2026-11-14:
 [DISCOVERY_SCOPE_AND_PLAN_v5_2026-11-14.md](DISCOVERY_SCOPE_AND_PLAN_v5_2026-11-14.md).
-Superseded by v6. It had a separate subject call, typed proposals by Original with a
+Superseded by v6. It had a separate subject call, typed proposals by Orchestrator with a
 code-assigned `origin`, and a budget reserve.
 
 Historical Discovery plan v4, 2026-11-14:
@@ -117,20 +119,20 @@ Human gold v1, frozen 2026-11-03: [GOLD_V1_RECORD.md](GOLD_V1_RECORD.md) records
 and the human/automatic scoring in `score_gold.py`. No model has been run on it.
 [GOLD_CASEBOOK_DRAFT.md](GOLD_CASEBOOK_DRAFT.md) is the working copy.
 
-Consolidated agents, 2026-11-04: Original and ZeroSugar now exist in one version each
-(`agents/original.py`, `agents/zero_sugar.py`); see AGENTS_V8_DESIGN.md section 12 and
+Consolidated agents, 2026-11-04: Orchestrator and Verifier now exist in one version each
+(`agents/orchestrator.py`, `agents/verifier.py`); see AGENTS_V8_DESIGN.md section 12 and
 WORKFLOW_MAP.html. Entries below that name `_v8` files or review-v7 are historical.
 [AUDIT_PROMPTS_V7_VS_CURRENT.md](AUDIT_PROMPTS_V7_VS_CURRENT.md) compares every v7 prompt rule
 with the current prompts and lists the general rules worth restoring (analysis only).
 
-New agent versions, 2026-11-01: [AGENTS_V8_DESIGN.md](AGENTS_V8_DESIGN.md) analyzes Original
-and ZeroSugar in full and documents `OriginalAgentV8` / `ZeroSugarAgentV8` (new files, not the
+New agent versions, 2026-11-01: [AGENTS_V8_DESIGN.md](AGENTS_V8_DESIGN.md) analyzes Orchestrator
+and Verifier in full and documents `OriginalAgentV8` / `ZeroSugarAgentV8` (historical class names; new files, not the
 default; offline tests only, no live call) and the seven changes that need approval.
 
 Current live evidence, 2026-10-31: [RUNS_51_52_ANALYSIS.md](RUNS_51_52_ANALYSIS.md)
 records the 412-test v7 gate and two frozen-code workflows, both partial. It separates
 canonical fidelity and structured-explanation delivery from remaining false reviewer
-claims, Original editing errors and serial administrative-validation limits. See the
+claims, Orchestrator editing errors and serial administrative-validation limits. See the
 [implementation](UPDATE_2026-10-31_V7.md) for exact contracts and bounded recovery.
 [AUDIT_RUNS_51_52_REASONING_VS_SYSTEM.md](AUDIT_RUNS_51_52_REASONING_VS_SYSTEM.md) (2026-11-01)
 separates model reasoning errors from Echo system errors in that pair and proposes P1-P3
@@ -177,7 +179,7 @@ Current update, 2026-10-31:
 the issue-linked safety-veto policy, review-v6/source-facts-v6 compatibility, local
 verification, four-draft offline measurement, audit count correction and pending live
 criteria. Runtime sources include review_delivery.py, content.py, runtime.py,
-zero_sugar.py, original.py, findings.py, grounding.py and capture/resume snapshots.
+verifier.py, orchestrator.py, findings.py, grounding.py and capture/resume snapshots.
 Historical audit proposals below retain their original dated status; the new update
 states which changes are now implemented. No live model calls are included.
 
@@ -186,7 +188,7 @@ Current delivery update, 2026-10-29:
 A7/A6 scope, A19/A8/A18/A17 repairs and A20-A22. The latest section records the 365-test
 release gate and Gemini/Luna runs 43-45, distinguishing delivery recovery from answer
 acceptance and noting which live cases were not triggered. Current delivery sources are
-content.py, grounding.py, original.py, runtime.py, validation.py and zero_sugar.py;
+content.py, grounding.py, orchestrator.py, runtime.py, validation.py and verifier.py;
 checkpoint identity remains strict. A3-A5/A9-A10/A13 remain separate follow-up work.
 
 Historical delivery update, 2026-10-28:
@@ -198,7 +200,7 @@ work; A8 was later implemented as recorded above.
 
 Current update, 2026-10-28: [C1_RELIABILITY_UPDATE.md](C1_RELIABILITY_UPDATE.md) is the
 current shared delivery/recovery guide. It supersedes the older descriptions of generated
-quote fields, full answer regeneration and phase-only Original recovery for newly created
+quote fields, full answer regeneration and phase-only Orchestrator recovery for newly created
 workflow checkpoints. Existing historical sections below retain their dated meaning.
 No C2/C4, tests, builds, APIs or publication were included in this implementation.
 
@@ -240,12 +242,12 @@ additional runtime policy or a benchmark. No new provider request was made for t
 | [SOURCE_GROUNDING.md](SOURCE_GROUNDING.md) | Source-bound numeric facts, cited synthesis, literal examples, v2 presentation and v1 replay compatibility. |
 | [TESTING_AND_RAG.md](TESTING_AND_RAG.md) | Offline checks, provider probes, live evaluation, pacing and retrieval inspection. Latest suite result is dated there; a test count is not classifier accuracy. |
 | [REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md) | Historical classroom comparison with current implementation corrections. Historical source-review dates are distinct from the current documentation review. |
-| [AUDIT_2026-10-28.md](AUDIT_2026-10-28.md) | Dated engineering-process audit with a line-level read of ZeroSugar and Original, the two structural loops, backend actionables and the out-of-scope UI surface. Not a runtime contract and not a quality benchmark. |
+| [AUDIT_2026-10-28.md](AUDIT_2026-10-28.md) | Dated engineering-process audit with a line-level read of Verifier and Orchestrator, the two structural loops, backend actionables and the out-of-scope UI surface. Not a runtime contract and not a quality benchmark. |
 | [AUDIT_2026-10-29.md](AUDIT_2026-10-29.md) | Dated delivery diagnosis of live runs 39 and 40, read beside the 28 audit without modifying it: the rule separating system defects from model behaviour, findings P0-6/P1-11/P1-12, actionables A17-A19 and the gated plan. Addendum A audits 41/42 and actionables A20-A22. Addendum B records implementation and runs 43-45, including which behaviors were verified offline versus live and the answer-quality limits. Not a runtime contract or quality benchmark. |
 | [AUDIT_2026-10-30.md](AUDIT_2026-10-30.md) | Dated continuation read beside the 29 audit without modifying it: corrections to that record, the per-draft evidence for runs 43-45, verification of the reported results, observations 19-30 separating system, model and reviewer, the release and limitation defects, the A8 measurement status and the decision register. Not a runtime contract or quality benchmark. |
 | [AUDIT_2026-10-31.md](AUDIT_2026-10-31.md) | Dated continuation read beside the 30 audit: corrections to the 46-48 record, verification of the Gemini 48 and Luna 47 results, observations 32-48 (the excerpt rejection with no item index, the `SENTIMENT1` contract trap, the stall rule counting different submissions as repetitions, the safety gate that withheld 11 supported findings, repair content loss and duplicate-ID rejections), the token measurements and proposed A23-A31. Addendum E, appended without editing Addendum D, audits runs 49-50 and files observations 49-61 (the duplicate-refinement rejection, the two-call completeness response and its guard, one-character rationales, the repeated limits paragraph and excerpt, and the diagnostics that did or did not act), with proposed A32-A38. Addendum F reviews the 49-50 remediation plan, files observation 62 (two of thirteen labels swapped in draft 3, which completeness accepted with score 3) and proposes A39-A46, leaving A43, A45 and A46 open. Nothing in it is approved or implemented. Not a runtime contract or quality benchmark. |
 | [UPDATE_PLAN_2026-10-30.md](UPDATE_PLAN_2026-10-30.md) | Authorized system update after contrasting Addendum C with runs 44/45: complete repair assessments, correction/content identity, honest partial-result presentation, bounded excerpt rendering, reviewer evaluation and A8 measurement. Includes evidence refinements and an explicit acceptance-policy boundary. Implemented system scope; 371 local tests and fresh Gemini 46/Luna 47 evaluations recorded in the delivery history. Neither live answer was fully accepted. |
-| [GEMINI42_EVENT_TRACE.md](GEMINI42_EVENT_TRACE.md) | Detailed run-42 event reconstruction: Original/Vanilla/ZeroSugar call sequence, ZeroSugar inputs and tool outputs, citations per finding, rejected fields, retry feedback and release outcome. Read with the raw private exchange log for full payloads; the trace includes only the two excerpts needed to audit the citation mismatch, not the full comment set. |
+| [GEMINI42_EVENT_TRACE.md](GEMINI42_EVENT_TRACE.md) | Detailed run-42 event reconstruction: Orchestrator/Text Builder/Verifier call sequence, Verifier inputs and tool outputs, citations per finding, rejected fields, retry feedback and release outcome. Read with the raw private exchange log for full payloads; the trace includes only the two excerpts needed to audit the citation mismatch, not the full comment set. |
 | [Dataset README](../files_update/README.md) | Synthetic source definitions, periods, denominators and privacy assumptions; runtime behavior belongs to the code and application guides. |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Attribution and reproduced license text. Preserve notices; do not rewrite them as project status. Reviewed without changing the license. |
 
@@ -256,7 +258,7 @@ additional runtime policy or a benchmark. No new provider request was made for t
 | [connections.json](connections.json) and [connections.py](agents/connections.py) | Shared settings template and automatic loading of a complete Git-ignored `connections.private.json` when present. Private resource endpoints/deployments stay in that local copy; explicit other `--connections` files take precedence. Only key values come from process variables or ignored `.env`. |
 | [.env.example](.env.example) | Empty key-name template; never actual credentials. |
 | [policies.py](agents/policies.py) | Six common rules composed into analysis/model calls. This is the executable policy source, separate from coding-assistant guidance. |
-| [Original](agents/original.py), [Cherry](agents/cherry.py), [Vanilla](agents/vanilla.py), [Lime](agents/lime.py), [ZeroSugar](agents/zero_sugar.py) | Role-specific prompts, tools and call paths. Shared rules do not transfer SQL, classification or verification ownership. |
+| [Orchestrator](agents/orchestrator.py), [Data Builder](agents/data_builder.py), [Text Builder](agents/text_builder.py), [Visualizer](agents/visualizer.py), [Verifier](agents/verifier.py) | Role-specific prompts, tools and call paths. Shared rules do not transfer SQL, classification or verification ownership. |
 | [run_agent.py](run_agent.py), [runtime.py](agents/runtime.py), [data_access.py](agents/data_access.py), [grounding.py](agents/grounding.py) | CLI scope/options, execution, source restrictions and deterministic checks. Code is authoritative when prose disagrees. |
 
 ## Local background and historical drafts
@@ -275,7 +277,7 @@ them or approve their proposals.
 ## Reasoned actions and review simplification after run twenty-three (2026-10-27)
 
 The [current workflow](WORKFLOW_RELIABILITY.md#reasoned-actions-and-review-simplification-after-run-twenty-three-2026-10-27)
-records the mandatory reasoned action for Original and a support-only contextual policy
+records the mandatory reasoned action for Orchestrator and a support-only contextual policy
 correction, separate from user-requested completeness. Context, roles, source grounding,
 README and testing guide are aligned. Novel action ideas remain proposals; objective
 gates and prior artifacts remain. The [88 focused checks](TESTING_AND_RAG.md#reasoned-actions-and-review-simplification-after-run-twenty-three-2026-10-27)
@@ -323,8 +325,8 @@ without execution. No tests, provider calls, commit or GitHub publication.
 The [run-sixteen follow-up](WORKFLOW_RELIABILITY.md#sentiment-and-correction-grounding-after-run-sixteen-2026-10-26)
 adds shared versioned definitions in `agents/sentiment_rubric.py`, stored v2 rubric identity,
 v1 replay, literal request grounding for new omissions, retained correction excerpts and
-full released-group comment/label input to support review. Original's existing challenge
-path and ZeroSugar's existing reassessment lifecycle remain responsible for judging
+full released-group comment/label input to support review. Orchestrator's existing challenge
+path and Verifier's existing reassessment lifecycle remain responsible for judging
 corrections. Counts-only coverage diagnostics and existing privacy/input-size bounds
 apply; no new roles, provider settings or budgets. Guides and project context are aligned.
 The user requested no tests or GitHub push; validation and live quality remain pending.
@@ -335,9 +337,9 @@ Run sixteen is retained evidence for the preceding version.
 The [recovery contract](WORKFLOW_RELIABILITY.md#review-recovery-after-run-fifteen-2026-10-26)
 covers four total drafts with early stopping and unchanged shared budgets, optional
 annotation normalization, conservative correction retention, justified
-withdrawal of false omissions, and repair-only handoff after incomplete support. Original
+withdrawal of false omissions, and repair-only handoff after incomplete support. Orchestrator
 still requires both reviews before acceptance. Completeness sees trusted scope/team
-context; Cherry/Vanilla retain it from ScopedData. Prompts distinguish examples from
+context; Data Builder/Text Builder retain it from ScopedData. Prompts distinguish examples from
 category totals. Context, roles, source contract, READMEs, testing and project guidance
 are aligned. Source versions, provider settings, budgets and UI remain unchanged. This
 update is local, without GitHub publication or a new live test.
@@ -345,7 +347,7 @@ update is local, without GitHub publication or a new live test.
 ## Current field-diagnostic follow-up (2026-10-26)
 
 The [diagnostic contract](WORKFLOW_RELIABILITY.md#field-error-diagnostics-follow-up-2026-10-26)
-updates validation.py, ZeroSugar field checks/repair records and focused regressions.
+updates validation.py, Verifier field checks/repair records and focused regressions.
 Current guides/context are aligned; source versions, semantics, roles, UI and provider
 settings remain unchanged by this follow-up. Preserve run fourteen as observed evidence.
 

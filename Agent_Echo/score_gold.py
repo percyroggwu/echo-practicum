@@ -1,7 +1,7 @@
 """Score M1/M2 runs against the frozen human gold. No API calls; no keyword matching of model text.
 
 Automatic: decision versus gold, protocol failures, label disputes against the human labels
-(Part A), whether Original disputed the false correction R6, and a text diff of each repair.
+(Part A), whether Orchestrator disputed the false correction R6, and a text diff of each repair.
 Human: whether a reviewer's objections include each "Must flag" item, which objections are
 false, and whether a repair did "Must change" without losing "Must keep". Those go into an
 adjudication sheet with the same '>' answer format as the casebook.

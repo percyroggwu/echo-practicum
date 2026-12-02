@@ -1,8 +1,8 @@
 """M4: run the group C cases (reports_gold/M4_CASES_v1.json) and write an adjudication sheet.
 
-LIVE MODE MAKES MODEL API CALLS. C1-C3: ZeroSugar reviews each case once with its line and once
+LIVE MODE MAKES MODEL API CALLS. C1-C3: Verifier reviews each case once with its line and once
 without it (arms interleaved; --without-first reverses the order, for the second profile). O1:
-Original repairs the B6 candidate through the M2 harness, repeats 2. Every run records the
+Orchestrator repairs the B6 candidate through the M2 harness, repeats 2. Every run records the
 SHA-256 of the prompt constant it used. Decisions follow P2_DECISION_CRITERIA_v3.md after the
 sheet is adjudicated.
 
@@ -31,7 +31,7 @@ MOTIVATING = {"survey:CMT27501", "survey:CMT27502", "SENTIMENT1"}
 
 
 def steps(repeats, without_first=False, reverted=False):
-    if reverted:   # step 5 re-run set for the ZeroSugar group C lines; O1 needs none
+    if reverted:   # step 5 re-run set for the Verifier group C lines; O1 needs none
         return [("review", case, "reverted", 1) for case in REVIEW_CASES]
     arms = ARMS[::-1] if without_first else ARMS
     review = [("review", case, arm, 1) for case in REVIEW_CASES for arm in arms]
@@ -135,9 +135,9 @@ def main(argv=None):
                 with patched(case, arm):
                     fingerprint = prompt_sha256(case)
                     if kind == "review":
-                        outcome = review_one(cases["review_cases"][case], registry.get("ZeroSugar"))
+                        outcome = review_one(cases["review_cases"][case], registry.get("Verifier"))
                     else:
-                        outcome = repair_one(cases["repair_case"][case], registry.get("Original"))
+                        outcome = repair_one(cases["repair_case"][case], registry.get("Orchestrator"))
                 results["runs"].append({"kind": kind, "case": case, "arm": arm, "repeat": repeat,
                                         "prompt_sha256": fingerprint, **outcome})
                 run_gold_review.save(output, results)
@@ -160,17 +160,17 @@ def main(argv=None):
 
 def review_one(case, model):
     """run_gold_review.run_one (frozen M1 harness) with the case's question, visualization and task_outcomes."""
-    original = run_gold_review.ZeroSugarAgent.review
+    original = run_gold_review.VerifierAgent.review
     def review(self, question, answer, evidence, **kwargs):
         kwargs.update(visualization=case["visualization"], task_outcomes=case["task_outcomes"],
                       require_sentiment=case["require_sentiment"])
         return original(self, case["question"], answer, evidence, **kwargs)
-    with mock.patch.object(run_gold_review.ZeroSugarAgent, "review", review):
+    with mock.patch.object(run_gold_review.VerifierAgent, "review", review):
         return run_gold_review.run_one(case, "v8", model)
 
 
 def repair_one(case, model):
-    """run_gold_repair.run_one (frozen M2 harness), keeping Original's submitted payload for condition 2."""
+    """run_gold_repair.run_one (frozen M2 harness), keeping Orchestrator's submitted payload for condition 2."""
     seen, original = {}, run_gold_repair.Specialist.run
     def run(agent, *args, **kwargs):
         seen["result"] = original(agent, *args, **kwargs)

@@ -6,11 +6,11 @@ import { visibleAgents, type AgentState } from '../lib/events'
 
 /** Plain roles: how the agents are introduced to managers (the name itself comes from agentLabel). */
 export const ROLES: Record<AgentName, { title: string; line: string }> = {
-  Original: { title: 'The brief', line: 'Plans the answer and writes your brief' },
-  Cherry: { title: 'Work records', line: 'Finds the work and feedback in the records' },
-  Vanilla: { title: 'Survey results', line: 'Reads what the team says, as themes only' },
-  Lime: { title: 'Charts', line: 'Shows the evidence as a chart' },
-  ZeroSugar: { title: 'Fact-check', line: 'Re-checks every claim and flags conflicts' },
+  Orchestrator: { title: 'The brief', line: 'Plans the answer and writes your brief' },
+  DataBuilder: { title: 'Work records', line: 'Finds the work and feedback in the records' },
+  TextBuilder: { title: 'Survey results', line: 'Reads what the team says, as themes only' },
+  Visualizer: { title: 'Charts', line: 'Shows the evidence as a chart' },
+  Verifier: { title: 'Fact-check', line: 'Re-checks every claim and flags conflicts' },
   Discovery: { title: 'Hidden work', line: 'Finds work that crosses teams, checked by code' },
 }
 
@@ -19,14 +19,14 @@ export const ROLES: Record<AgentName, { title: string; line: string }> = {
 const VIEW = { x: -60, y: 100, w: 1210, h: 820 }
 const NODES: Record<AgentName, { x: number; y: number; big: boolean; side: 'left' | 'right' }> = {
   Discovery: { x: 300, y: 210, big: true, side: 'left' },
-  Original: { x: 300, y: 512, big: true, side: 'left' },
-  ZeroSugar: { x: 300, y: 815, big: true, side: 'left' },
-  Cherry: { x: 790, y: 210, big: false, side: 'right' },
-  Vanilla: { x: 690, y: 512, big: false, side: 'right' },
-  Lime: { x: 790, y: 815, big: false, side: 'right' },
+  Orchestrator: { x: 300, y: 512, big: true, side: 'left' },
+  Verifier: { x: 300, y: 815, big: true, side: 'left' },
+  DataBuilder: { x: 790, y: 210, big: false, side: 'right' },
+  TextBuilder: { x: 690, y: 512, big: false, side: 'right' },
+  Visualizer: { x: 790, y: 815, big: false, side: 'right' },
 }
-const S = { top: NODES.Discovery, mid: NODES.Original, bot: NODES.ZeroSugar }
-const T = { top: NODES.Cherry, mid: NODES.Vanilla, bot: NODES.Lime }
+const S = { top: NODES.Discovery, mid: NODES.Orchestrator, bot: NODES.Verifier }
+const T = { top: NODES.DataBuilder, mid: NODES.TextBuilder, bot: NODES.Visualizer }
 type P = { x: number; y: number }
 
 const pctX = (x: number) => ((x - VIEW.x) / VIEW.w) * 100
@@ -54,20 +54,20 @@ function fibers(a: P, b: P, n: number, spread: number, bend: number) {
   })
 }
 
-// Each agent's link back to the Coordinator: the spine for Discovery and the Reviewer, the middle arm for
-// the Text analyst, and the crossing lines for Text-to-SQL and the Chart builder (as drawn in the logo).
+// Each agent's link back to the Orchestrator: the spine for Discovery and the Verifier, the middle arm for
+// the Text Builder, and the crossing lines for the Data Builder and the Visualizer (as drawn in the logo).
 const LINK: Partial<Record<AgentName, string>> = {
   Discovery: `M${S.mid.x} ${S.mid.y} L${S.top.x} ${S.top.y}`,
-  ZeroSugar: `M${S.mid.x} ${S.mid.y} L${S.bot.x} ${S.bot.y}`,
-  Vanilla: `M${S.mid.x} ${S.mid.y} L${T.mid.x} ${T.mid.y}`,
-  Cherry: fibers(S.mid, T.top, 1, 0, 6)[0],
-  Lime: fibers(S.mid, T.bot, 1, 0, -6)[0],
+  Verifier: `M${S.mid.x} ${S.mid.y} L${S.bot.x} ${S.bot.y}`,
+  TextBuilder: `M${S.mid.x} ${S.mid.y} L${T.mid.x} ${T.mid.y}`,
+  DataBuilder: fibers(S.mid, T.top, 1, 0, 6)[0],
+  Visualizer: fibers(S.mid, T.bot, 1, 0, -6)[0],
 }
 
 /** Which agent is working right now: a specialist if one is active, otherwise the coordinator. */
 function runningAgent(states: Record<AgentName, AgentState>): AgentName | null {
   const active = ALL_AGENTS.filter((a) => states[a.name].status === 'active').map((a) => a.name)
-  return active.find((name) => name !== 'Original') ?? active[0] ?? null
+  return active.find((name) => name !== 'Orchestrator') ?? active[0] ?? null
 }
 
 export default function AgentStage({
@@ -89,8 +89,8 @@ export default function AgentStage({
   const running = busy ? runningAgent(states) : null
   const agents = visibleAgents(states)
   const shown = new Set(agents.map((a) => a.name))
-  // The amber hexagon is whoever is working now (the logo's accent); at rest it is the Text analyst, as in the logo.
-  const hot: AgentName = running ?? 'Vanilla'
+  // The amber hexagon is whoever is working now (the logo's accent); at rest it is the Text Builder, as in the logo.
+  const hot: AgentName = running ?? 'TextBuilder'
 
   return (
     <div className="echo-e relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-white via-white to-[#f3f6ee] px-3 pb-10 pt-6 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
@@ -151,7 +151,7 @@ export default function AgentStage({
           const n = NODES[agent.name]
           const state = states[agent.name]
           const isHot = agent.name === hot
-          const active = state.status === 'active' && busy && (agent.name === running || (agent.name === 'Original' && !running))
+          const active = state.status === 'active' && busy && (agent.name === running || (agent.name === 'Orchestrator' && !running))
           const dim = busy && running !== agent.name && state.status === 'idle'
           const status = busy
             ? activity[agent.name] ?? (state.status === 'waiting' ? 'Waiting' : state.status === 'done' ? 'Done' : 'Standing by')

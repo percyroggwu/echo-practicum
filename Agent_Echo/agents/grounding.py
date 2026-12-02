@@ -72,7 +72,7 @@ class FactCatalog:
             rows = source.get("rows")
             if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
                 continue
-            if source.get("producer") != "Cherry" and source.get("kind") != "survey_sentiment":
+            if source.get("producer") != "DataBuilder" and source.get("kind") != "survey_sentiment":
                 continue
             refs = [key]
             semantics = "catalog metric" if source.get("metric_id") else \
@@ -150,7 +150,7 @@ class FactCatalog:
 
     def bind_classification_display(self, payload, role):
         """Use source records for the classification display, never reconstructed labels."""
-        if role == 'Original' and isinstance(payload.get('fact_ids'), list):
+        if role == 'Orchestrator' and isinstance(payload.get('fact_ids'), list):
             payload['fact_ids'] = list(dict.fromkeys([*payload['fact_ids'], *self.classification_fact_ids]))
         return payload
 
@@ -332,8 +332,8 @@ def render_answer(payload, catalog, role, version=GROUNDING_VERSION, normalizati
     legacy = version == "source-facts-v1"
     review_signals = version in {"source-facts-v3", "source-facts-v4", "source-facts-v5", "source-facts-v6", "source-facts-v7"}
     normalizations = normalizations if normalizations is not None else []
-    if role not in {"Original", "Cherry", "Vanilla"}:
-        fail("answer_role", "role", "Only Original, Cherry and Vanilla use this answer contract.")
+    if role not in {"Orchestrator", "DataBuilder", "TextBuilder"}:
+        fail("answer_role", "role", "Only Orchestrator, Data Builder and Text Builder use this answer contract.")
     if not isinstance(payload, dict) or set(payload) != {"fact_ids", "interpretations", "proposals"}:
         required = {"fact_ids", "interpretations", "proposals"}
         fail("answer_fields", "answer", "Return fact_ids, interpretations and proposals only.",
@@ -345,7 +345,7 @@ def render_answer(payload, catalog, role, version=GROUNDING_VERSION, normalizati
              local_details={"expected_type": "list", **minimal_value(chosen)})
     if len(chosen) > FACT_ID_LIMIT:
         # Medium Luna 9: code adds the classification display facts, so "at most 24" was wrong for a list of 24.
-        added = len(set(catalog.classification_fact_ids)) if role == "Original" else 0
+        added = len(set(catalog.classification_fact_ids)) if role == "Orchestrator" else 0
         fail("fact_ids_count", "fact_ids", f"Select at most {max(0, FACT_ID_LIMIT - added)} fact IDs" +
              (f"; code adds the {added} classification display facts to reach the limit of {FACT_ID_LIMIT}." if added else "."),
              expected_count=max(0, FACT_ID_LIMIT - added), actual_count=len(chosen) - added, display_fact_count=added)
@@ -365,10 +365,10 @@ def render_answer(payload, catalog, role, version=GROUNDING_VERSION, normalizati
     for key in dict.fromkeys(chosen):
         fact = catalog.facts[key]
         sources = [catalog.sources[k] for k in fact["citation_ids"]]
-        if role == "Cherry" and any(s.get("producer") != "Cherry" for s in sources):
-            fail("fact_role", "fact_ids", "Cherry may select only its numeric source facts.")
-        if role == "Vanilla" and any(s.get("producer") == "Cherry" for s in sources):
-            fail("fact_role", "fact_ids", "Vanilla may select text or sentiment sources, not Cherry's SQL facts.")
+        if role == "DataBuilder" and any(s.get("producer") != "DataBuilder" for s in sources):
+            fail("fact_role", "fact_ids", "Data Builder may select only its numeric source facts.")
+        if role == "TextBuilder" and any(s.get("producer") == "DataBuilder" for s in sources):
+            fail("fact_role", "fact_ids", "Text Builder may select text or sentiment sources, not Data Builder's SQL facts.")
         if not legacy and fact["kind"] == "observed" and set(fact["citation_ids"]).issubset(covered):
             continue
         claims.append({**fact, "validation": "source_reproducible"})
@@ -380,8 +380,8 @@ def render_answer(payload, catalog, role, version=GROUNDING_VERSION, normalizati
         if len(items) > NARRATIVE_LIMIT:
             fail("narrative_count", kind, "A narrative list may contain at most 12 items.",
                   expected_count=NARRATIVE_LIMIT, actual_count=len(items))
-        if role == "Cherry" and items:
-            fail("narrative_role", kind, "Cherry selects numeric facts only; this narrative list must be empty.",
+        if role == "DataBuilder" and items:
+            fail("narrative_role", kind, "Data Builder selects numeric facts only; this narrative list must be empty.",
                  expected_count=0, actual_count=len(items))
         for index, item in enumerate(items):
             path = kind + f"[{index}]"
@@ -511,10 +511,10 @@ def audit_claims(claims, answer, catalog, grounding=None):
     if "\n\n".join(c.get("text", "") for c in claims) != answer:
         issues.append("Answer text differs from its source-bound claims.")
     try:
-        if not grounding or grounding.get("version") not in GROUNDING_VERSIONS or grounding.get("role") not in {"Original", "Cherry", "Vanilla"}:
+        if not grounding or grounding.get("version") not in GROUNDING_VERSIONS or grounding.get("role") not in {"Orchestrator", "DataBuilder", "TextBuilder"}:
             raise ValueError("Missing grounded answer contract.")
         expected_text, expected_claims = render_answer(grounding["payload"], catalog, grounding["role"], grounding["version"])
-        if grounding['version'] == 'source-facts-v7' and grounding['role'] == 'Original' and not set(catalog.classification_fact_ids).issubset(grounding['payload']['fact_ids']):
+        if grounding['version'] == 'source-facts-v7' and grounding['role'] == 'Orchestrator' and not set(catalog.classification_fact_ids).issubset(grounding['payload']['fact_ids']):
             issues.append('Canonical per-comment classification display is missing.')
         if answer != expected_text or claims != expected_claims:
             issues.append("Answer/claims differ from the controlled renderer output.")

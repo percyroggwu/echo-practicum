@@ -6,14 +6,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from agents import AccessScope, OriginalAgent
-from agents.cherry import CherryAgent
+from agents import AccessScope, OrchestratorAgent
+from agents.data_builder import DataBuilderAgent
 from agents.execution_log import RunLog
 from agents.model import ModelTurn
 from agents.runtime import RunBudget
-from agents.vanilla import VanillaAgent, validate_sentiment_labels
+from agents.text_builder import TextBuilderAgent, validate_sentiment_labels
 from agents.validation import ValidationError
-from agents.zero_sugar import ZeroSugarAgent, DIMENSIONS
+from agents.verifier import VerifierAgent, DIMENSIONS
 from test_agents import live_fixture, SequenceModel, tool_turn
 from test_flow_improvements import ReviewModel
 
@@ -44,8 +44,8 @@ class GroundedSequenceModel(SequenceModel):
         turn = super().respond(instructions, history, tools, require_tool)
         if not turn.calls:
             return live_fixture(select_tables(instructions), instructions, history, tools)
-        if len(turn.calls) == 1 and turn.calls[0].name == "ask_cherry":
-            return tool_turn("ask_cherry", {**json.loads(turn.calls[0].arguments), "task_type": "numeric"})
+        if len(turn.calls) == 1 and turn.calls[0].name == "ask_data_builder":
+            return tool_turn("ask_data_builder", {**json.loads(turn.calls[0].arguments), "task_type": "numeric"})
         return turn
 
 
@@ -61,7 +61,7 @@ class NumericRepairs(unittest.TestCase):
             backend.close()
         self.assertEqual(len(dimensions), 6)
         for count in (1, 6):
-            child = CherryAgent(DATABASE, SCOPE, None)
+            child = DataBuilderAgent(DATABASE, SCOPE, None)
             try:
                 child.required_metrics = requests(*dimensions[:count])
                 self.assertTrue(child.has_pending_work([]))
@@ -73,12 +73,12 @@ class NumericRepairs(unittest.TestCase):
             finally:
                 child.close()
 
-    def test_repeated_tool_does_not_close_cherry_while_another_dimension_is_pending(self):
+    def test_repeated_tool_does_not_close_data_builder_while_another_dimension_is_pending(self):
         model = SequenceModel([tool_turn("run_metric", {"metric": "survey_trend", "dimension": "Recognition"}),
             tool_turn("run_metric", {"metric": "survey_trend", "dimension": "Recognition"}, "repeat"),
             tool_turn("run_metric", {"metric": "survey_trend", "dimension": "Manager support"}, "support"),
             ModelTurn(text="Both dimensions are now covered [SQL1] [SQL2].")])
-        child = CherryAgent(DATABASE, SCOPE, model, "offline-unit-test")
+        child = DataBuilderAgent(DATABASE, SCOPE, model, "offline-unit-test")
         self.addCleanup(child.close)
         child.required_metrics = requests("Recognition", "Manager support")
         result = child.run("Compare both dimensions.")
@@ -109,7 +109,7 @@ class SentimentRepairs(unittest.TestCase):
         bad[2]["quote"] = "invented private text"
         model = SequenceModel([tool_turn("submit_sentiment_batch", {"labels": bad}),
                                tool_turn("submit_sentiment_batch", {"labels": [labels[2]]}, "repair")])
-        agent = VanillaAgent(DATABASE, SCOPE, model, "offline-unit-test")
+        agent = TextBuilderAgent(DATABASE, SCOPE, model, "offline-unit-test")
         self.addCleanup(agent.close)
         agent.sentiment_documents = docs
         agent.budget = RunBudget()

@@ -20,7 +20,7 @@ type SentimentReport = {
   note: string
 }
 
-/** Stacked percentages per team/date from Vanilla's systematic sentiment classification. */
+/** Stacked percentages per team/date from Text Builder's systematic sentiment classification. */
 export default function Sentiment({ reports }: { reports: Record<string, unknown> }) {
   return (
     <div className="space-y-6">

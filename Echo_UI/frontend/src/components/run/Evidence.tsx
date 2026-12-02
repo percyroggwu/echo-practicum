@@ -113,7 +113,7 @@ export default function EvidenceList({ evidence }: { evidence: Evidence[] }) {
       {sql.length > 0 && (
         <section className="space-y-4">
           <h4 className="flex items-center gap-2 text-sm font-semibold">
-            <Database className="size-4 text-[var(--color-cherry)]" /> SQL evidence ({sql.length})
+            <Database className="size-4 text-[var(--color-data-builder)]" /> SQL evidence ({sql.length})
           </h4>
           {sql.map((item) => (
             <div key={item.citation_id} id={`ev-${item.citation_id}`}>
@@ -126,7 +126,7 @@ export default function EvidenceList({ evidence }: { evidence: Evidence[] }) {
       {text.length > 0 && (
         <section className="space-y-3">
           <h4 className="flex items-center gap-2 text-sm font-semibold">
-            <MessageSquareQuote className="size-4 text-[var(--color-vanilla)]" /> Anonymous comments ({text.length})
+            <MessageSquareQuote className="size-4 text-[var(--color-text-builder)]" /> Anonymous comments ({text.length})
           </h4>
           <div className="grid gap-3 md:grid-cols-2">
             {text.map((item) => (

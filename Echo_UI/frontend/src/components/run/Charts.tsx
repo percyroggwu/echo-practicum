@@ -411,13 +411,13 @@ export default function Charts({ artifact, runId }: { artifact: Artifact }  & { 
   if (!charts.length)
     return (
       <Empty icon={BarChart3} title="No chart for this answer">
-        {artifact.visualization?.reason || 'Lime only draws charts that are directly supported by numeric evidence.'}
+        {artifact.visualization?.reason || 'Visualizer only draws charts that are directly supported by numeric evidence.'}
       </Empty>
     )
 
   return (
     <div className="space-y-6">
-      {artifact.visualization?.reason && <p className="text-sm text-slate-500">Lime: {artifact.visualization.reason}</p>}
+      {artifact.visualization?.reason && <p className="text-sm text-slate-500">Visualizer: {artifact.visualization.reason}</p>}
       {charts.map((spec, i) => {
         const source = evidence.find((e) => e.citation_id === spec.source_id)
         const file = files.find((f) => f.source_id === spec.source_id) ?? files[i]
