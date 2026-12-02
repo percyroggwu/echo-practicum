@@ -32,7 +32,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "data" / "echo_discovery_v1.db"
 KEY = ROOT.parent / "files_discovery_v1_private" / "QA_discovery_v1_answer_key.csv"
-PLAN = ROOT / "DISCOVERY_SCOPE_AND_PLAN_v10_2026-11-15.md"
+PLAN = ROOT / "DISCOVERY_PLAN.md"  # plan v10, 2026-11-15
 FOCUSED = ("test_discovery_access.py", "test_discovery_subject.py",
            "test_discovery_signals.py", "test_discovery_prefilter.py",
            "test_discovery_phase2_boundaries.py", "test_discovery_phase3.py",
