@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { ArrowRight, Check, PanelLeftClose, PanelLeftOpen, CalendarCheck, ChevronDown, ChevronUp, CalendarPlus, Handshake, House, WandSparkles, History, LoaderCircle, Mail, MessagesSquare, Plus, Presentation, LogOut, Moon, Newspaper, PanelLeft, ShieldAlert, Sparkles, Square, Sun, Trash2, Users, Wrench, X, CircleAlert, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
+import { ArrowRight, PanelLeftClose, PanelLeftOpen, CalendarCheck, ChevronDown, ChevronUp, CalendarPlus, Handshake, House, WandSparkles, History, LoaderCircle, Mail, MessagesSquare, Plus, Presentation, LogOut, Moon, Newspaper, PanelLeft, ShieldAlert, Sparkles, Square, Sun, Trash2, Users, Wrench, X, CircleAlert, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTheme } from '../components/Layout'
@@ -17,7 +17,7 @@ import ClarificationCard from './ClarificationCard'
 import { agentStates, useRunEvents, visibleAgents, type AgentState } from '../lib/events'
 import { SERIES_COLORS, type AgentName } from '../lib/agents'
 import { useAsync } from '../lib/useAsync'
-import AgentStage from './AgentStage'
+import AgentStage, { AgentStageMini } from './AgentStage'
 import { agentActivity } from './AgentStrip'
 import Brief, { BriefPending } from './Brief'
 import { ASSUMED_HOURLY_COST, FTE_QUARTER_HOURS, TAGLINE, Tiles, dollars, planFrom, type AnswerPlan } from './visual'
@@ -414,7 +414,7 @@ function AskHero({ on, firstName, children }: { on: boolean; firstName: string; 
 
 /** Answer pages: the question in a green banner, the agents' progress while Echo works, and the follow-up box once it's done. */
 function AnswerBand({
-  team, question, index, total, busy, preparing = false, headline, states, activity, mapOpen, onMap, onNew, onPresent, onStop, tipsOpen, onTips, children,
+  team, question, index, total, busy, preparing = false, headline, states, mapOpen, onMap, onNew, onPresent, onStop, tipsOpen, onTips, children,
 }: {
   team: string
   question: string
@@ -424,7 +424,6 @@ function AnswerBand({
   preparing?: boolean
   headline: string
   states: Record<AgentName, AgentState>
-  activity: Partial<Record<AgentName, string>>
   mapOpen: boolean
   onMap: () => void
   onNew: () => void
@@ -437,7 +436,6 @@ function AnswerBand({
   // Discovery joins the five once the run's events name it.
   const shown = visibleAgents(states)
   const finished = shown.filter((a) => states[a.name].status === 'done').length
-  const reached = Math.max(0, ...shown.map((a, i) => (states[a.name].status === 'idle' ? -1 : i)))
   const light = 'inline-flex items-center gap-1.5 rounded-xl border border-white/30 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 disabled:opacity-50'
   return (
     <section className="ask-hero relative overflow-hidden rounded-3xl px-5 pb-5 pt-5 text-white sm:px-7 sm:pt-6">
@@ -449,7 +447,7 @@ function AnswerBand({
           <div className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#c8d3a8]">
             Question {index} of {total} · {team}
           </div>
-          <h1 className={clsx('mt-1.5 max-w-4xl font-display font-semibold leading-tight tracking-tight', question.length > 120 ? 'text-lg sm:text-xl' : 'text-2xl sm:text-[28px]')}>{question}</h1>
+          <h1 title={question} className={clsx('mt-1.5 max-w-4xl font-display font-semibold leading-tight tracking-tight line-clamp-2', question.length > 120 ? 'text-lg sm:text-xl' : 'text-2xl sm:text-[28px]')}>{question}</h1>
         </div>
         <div className="order-last flex shrink-0 flex-wrap gap-2 md:order-none">
           {busy ? (
@@ -490,38 +488,19 @@ function AnswerBand({
           </button>
         </span>
       </div>
-      {busy ? (
-        <div className="relative mt-5 hidden justify-between px-2 sm:flex">
-          <span className="absolute top-[19px] h-[3px] rounded-full bg-white/20" style={{ left: `${50 / shown.length}%`, right: `${50 / shown.length}%` }} aria-hidden />
-          <span className="absolute top-[19px] h-[3px] rounded-full bg-[#e8efd6] transition-[width] duration-700" style={{ left: `${50 / shown.length}%`, width: `${(reached * 100) / shown.length}%` }} aria-hidden />
-          {shown.map((a) => {
-            const st = states[a.name].status
-            return (
-              <div key={a.name} style={{ width: `${100 / shown.length}%` }} className={clsx('relative text-center text-xs text-[#dfe6cf] transition-opacity', st === 'idle' && 'opacity-45')}>
-                <span
-                  className={clsx('relative mx-auto mb-1.5 grid size-10 place-items-center rounded-full border-2 border-white/70 text-sm font-bold text-white', st === 'active' && 'agent-glow')}
-                  style={{ background: a.color }}
-                >
-                  <a.icon className="size-4" />
-                  {st === 'done' && (
-                    <span className="absolute -bottom-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-white text-[#4f5d2f]">
-                      <Check className="size-3" strokeWidth={3} />
-                    </span>
-                  )}
-                </span>
-                <b className="block text-[12.5px] text-white">{a.label}</b>
-                <span className="block truncate px-1 text-[11px] opacity-90">
-                  {st === 'idle' ? 'Standing by' : st === 'done' ? 'Done' : st === 'failed' ? 'Hit a problem' : st === 'waiting' ? 'Waiting on the others' : activity[a.name] ?? 'Working'}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <div className="relative mt-4 space-y-3">{children}</div>
-      )}
+      {!busy && <div className="relative mt-4 space-y-3">{children}</div>}
     </section>
   )
+}
+
+/** "Q2 2026" in a question means that quarter, whatever period is selected, so the answer is about the quarter that was asked. */
+function quarterNamed(question: string) {
+  const m = /\bQ([1-4])\s*(20\d\d)\b/i.exec(question)
+  if (!m) return null
+  const q = Number(m[1])
+  const startMonth = (q - 1) * 3
+  const end = new Date(Date.UTC(Number(m[2]), startMonth + 3, 0))
+  return { label: `Q${q} ${m[2]}`, start: `${m[2]}-${String(startMonth + 1).padStart(2, '0')}-01`, end: end.toISOString().slice(0, 10) }
 }
 
 type View = 'home' | 'ask' | 'actions'
@@ -719,10 +698,11 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
     setPendingQuestion(q)
     setError('')
     try {
+      const named = quarterNamed(q)
       const started = await api.startRun({
         manager_id: manager.Manager_ID,
-        start_date: range.start,
-        end_date: range.end,
+        start_date: named?.start ?? range.start,
+        end_date: named?.end ?? range.end,
         question: q,
         ...(clarification ? { clarification } : {}),
         mode,
@@ -1205,7 +1185,6 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 preparing={pendingQuestion !== null}
                 headline={pendingQuestion !== null ? preparationStatus : busy ? status : message?.stopped ? 'You stopped this question' : outcomes ? outcomes.headline : 'Done. Read the brief below'}
                 states={states}
-                activity={activity}
                 mapOpen={mapOpen}
                 onMap={() => setMapOpen(!mapOpen)}
                 onNew={startNew}
@@ -1230,6 +1209,9 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 onMinimize={() => setMapOpen(false)}
               />
             )}
+            {!landing && !mapOpen && (busy || pendingQuestion !== null) && (
+              <AgentStageMini states={states} activity={activity} busy={busy} headline={preparationStatus} onExpand={() => setMapOpen(true)} />
+            )}
 
             {pendingQuestion !== null ? (
               <section role="status" aria-live="polite" className="space-y-4">
@@ -1237,7 +1219,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                   <LoaderCircle className="size-4 animate-spin" aria-hidden />
                   {preparationStatus} This can take a few seconds.
                 </p>
-                <BriefPending activity={{}} />
+                {!mapOpen && <BriefPending activity={{}} />}
               </section>
             ) : !current ? (
               <MeetingPrep managerName={manager.Manager_Name} partners={partners.data ?? []} gapCount={updates.data ? openGaps : null} visibility={null} loading={false} quarter={updates.data?.quarter ?? null} onAsk={ask} onGaps={goHome} />
@@ -1251,10 +1233,10 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                   )}
                   {!message?.stopped && (busy || run.loading || run.data?.meta.state === 'running') ? (
                     <>
-                      {busy && mode === 'demo' && updates.data?.visibility && /unnoticed|being recognized/i.test(message?.question ?? '') && (
+                      {busy && mode === 'demo' && updates.data?.visibility && /unnoticed|being recognized/i.test(message?.question ?? '') && (!quarterNamed(message?.question ?? '') || quarterNamed(message?.question ?? '')?.label === updates.data.quarter) && (
                         <WorkJourney key={activeRun} steps={journeySteps(updates.data.visibility)} quarter={updates.data.quarter} animate />
                       )}
-                      {!(busy && mapOpen) && <BriefPending activity={activity} />}
+                      {!mapOpen && <BriefPending activity={activity} />}
                     </>
                   ) : message?.stopped ? (
                     <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">You stopped this question. Ask it again above when you're ready.</p>

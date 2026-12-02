@@ -320,6 +320,7 @@ export default function Brief({
     setOpenFrom(from)
   }
   const [draft, setDraft] = useState<Example | null>(null)
+  const [fullBrief, setFullBrief] = useState(false)
   const flowRef = useRef<HTMLDivElement>(null)
 
   if (!artifact || meta.state === 'failed' || meta.state === 'cancelled' || artifact.status === 'failed') {
@@ -373,6 +374,15 @@ export default function Brief({
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 4)
+  const lead = /\d[\d,.]*/.exec(meaning[0] ?? '')?.[0]
+  const meaningShort = (meaning.length > 2 && lead && artifact.headline?.includes(lead) ? meaning.slice(1) : meaning).slice(0, 2)
+  const allBlocks = briefBlocks(artifact.answer)
+  // Without a headline card the brief is the answer itself; it opens with its first two paragraphs and the rest is one click away.
+  let paragraphs = 0
+  const cut = allBlocks.findIndex((b) => b.kind === 'text' && ++paragraphs > 2)
+  const shortened = !card && !fullBrief && cut > 0
+  const shownBlocks = shortened ? allBlocks.slice(0, cut) : allBlocks
+  const chips = found.length > 0 || examples.length > 0 ? actions.filter((a) => a.kind !== 'recognize') : actions
   const chartFold = charts.length > 0 && (
     <Fold
       title={charts.length === 1 ? charts[0].spec.title : `${charts.length} charts`}
@@ -403,6 +413,49 @@ export default function Brief({
         <StepChecklist runId={meta.id} steps={artifact.next_steps} />
       )}
     </Fold>
+  )
+  const people = (
+    <>
+      {(artifact.discovery_section?.present || found.length > 0) && <DiscoverySection managerId={managerId} runId={meta.id} section={artifact.discovery_section} discovery={artifact.discovery} examples={artifact.examples} onDraft={setDraft} />}
+      {examples.length > 0 && (
+        <Fold title={found.length > 0 ? 'Also worth recognizing' : 'Worth recognizing'} meta={`${examples.length} ${examples.length === 1 ? 'person' : 'people'}`} defaultOpen>
+          <p className="mb-3 text-xs text-slate-500">{artifact.examples_note ?? 'Praised by the team they helped, but not yet recognized.'}</p>
+          <ul className="space-y-2">
+            {examples.map((example) => (
+              <li key={example.contribution_id} className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">
+                    {example.name} <span className="font-normal text-slate-500">helped {example.team_helped}</span>
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {example.outcome} · {example.date}
+                  </div>
+                </div>
+                <button onClick={() => setDraft(example)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:hover:border-indigo-500">
+                  <PenLine className="size-3.5" /> Draft note
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      )}
+    </>
+  )
+  const visual = (
+    <>
+          {/* The work's journey and its chart sit side by side on wide screens. */}
+      {/* A requested chart that failed says so in its slot, so the journey is never mistaken for it. */}
+      {artifact.journey && !chartFold ? (
+        <div className={clsx('grid gap-4', chartFailed && '2xl:grid-cols-2')}>
+          <WorkJourney steps={artifact.journey.steps} quarter={artifact.journey.quarter} />
+          {chartFailed && <ChartFailedNote reason={artifact.visualization!.reason!} />}
+        </div>
+      ) : chartFailed ? (
+        <ChartFailedNote reason={artifact.visualization!.reason!} />
+      ) : (
+        chartFold
+      )}
+    </>
   )
   const modeNote = artifact.status === 'declined'
     ? 'Declined before any data was read'
@@ -466,12 +519,17 @@ export default function Brief({
                   <Tiles tiles={artifact.tiles} />
                 </div>
               )}
+            </section>
+          )}
+          {card && people}
+          {card && (meaningShort.length > 0 || actions.length > 0) && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               {/* Explain the numbers before suggesting anything: what they mean, and whether it's one person or many. */}
-              {meaning.length > 0 && (
-                <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              {meaningShort.length > 0 && (
+                <div>
                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">What this means</div>
                   <ul className="space-y-1.5 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200">
-                    {meaning.map((line) => (
+                    {meaningShort.map((line) => (
                       <li key={line} className="flex gap-2">
                         <span className="mt-[9px] size-1.5 shrink-0 rounded-full bg-indigo-400" aria-hidden />
                         {line}
@@ -481,10 +539,10 @@ export default function Brief({
                 </div>
               )}
               {actions.length > 0 && (
-                <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <div className={clsx(meaningShort.length > 0 && 'mt-5 border-t border-slate-100 pt-4 dark:border-slate-800')}>
                   <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">What you can do</div>
                   <div className="flex flex-wrap gap-2">
-                    {actions.map((action) => (
+                    {chips.map((action) => (
                       <button
                         key={action.title}
                         onClick={onAct}
@@ -505,24 +563,13 @@ export default function Brief({
               )}
             </section>
           )}
-          {/* The work's journey and its chart sit side by side on wide screens. */}
-          {/* A requested chart that failed says so in its slot, so the journey is never mistaken for it. */}
-          {artifact.journey ? (
-            <div className={clsx('grid gap-4', (chartFold || chartFailed) && '2xl:grid-cols-2')}>
-              <WorkJourney steps={artifact.journey.steps} quarter={artifact.journey.quarter} />
-              {chartFailed ? <ChartFailedNote reason={artifact.visualization!.reason!} /> : chartFold}
-            </div>
-          ) : chartFailed ? (
-            <ChartFailedNote reason={artifact.visualization!.reason!} />
-          ) : (
-            chartFold
-          )}
+          {card && visual}
           {/* With a journey, the finding is already on screen, so the steps come next; otherwise they follow the brief. */}
           {artifact.journey && steps}
           {(() => { const brief = (
           <AgentCard agent="Orchestrator" title="The brief">
             <div className="text-[15px] leading-7">
-              {briefBlocks(artifact.answer).map((block, i) => {
+              {shownBlocks.map((block, i) => {
                 const cited = (text: string) => <SourcedText text={text} sources={sources} onOpen={(id) => setOpenSource(openSource === id ? null : id)} onOpenPulse={onOpenPulse} />
                 if (block.kind === 'table') return <MarkdownTable key={i} text={block.text} />
                 if (block.kind === 'heading')
@@ -549,6 +596,11 @@ export default function Brief({
                 )
               })}
             </div>
+            {!card && cut > 0 && (
+              <button onClick={() => setFullBrief(!fullBrief)} className="mt-2 text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+                {fullBrief ? 'Show less' : 'Show the full answer'}
+              </button>
+            )}
             {opened && openFrom === 'answer' && (
               <div className="slide-in mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <div className="mb-2 flex items-center justify-between text-xs font-medium text-slate-500">
@@ -568,7 +620,8 @@ export default function Brief({
             </Fold>
           ) : brief })()}
 
-          {(artifact.discovery_section?.present || found.length > 0) && <DiscoverySection managerId={managerId} runId={meta.id} section={artifact.discovery_section} discovery={artifact.discovery} examples={artifact.examples} onDraft={setDraft} />}
+          {!card && visual}
+          {!card && people}
 
           {artifact.metrics && artifact.metrics.length > 0 && (
             <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -584,33 +637,11 @@ export default function Brief({
 
           {artifact.state_of_team && <StateOfTeam data={artifact.state_of_team} />}
 
-          {examples.length > 0 && (
-            <Fold title="Worth recognizing" meta={`${examples.length} people`} defaultOpen={!card}>
-              <p className="mb-3 text-xs text-slate-500">{artifact.examples_note ?? 'Praised by the team they helped, but not yet recognized.'}</p>
-              <ul className="space-y-2">
-                {examples.map((example) => (
-                  <li key={example.contribution_id} className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium">
-                        {example.name} <span className="font-normal text-slate-500">helped {example.team_helped}</span>
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {example.outcome} · {example.date}
-                      </div>
-                    </div>
-                    <button onClick={() => setDraft(example)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:hover:border-indigo-500">
-                      <PenLine className="size-3.5" /> Draft note
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Fold>
-          )}
-
           {!artifact.journey && steps}
 
           {/* The smaller sections sit in a compact grid, folded away behind "More detail" so an answer opens short. */}
           <MoreDetail>
+          {artifact.journey && chartFold && <WorkJourney steps={artifact.journey.steps} quarter={artifact.journey.quarter} />}
           <div className="brief-minis">
           {artifact.triangle && (
             <Fold
