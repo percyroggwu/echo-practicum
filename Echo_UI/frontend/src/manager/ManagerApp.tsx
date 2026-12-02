@@ -315,7 +315,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
               tiles={[
                 { value: `${visibility.No_Praise + visibility.Praise_Not_Passed_On} of ${visibility.Cross_Team}`, label: 'pieces of help went unnoticed', icon: 'eye', tone: 'no_praise' },
                 { value: `${Math.round(visibility.Unnoticed_Hours).toLocaleString()} h`, label: `of unnoticed work, about ${(visibility.Unnoticed_Hours / FTE_QUARTER_HOURS).toFixed(1)} people's quarter`, icon: 'hours', tone: 'not_passed' },
-                { value: dollars(visibility.Unnoticed_Hours), label: `of work off the books (at $${ASSUMED_HOURLY_COST}/h, assumed)`, icon: 'cost', tone: 'money' },
+                { value: dollars(visibility.Unnoticed_Hours), label: `of work off the books (conservative estimate at $${ASSUMED_HOURLY_COST}/h)`, icon: 'cost', tone: 'money' },
                 { value: `${visibility.Unrecognized}`, label: gapCount ? 'praised and ready to recognize' : 'praised, but not recognized', icon: 'award', tone: 'unrecognized' },
               ]}
             />
@@ -693,7 +693,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
     const q = text.trim()
     if (!q || busy || startingRun.current) return
     setView('ask')
-    if (mode === 'live' && !connection) return setError('No live model is configured. Switch to Quick, or add a key in the technical view.')
+    if (mode === 'live' && !connection) return setError('No live model is configured. Switch to Demo, or add a key in the technical view.')
     startingRun.current = true
     setPendingQuestion(q)
     setError('')
@@ -1108,7 +1108,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                     disabled={busy}
                     className={clsx('rounded-md px-2.5 py-1 font-medium', mode === m ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white' : 'text-slate-500')}
                   >
-                    {m === 'demo' ? 'Quick' : 'Live AI'}
+                    {m === 'demo' ? 'Demo' : 'Live AI'}
                   </button>
                 ))}
               </div>

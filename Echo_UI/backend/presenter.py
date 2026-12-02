@@ -122,7 +122,7 @@ def live_story(artifact):
         tiles = [_tile(f"{unnoticed}", "pieces of help nobody saw", "eye", "no_praise")]
         if hours is not None:
             tiles += [_tile(f"{hours:,.0f} h", f"of unnoticed work, about {hours / FTE_QUARTER_HOURS:.1f} people's quarter", "hours", "not_passed"),
-                      _tile(_dollars(hours), f"of work off the books (at ${COST}/h, assumed)", "cost", "money")]
+                      _tile(_dollars(hours), f"of work off the books (conservative estimate at ${COST}/h)", "cost", "money")]
         if praised_not is not None:
             tiles.append(_tile(f"{praised_not}", "praised, but never recognized", "award", "unrecognized"))
         story["tiles"] = tiles
@@ -135,7 +135,7 @@ def live_story(artifact):
         impact = []
         if hours is not None:
             impact.append(f"About {hours:,.0f} hours of cross-team work went unnoticed {in_label}, roughly {hours / FTE_QUARTER_HOURS:.1f} "
-                          f"full-time people's quarter. At an assumed ${COST} an hour that is about {_dollars(hours)}: the size of the blind spot, not a saving.")
+                          f"full-time people's quarter. At a conservative ${COST} an hour that is about {_dollars(hours)}: the size of the blind spot, not a saving.")
         own = _num(row, "Own_Team_Recognized_Percent")
         if recognized_pct is not None and own is not None:
             # A conclusion only on a clear gap: 17% vs 18.5% (M14 Q2) is "about as often", not a signal.

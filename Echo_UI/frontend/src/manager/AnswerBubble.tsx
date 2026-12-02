@@ -15,7 +15,7 @@ const recordLabel = (id: string) => RECORD_LABELS[id.split(':')[0]] ?? 'Record'
 function friendlyFailure(meta: RunMeta) {
   return meta.state === 'cancelled'
     ? 'You stopped this answer.'
-    : "Echo couldn't finish this answer. This is usually a temporary model limit or outage — try again later, or switch to Quick."
+    : "Echo couldn't finish this answer. This is usually a temporary model limit or outage — try again later, or switch to Demo."
 }
 
 /** Shown where the chart would be when the question asked for one and none could be built. */
