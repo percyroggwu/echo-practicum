@@ -1,6 +1,6 @@
 # Echo: five agents with interchangeable model connections
 
-Current update, 2026-10-31: [review and delivery contract](UPDATE_2026-10-31.md).
+Current update, 2026-10-31: review and delivery contract.
 New artifacts use review-v6/source-facts-v6; saved answer versions remain replayable.
 A global safety veto requires an explicit issue link, and supported/released counts are
 separate. Local verification is authorized; fresh provider tests remain pending.
@@ -454,6 +454,6 @@ and [v3 review signals](WORKFLOW_RELIABILITY.md#narrative-review-signals-and-pre
 
 ## Current review delivery update, 2026-10-31
 
-See [review-v7/source-facts-v7](UPDATE_2026-10-31_V7.md) for canonical classification
+See review-v7/source-facts-v7 for canonical classification
 fidelity, bounded protocol recovery, reviewer-only explanation repair and actual local/live
 verification. Earlier saved answer/review contracts remain readable.

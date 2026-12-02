@@ -74,7 +74,7 @@ this example). Preparation time depends on the data and local load; this is one 
 The full gate passed 412 tests in 63.725 s; reports/release_gate_v7_final.txt. Exactly two
 full live workflows followed, with unchanged source/data/profile limits. Both were partial:
 Gemini 51 released 16 blocks after two completed reviews; Luna 52 released 7 after one.
-[Actual results and remaining failures](RUNS_51_52_ANALYSIS.md). Fixed-case scorer tests
+Actual results and remaining failures. Fixed-case scorer tests
 are instrument verification, not provider accuracy. No extra isolated API evaluation.
 
 
@@ -99,7 +99,7 @@ or provider configuration was changed and no live API call was made. The fronten
 are additive artifact types; no frontend build was executed because npm and its project
 dependencies are absent in this environment.
 
-[Implementation and pending live criteria](UPDATE_2026-10-31.md) distinguish scripted
+Implementation and pending live criteria distinguish scripted
 contract verification from reasoning quality. Old fixtures that required rejection of
 repeated citation IDs, unexplained revision, or the old current version labels were
 updated to the authorized contract. The simultaneous-error regression now uses an actual
@@ -162,7 +162,7 @@ conflicts together, and the next support attempt completed. Gemini 42 failed aft
 support attempts: it repeated an invalid citation list for F4 twice and then submitted
 invalid correction citations. Those correction IDs were already present in attempt 1, but
 the validator reported them only after F4 passed on attempt 3. No findings were released.
-See the [event trace](GEMINI42_EVENT_TRACE.md) and the A20/A21 findings in the audit.
+See the event trace and the A20/A21 findings in the audit.
 Neither run truncated output;
 A19's new retry was exercised offline but not live. A8 reduced Luna's first repair request
 from 36,956 input tokens in run 40 to 21,011 reported input tokens in run 41; the changed
@@ -951,7 +951,7 @@ The classroom references and implementation mapping are in [REFERENCE_VALIDATION
 
 ## V7 corrected-plan verification, 2026-10-31
 
-See [the v7 implementation and evidence](UPDATE_2026-10-31_V7.md). Run unittest discovery
+See the v7 implementation and evidence. Run unittest discovery
 for the complete local gate; test_review_v7.py covers delivery/fidelity and test_review_cases.py
 checks the fixed-case scoring instrument. evaluate_review_cases.py --output PATH exports
 nine cases without an API call. With --judgments PATH it scores explicit complete-case

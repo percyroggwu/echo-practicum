@@ -2,10 +2,10 @@
 
 ## V7 corrected-plan delivery, 2026-10-31
 
-[Implementation and local gate](UPDATE_2026-10-31_V7.md): review-v7/source-facts-v7,
+Implementation and local gate: review-v7/source-facts-v7,
 classification fidelity, consistent proposal quotes, one shared protocol exception,
 structured explanations and reviewer-only repair, phase/candidate reporting and token
-accounting. The complete gate passed 412 tests. [Gemini 51/Luna 52](RUNS_51_52_ANALYSIS.md)
+accounting. The complete gate passed 412 tests. Gemini 51/Luna 52
 both ended partial, with 16 and 7 released blocks respectively. The extra Luna attempt
 repaired the duplicate association but failed a later lifecycle-state conflict. Neither
 fully accepted; canonical tables and explanation structure improved without certifying
@@ -62,7 +62,7 @@ and full exchanges remain ignored local evidence. No publication of these captur
 
 ## Review and delivery update, 2026-10-31
 
-[Implementation and evidence](UPDATE_2026-10-31.md) records the user-authorized revised
+Implementation and evidence records the user-authorized revised
 A23-A31 scope, explicit safety-veto decision, localized excerpt feedback, submission-identity
 stalling, bounded presentation recovery, removal reasons, citation normalization and
 support/publication accounting. New contracts are review-v6 and source-facts-v6;
@@ -192,7 +192,7 @@ deterministic sentiment-calculation defect. Neither run establishes semantic acc
 
 Artifacts and full event logs are preserved locally under ignored `reports/` paths and
 are not included in Git. See [live history](LIVE_TEST_HISTORY.md#corrections-delivery-follow-up-gemini-44-and-luna-45-2026-10-29)
-and [Audit Addendum B](AUDIT_2026-10-29.md#addendum-b---runs-43-45-2026-10-29).
+and Audit Addendum B.
 
 Scope approved by the user: A16, A11, A12, A14, corrected A1/A2, offline verification
 and controlled live evaluation. At that stage A3-A10 and A13 remained separate follow-up
@@ -552,7 +552,7 @@ F4 but left both correction lists unchanged. No finding was released. The eviden
 rule itself was correctly enforced, but the system reported independent errors in
 sequence, and the correction field schema/message did not name the required ID namespace
 or allowed values. These are P1-13/A20 and P1-14/A21 in the later audit; the detailed
-payload sequence is in [GEMINI42_EVENT_TRACE.md](GEMINI42_EVENT_TRACE.md).
+payload sequence is in GEMINI42_EVENT_TRACE.md.
 
 Artifact: `reports/apinex_prueba_gemini_42.json`. Execution log:
 `reports/logs/20261029_171330_16040479aa08.jsonl`. Private full exchange:

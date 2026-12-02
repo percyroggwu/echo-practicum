@@ -1,6 +1,6 @@
 # Echo agent responsibilities and examples
 
-Current role contract, 2026-10-31: [review/delivery update](UPDATE_2026-10-31.md).
+Current role contract, 2026-10-31: review/delivery update.
 Orchestrator explains removals and preserves requested meaning while repairing; Verifier
 reviews the authorized population and actual current blocks, explains risks through
 explicit correction links, and retains independent completeness/support judgments.
@@ -286,7 +286,7 @@ dates below are historical; this documentation review did not repeat an external
 
 ## Review and source delivery v7, 2026-10-31
 
-[The v7 contract](UPDATE_2026-10-31_V7.md) retains five roles. Orchestrator receives complete
+The v7 contract retains five roles. Orchestrator receives complete
 privacy-released classifications; Python builds their canonical display. The model in
 Verifier judges meaning and support; Python validates contracts and applies publication
 controls. Explanation-only repair stays with Verifier and never silently rewrites the

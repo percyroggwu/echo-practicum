@@ -2,7 +2,7 @@
 
 ## Review-v6 delivery and release policy, 2026-10-31
 
-The [current update](UPDATE_2026-10-31.md) supersedes the old isolated-score veto for
+The current update supersedes the old isolated-score veto for
 new reviews. Global safety withholding requires a low safety score and an explicitly
 linked concern in the same correction list. Unexplained judgments stay revise without
 causing another protocol rejection or certifying a complete answer. Both reviews and
@@ -82,7 +82,7 @@ validation surfaced them only on attempt 3, and support then failed. A20/A21 cov
 validation-order and namespace-feedback gap. No live output truncation occurred, so A19's
 retry remains validated offline only. See
 [the implementation record](DELIVERY_RELIABILITY_UPDATE.md#repair-feedback-and-fresh-runs-41-42-2026-10-29)
-and the [event trace](GEMINI42_EVENT_TRACE.md).
+and the event trace.
 
 ## Bounded delivery repair, 2026-10-28
 

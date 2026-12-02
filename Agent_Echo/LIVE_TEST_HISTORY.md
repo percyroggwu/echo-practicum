@@ -10,7 +10,7 @@ conflict after the extra fourth call repaired a duplicate link. Each recovered o
 truncation. Four candidates reproduce all 13 labels faithfully; the providers disagree on
 one label, and both still make false visible-content objections. No full acceptance,
 provider accuracy benchmark, repeat, code change between runs or Git publication.
-[Detailed evidence](RUNS_51_52_ANALYSIS.md).
+Detailed evidence.
 
 
 ## Gemini 49 and Luna 50, 2026-10-31
@@ -59,7 +59,7 @@ Artifacts and logs are local and ignored by Git: [Gemini 44](reports/apinex_prue
 `20261029_201608_5cd6325ba8e0.jsonl` and `20261029_203325_f4198ea1fce4.jsonl`.
 The 365-test release gate passed before these runs. See
 [delivery update](DELIVERY_RELIABILITY_UPDATE.md#fresh-live-runs-gemini-44-and-luna-45-2026-10-29)
-and [Audit Addendum B](AUDIT_2026-10-29.md#addendum-b---runs-43-45-2026-10-29).
+and Audit Addendum B.
 
 ## Repair feedback follow-up: Luna 41 and Gemini 42, 2026-10-29
 
@@ -89,7 +89,7 @@ Artifacts: [Luna 41](reports/apinex_prueba_vanilla_41.json),
 `reports/logs/details/` directories. See
 [the implementation record](DELIVERY_RELIABILITY_UPDATE.md#repair-feedback-and-fresh-runs-41-42-2026-10-29).
 The event-by-event call, payload, citation and rejection sequence for Gemini42 is in
-[GEMINI42_EVENT_TRACE.md](GEMINI42_EVENT_TRACE.md).
+GEMINI42_EVENT_TRACE.md.
 
 ## Review follow-up: Gemini 39 and Luna 40, 2026-10-29
 

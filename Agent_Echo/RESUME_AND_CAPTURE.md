@@ -2,7 +2,7 @@
 
 ## Review-v7 recovery and accounting, 2026-10-31
 
-[The v7 update](UPDATE_2026-10-31_V7.md) keeps three ordinary attempts per review phase
+The v7 update keeps three ordinary attempts per review phase
 and adds at most one shared protocol exception per workflow, charged to unchanged global
 limits. Explanation-only repair uses remaining ordinary attempts and freezes substantive
 judgments. Matching-code workflow snapshots preserve the exception count and request
@@ -11,7 +11,7 @@ accounting. Historical source identities are not bypassed.
 
 ## Identity and recovery after the 2026-10-31 update
 
-[The new update](UPDATE_2026-10-31.md) preserves strict workflow source/data/profile
+The new update preserves strict workflow source/data/profile
 identity. Its one-use presentation fallback marker is retained in coordinator/specialist
 snapshots. Completed Luna 47 checkpoints are not pending work, and Gemini 48's old
 workflow cannot be resumed with changed source hashes. No migration bypass is added.

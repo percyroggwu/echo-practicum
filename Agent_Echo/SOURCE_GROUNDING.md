@@ -2,7 +2,7 @@
 
 ## Source-facts-v7, 2026-10-31
 
-[The v7 update](UPDATE_2026-10-31_V7.md) adds a privacy-released canonical classification
+The v7 update adds a privacy-released canonical classification
 map and a source-built per-comment display in Orchestrator. Bindings, source hashes, rendered
 records and aggregates are reproducible; semantic sentiment correctness is not certified.
 Proposal quote selections are null-only. Stored v1-v6 rendering remains available.
@@ -10,7 +10,7 @@ Proposal quote selections are null-only. Stored v1-v6 rendering remains availabl
 
 ## Source-facts-v6 and literal selections, 2026-10-31
 
-See [the current contract update](UPDATE_2026-10-31.md). An excerpt's actual source must
+See the current contract update. An excerpt's actual source must
 be among the narrative item's citation IDs; aggregates without source text require
 quote_ref=null. Feedback identifies the exact item and valid references. New v6 rendering
 avoids appending a literal excerpt already contained in a larger inline quoted span;
