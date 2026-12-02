@@ -6,6 +6,7 @@ import { loadActions } from './actionStore'
 import { statusLabel } from './ActionHistory'
 import { DraftNoteDialog } from './Brief'
 import Avatar from './Avatar'
+import EchoMark from './EchoMark'
 import { CountUp, Reveal, Skeleton } from './motion'
 import type { Watched } from './store'
 import { GapsTab, GoalsTab } from './TeamPulse'
@@ -95,145 +96,85 @@ function Dial({ score, company }: { score: Score; company?: number | null }) {
   )
 }
 
-/** The iceberg: help that reached the manager sits above the water, help that didn't sits below. */
-/** What a Ping found: Discovery's latest code-checked findings, shown as blips below the surface. */
+/** What a Ping found: Discovery's latest code-checked findings. */
 type PingState = { state: 'idle' | 'sweeping' | 'done' | 'error'; source?: 'live' | 'recorded' | 'demo' | 'none'; asOf?: string | null; question?: string | null; findings: DiscoveryFinding[] }
 
-// Where the blips sit over the iceberg (wide screens), in percent of the band.
-const BLIPS = [
-  { left: '70%', top: '64%' },
-  { left: '84%', top: '72%' },
-  { left: '61%', top: '80%' },
-  { left: '77%', top: '88%' },
-  { left: '90%', top: '58%' },
-  { left: '66%', top: '93%' },
-]
+const MAX_FINDINGS = 6
 
-const firstNames = (f: DiscoveryFinding) => f.employee_names.map((n) => n.split(/\s+/)[0]).join(' & ')
-
-function Iceberg({ v, quarter, onAsk, onGaps, ping, onPing, picked, onPick }: { v: Visibility; quarter: string | null; onAsk: () => void; onGaps: () => void; ping: PingState; onPing: () => void; picked: DiscoveryFinding | null; onPick: (f: DiscoveryFinding) => void }) {
+/** The first thing the manager sees: how much cross-team help never reached them, and who it came from. */
+function Overview({ v, quarter, onAsk, onGaps, ping, onPing, picked, onPick }: { v: Visibility; quarter: string | null; onAsk: () => void; onGaps: () => void; ping: PingState; onPing: () => void; picked: DiscoveryFinding | null; onPick: (f: DiscoveryFinding) => void }) {
   const unnoticed = v.No_Praise + v.Praise_Not_Passed_On
-  const seen = v.Cross_Team - unnoticed
   return (
     <section
-      onPointerMove={(e) => {
-        // The iceberg drifts a few pixels against the pointer.
-        const b = e.currentTarget.getBoundingClientRect()
-        e.currentTarget.style.setProperty('--px', ((e.clientX - b.left) / b.width - 0.5).toFixed(3))
-        e.currentTarget.style.setProperty('--py', ((e.clientY - b.top) / b.height - 0.5).toFixed(3))
-      }}
-      className="ice-band relative overflow-hidden rounded-3xl border border-[#d7e0e8] sm:min-h-[330px] dark:border-slate-700"
+      className="relative overflow-hidden rounded-3xl border border-[#dbe3cc] bg-[#f4f7ec] p-6 sm:p-8 dark:border-slate-700 dark:bg-slate-900"
       aria-label={`Help your team gave other teams${quarter ? ` in ${quarter}` : ''}`}>
-      <svg className="ice-berg pointer-events-none absolute top-0 hidden h-[330px] w-[570px] xl:block" viewBox="0 0 760 440" preserveAspectRatio="xMidYMin meet" aria-hidden>
-        <path d="M330 150 L360 80 L392 108 L414 62 L446 128 L470 150 Z" fill="#ffffff" />
-        <path d="M330 150 L470 150 L560 215 L620 300 L590 380 L480 425 L330 432 L210 395 L150 310 L190 225 Z" fill="#e9f1f5" opacity=".88" />
-        <path d="M330 150 L470 150 L560 215 L520 236 L430 196 L330 206 L240 246 L190 225 Z" fill="#ffffff" opacity=".5" />
-      </svg>
-      <div className="absolute inset-x-0 top-[119px] border-t-2 border-white/40" aria-hidden />
-      {/* The Ping: a sonar sweep from the waterline down, then Discovery's findings light up below the surface */}
-      {ping.state === 'sweeping' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[119px] overflow-hidden" aria-hidden>
-          <span className="ping-ring" />
-          <span className="ping-ring" style={{ animationDelay: '0.45s' }} />
-          <span className="ping-sweep" />
-        </div>
-      )}
-      {ping.state === 'done' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[119px] z-10 hidden xl:block">
-          {ping.findings.map((f, i) => (
-            <button
-              key={f.finding_id}
-              onClick={() => onPick(f)}
-              className="ping-blip group pointer-events-auto absolute"
-              style={{ ...BLIPS[i % BLIPS.length], animationDelay: `${i * 0.18}s` }}
-              aria-label={`${f.employee_names.join(' and ')} helped ${f.beneficiary_team}`}
-            >
-              <span className="relative mx-auto block size-5">
-                <span className="absolute inset-0 animate-ping rounded-full bg-amber-200/70" />
-                <span className={clsx('absolute inset-0 rounded-full shadow-[0_0_14px_4px_rgb(251_191_36/.55)] ring-2 ring-white', picked?.finding_id === f.finding_id ? 'bg-amber-500' : 'bg-amber-400')} />
-              </span>
-              <span className="mt-1 block whitespace-nowrap rounded-full bg-slate-900/55 px-2 py-0.5 text-[11px] font-semibold text-white backdrop-blur-sm transition group-hover:bg-slate-900/75">
-                {firstNames(f)}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="relative flex h-[119px] flex-col justify-center px-6 sm:px-8">
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#556477] dark:text-slate-400">Above the surface · seen</span>
-          <button onClick={onGaps} className="text-xs font-medium text-indigo-700 hover:underline dark:text-indigo-300">
-            See who
-          </button>
-        </div>
-        <div className="font-display text-[40px] font-semibold leading-none text-[#3f5a2a] dark:text-[#c8d3a8]">
-          <CountUp value={seen} />
-        </div>
-        <div className="mt-1 text-[13px] text-[#556477] dark:text-slate-400">
-          {v.Recognized} recognized by you · {v.Unrecognized} praise reached you
-        </div>
+      <div className="pointer-events-none absolute right-8 top-1/2 hidden w-[190px] -translate-y-1/2 md:block" aria-hidden>
+        <EchoMark animate={false} tone="light" className="block h-auto w-full dark:hidden" />
+        <EchoMark animate={false} tone="dark" className="hidden h-auto w-full dark:block" />
       </div>
-
-      {/* The iceberg sits on the right (about 540px wide), so the text keeps to the left of it. */}
-      <div className="relative px-6 pb-6 pt-4 text-white sm:px-8 xl:pr-[min(520px,50%)]">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.15em] text-white/85">Below the surface · unnoticed</span>
-        <div className="mt-0.5 font-display text-5xl font-semibold leading-none sm:text-[56px]">
-          <CountUp value={unnoticed} /> <span className="text-2xl opacity-75 sm:text-[26px]">of {v.Cross_Team}</span>
+      <div className="relative md:pr-[240px]">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#556477] dark:text-slate-400">Never reached you</span>
+        <div className="mt-1 font-display text-5xl font-semibold leading-none text-[#3f5a2a] sm:text-[56px] dark:text-[#c8d3a8]">
+          <CountUp value={unnoticed} /> <span className="text-2xl opacity-70 sm:text-[26px]">of {v.Cross_Team}</span>
         </div>
-        <div className="mt-1.5 max-w-[40rem] text-sm text-white/90">pieces of help your team gave other teams{quarter ? ` in ${quarter}` : ''} never reached you</div>
-        <div className="mt-4 flex flex-wrap items-end gap-x-9 gap-y-3">
+        <div className="mt-2 max-w-[34rem] text-sm text-slate-600 dark:text-slate-300">
+          pieces of help your team gave other teams{quarter ? ` in ${quarter}` : ''} did not reach you.{' '}
+          <button onClick={onGaps} className="font-medium text-indigo-700 hover:underline dark:text-indigo-300">See who</button>
+        </div>
+        <div className="mt-5 flex flex-wrap items-end gap-x-9 gap-y-3">
           <div>
-            <div className="font-display text-[26px] font-semibold leading-none">
+            <div className="font-display text-[26px] font-semibold leading-none text-slate-900 dark:text-slate-100">
               <CountUp value={v.Unnoticed_Hours} /> h
             </div>
-            <div className="mt-1 text-xs text-white/85">about {(v.Unnoticed_Hours / FTE_QUARTER_HOURS).toFixed(1)} people's quarter</div>
+            <div className="mt-1 text-xs text-slate-500">about {(v.Unnoticed_Hours / FTE_QUARTER_HOURS).toFixed(1)} people's quarter</div>
           </div>
           <div>
-            <div className="font-display text-[40px] font-bold leading-none">
+            <div className="font-display text-[40px] font-bold leading-none text-slate-900 dark:text-slate-100">
               ≈ <CountUp value={v.Unnoticed_Hours} format={(n) => dollars(n)} />
             </div>
-            <div className="mt-1 text-xs text-white/85">conservative estimate · ${ASSUMED_HOURLY_COST}/h</div>
+            <div className="mt-1 text-xs text-slate-500">conservative estimate · ${ASSUMED_HOURLY_COST}/h</div>
           </div>
         </div>
-        <div className="mt-5 flex flex-wrap items-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center gap-3">
           <button
             onClick={onPing}
             disabled={ping.state === 'sweeping'}
             className="inline-flex items-center gap-2 rounded-xl bg-amber-200 px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-amber-100 disabled:opacity-70"
           >
             <Radar className={clsx('size-4', ping.state === 'sweeping' && 'animate-spin')} />
-            {ping.state === 'sweeping' ? 'Pinging below the surface…' : ping.state === 'done' ? 'Ping again' : 'Ping: who is below the surface?'}
+            {ping.state === 'sweeping' ? 'Looking…' : ping.state === 'done' ? 'Look again' : 'Find who went unnoticed'}
           </button>
-          {ping.state === 'done' && (
-            <span className="text-xs text-white/85">
+          <button
+            onClick={onAsk}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+          >
+            Ask Echo <ArrowRight className="size-4" />
+          </button>
+        </div>
+        {ping.state === 'done' && (
+          <div className="ping-chip mt-4">
+            <p className="text-xs text-slate-500">
               {ping.findings.length
-                ? `Discovery found ${ping.findings.length} ${ping.findings.length === 1 ? 'person' : 'people'} below the surface`
+                ? `Discovery found ${ping.findings.length} ${ping.findings.length === 1 ? 'person' : 'people'}`
                 : 'Discovery found no one new this time'}
               {ping.question && ` · From your question: ${ping.question}`}
-            </span>
-          )}
-          {ping.state === 'error' && <span className="text-xs text-white/85">The ping didn't come back. Try again.</span>}
-        </div>
-        {ping.state === 'done' && ping.findings.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2 xl:hidden">
-            {ping.findings.map((f) => (
-              <button
-                key={f.finding_id}
-                onClick={() => onPick(f)}
-                className={clsx('ping-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-white ring-1 ring-white/40', picked?.finding_id === f.finding_id ? 'bg-slate-900/70' : 'bg-slate-900/40 hover:bg-slate-900/60')}
-              >
-                <span className="size-2 rounded-full bg-amber-200" /> {f.employee_names.join(' & ')}
-              </button>
-            ))}
+            </p>
+            {ping.findings.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {ping.findings.map((f) => (
+                  <button
+                    key={f.finding_id}
+                    onClick={() => onPick(f)}
+                    className={clsx('inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition', picked?.finding_id === f.finding_id ? 'bg-amber-200 text-slate-900 ring-amber-300' : 'bg-white text-slate-700 ring-slate-200 hover:bg-amber-50 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700')}
+                  >
+                    <span className="size-2 rounded-full bg-amber-500" /> {f.employee_names.join(' & ')}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
-        <button
-          onClick={onAsk}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50 lg:absolute lg:bottom-5 lg:right-6 lg:mt-0 dark:bg-slate-900 dark:text-indigo-200 dark:hover:bg-slate-800"
-        >
-          Bring it to the surface: ask Echo <ArrowRight className="size-4" />
-        </button>
+        {ping.state === 'error' && <p className="mt-4 text-xs text-slate-500">That did not come back. Try again.</p>}
       </div>
     </section>
   )
@@ -340,7 +281,7 @@ export default function HomeDashboard({
       const found = await api.teamDiscovery(manager.Manager_ID)
       // Let the sweep finish before the blips appear, even when the answer comes back at once.
       pingTimer.current = window.setTimeout(
-        () => setPing({ state: 'done', source: found.source, asOf: found.as_of, question: found.question, findings: (found.discovery?.findings ?? []).slice(0, BLIPS.length) }),
+        () => setPing({ state: 'done', source: found.source, asOf: found.as_of, question: found.question, findings: (found.discovery?.findings ?? []).slice(0, MAX_FINDINGS) }),
         Math.max(0, 1700 - (Date.now() - started)),
       )
     } catch {
@@ -372,18 +313,18 @@ export default function HomeDashboard({
     <div className="space-y-6">
       <header>
         <h1 className="font-display text-3xl font-semibold tracking-tight">
-          {mostlyHidden ? `Hi ${first}, most of your team's help sits below the surface` : `Hi ${first}, here's ${manager.Primary_Team} at a glance`}
+          {mostlyHidden ? `Hi ${first}, most of your team's help never reached you` : `Hi ${first}, here's ${manager.Primary_Team} at a glance`}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {manager.Primary_Team} · {manager.Pilot_Assigned_Employees} people{updates?.quarter ? ` · ${updates.quarter}` : ''}
         </p>
       </header>
 
-      {/* 1. The iceberg: what reached the manager, and what didn't */}
+      {/* 1. How much cross-team help never reached the manager */}
       {updatesLoading && !v ? (
         <Skeleton className="h-80 rounded-3xl" />
       ) : v && v.Cross_Team > 0 ? (
-        <Iceberg v={v} quarter={updates?.quarter ?? null} onAsk={() => onAsk(QUICK[0])} onGaps={onGaps} ping={ping} onPing={runPing} picked={picked} onPick={setPicked} />
+        <Overview v={v} quarter={updates?.quarter ?? null} onAsk={() => onAsk(QUICK[0])} onGaps={onGaps} ping={ping} onPing={runPing} picked={picked} onPick={setPicked} />
       ) : (
         <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">No cross-team work recorded in this period.</p>
       )}
@@ -394,7 +335,7 @@ export default function HomeDashboard({
             <Avatar name={picked.employee_names[0] ?? ''} size={44} tone="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-200" />
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-semibold uppercase tracking-[0.13em] text-amber-700 dark:text-amber-300">
-                Found below the surface{ping.source === 'live' ? ' · Discovery' : ''}{ping.source === 'live' && ping.asOf ? ` · ${new Date(ping.asOf).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}
+                Found by Discovery{ping.source === 'live' && ping.asOf ? ` · ${new Date(ping.asOf).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}
               </div>
               <h2 className="mt-1 font-display text-xl font-semibold leading-snug">
                 {picked.employee_names.join(' & ')} helped {picked.beneficiary_team}
