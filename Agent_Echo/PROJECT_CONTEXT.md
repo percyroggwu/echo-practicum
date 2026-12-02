@@ -2,6 +2,41 @@
 
 **Agent rename, 2026-12-01.** After the professor's 2026-11-18 feedback (Drafts/meeting_nov18.txt), the soft-drink code names became role names: Original -> Orchestrator, Cherry -> Data Builder, Vanilla -> Text Builder, Lime -> Visualizer, ZeroSugar -> Verifier (Discovery unchanged). Code, config and file names follow the role (`agents/orchestrator.py`, `data_builder.py`, `text_builder.py`, `visualizer.py`, `verifier.py`; `ask_data_builder`, `ask_text_builder`, `reviewed_by_verifier`). Dated sections, run tables and reports below keep the old names.
 
+## Rename branch: live check and chart-correction loop fix, 2026-12-01
+
+Branch `rename-agents`, cut from `live-round6-fixes` at `4b32232`. Not pushed: the user pushes and opens the PR.
+Commits: `8fc90d0` the rename above; `bbc232a` the chart-loop fix below.
+
+**Rename verification.** Offline: the full suite ran 658 tests; the 5 failures the rename caused were fixed (two
+expectations now read role ids such as `DataBuilder`; the gold loader maps old role ids in saved reports, and
+`reports_gold/cases.json` and `M4_CASES_v1.json` were regenerated, names only). 7 failures remain and fail identically on
+`4b32232`: `test_discovery_phase2_boundaries` (1), `test_release_boundaries` (1, `discovery_view` undefined in
+`Echo_UI/backend/app.py`), `test_sentiment_workflow_repairs` (1), `test_ui_scope_clarification` (3), `test_workflow` (1).
+Frontend build passes. The local `connections.private.json` agent keys were renamed (all null).
+Live: 7 UI runs, 2026-12-01 22:48-23:11 local (`Echo_UI/runs/20261201_2248*`-`20261201_231107_cc71d3`), reviewed by two
+read-only agents against the 15 Round 15 runs (16:51-17:22). No old names in logs or manager text; `ask_data_builder`
+succeeded in every run; Verifier reviewed every run; no tool or role errors; no 429 waits. 4 runs complete in 1 draft
+(52-90 s), 3 partial at 4 drafts (155-278 s, content corrections, none about names). Same-question runs with the same
+calls and tokens took about 1.3-1.8x longer per call than Round 15 (bar 43 -> 52/75 s, heatmap 41 -> 53 s); inferred to
+be provider latency, not confirmed. A same-hour A/B of both branches was not run.
+
+**Chart-correction loop (`bbc232a`).** Run `20261201_231107_cc71d3` (Jonah monthly line vs team average per person) used
+4 drafts: in draft 1 Verifier asked for "separate axes or clearer unit labeling", which the chart spec cannot draw (one
+`y`, `unit`, `y_label`; one axis in `chart_export.py`); Visualizer's rule says a person's total and a team average per
+person share one axis, so it re-planned the same chart with new labels three times. The old unchanged-chart check compared
+the whole spec, so label edits hid the repeat, and its note went only to Orchestrator. The same chart was accepted in 1
+draft in Round 15 run `20261201_165812_74ac2d` (Verifier judgment variance; the rename played no role).
+- [verifier.py](agents/verifier.py) `CHART_RULE`: one sentence stating a line or bar chart has one y axis, how units can
+  be shown (series labels, y-axis label, title, separate charts) and that a second axis is not available.
+- [visualizer.py](agents/visualizer.py): one sentence listing its options when feedback objects to units on a shared axis
+  (labels, separate charts via `prep` where/in, or keep the plan and say why). The shared-axis rule is unchanged.
+- [orchestrator.py](agents/orchestrator.py) `plan_chart`: the unchanged check ignores `title`, `x_label`, `y_label`;
+  `code_facts` ("Chart plan unchanged since draft N except labels" and, per open Visualizer correction, the number of
+  consecutive reviews it stayed open) go to Visualizer's feedback and to `visualization.code_facts`, which Verifier reads.
+  Facts only: nothing is skipped or decided by code; the manager projection does not show them.
+- Tests: 122 in the 5 touched modules pass (one new scenario test, two new `CHART_RULE` assertions). Not live-verified:
+  rerun the same line-chart question and check it resolves in fewer than 4 drafts.
+
 ## Chart pipeline (Data Builder and Visualizer), 2026-11-25
 
 Branch `chart-pipeline`, cut from `main` at `24920c4` (PR #12 merge; `main` already holds PRs #9-#12). Not pushed:
