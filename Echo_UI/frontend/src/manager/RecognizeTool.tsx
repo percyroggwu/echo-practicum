@@ -14,12 +14,19 @@ const GIFTS = [
   { id: "25", label: "$25 gift card", amount: 25 },
   { id: "50", label: "$50 gift card", amount: 50 },
   { id: "100", label: "$100 gift card", amount: 100 },
+  { id: "wish", label: "From their wish list", amount: 0 },
 ] as const;
 const KINDS = ["Digital gift card (any store)", "Coffee card", "Meal voucher"] as const;
 
 const STEPS = [
   "Checking the recognition budget",
   "Creating the gift card",
+  "Adding your note",
+  "Scheduling delivery",
+];
+const WISH_STEPS = [
+  "Checking the recognition budget",
+  "Picking from their wish list",
   "Adding your note",
   "Scheduling delivery",
 ];
@@ -71,19 +78,21 @@ export default function RecognizeTool({
   const [own, setOwn] = useState("");
   const [ref, setRef] = useState<string | null>(null);
   const gift = GIFTS.find((g) => g.id === giftId)!;
-  const giftLabel = gift.amount ? `$${gift.amount} ${kind.split(" (")[0].toLowerCase()}` : null;
+  const isWish = gift.id === "wish";
+  const hasGift = gift.amount > 0 || isWish;
+  const giftLabel = isWish ? "wish-list gift" : gift.amount ? `$${gift.amount} ${kind.split(" (")[0].toLowerCase()}` : null;
   const text = useMemo(() => withOwnWords(draft(name, giftLabel), own), [name, giftLabel, own]);
   const ready = own.trim().length >= OWN_WORDS_MIN && name.trim().length > 1;
-  const steps = gift.amount ? STEPS : ["Adding your note", "Scheduling delivery"];
+  const steps = isWish ? WISH_STEPS : gift.amount ? STEPS : ["Adding your note", "Scheduling delivery"];
   const sequence = useBookingSequence(steps);
 
   function send() {
-    const reference = demoRef(gift.amount ? "GC" : "NT");
+    const reference = demoRef(isWish ? "WL" : gift.amount ? "GC" : "NT");
     setRef(reference);
     onSave({
       kind: "recognition",
       managerId,
-      title: gift.amount ? `${giftLabel} for ${name}` : `Note for ${name}`,
+      title: hasGift ? `${giftLabel} for ${name}` : `Note for ${name}`,
       personName: name,
       gift: giftLabel,
       note: text,
@@ -110,7 +119,7 @@ export default function RecognizeTool({
           <Gift className="size-6 text-rose-500" /> Recognize someone
         </h2>
         <p className="mt-1 text-sm text-slate-500">
-          A note in your own words, with a gift card if you like.
+          A note in your own words, with a gift if you like.
         </p>
       </div>
 
@@ -121,7 +130,7 @@ export default function RecognizeTool({
             <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200" role="status">
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="size-5" />
-                {gift.amount ? `${giftLabel} for ${name}` : `Note for ${name}`}
+                {hasGift ? `${giftLabel} for ${name}` : `Note for ${name}`}
               </div>
               <p className="mt-1">
                 Reference <span className="font-mono">{ref}</span>
@@ -218,7 +227,7 @@ export default function RecognizeTool({
             <OwnWords id="recognize-own-words" value={own} onChange={setOwn} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Button variant="primary" icon={Gift} disabled={!ready} onClick={send}>
-                {gift.amount ? `Send note and ${giftLabel}` : "Send note"}
+                {hasGift ? `Send note and ${giftLabel}` : "Send note"}
               </Button>
               {!ready && <span className="text-xs text-slate-500">Add a line in your own words first.</span>}
             </div>

@@ -57,7 +57,7 @@ export default function EchoMark({ animate = true, tone = 'light', className, si
           )}
         </g>
       )}
-      <g stroke={c.bar} strokeWidth={simple ? 78 : 40} strokeLinecap="butt">
+      <g stroke={c.bar} strokeWidth={simple ? 52 : 16} strokeLinecap="butt">
         <line x1={300} y1={210} x2={300} y2={815} pathLength={1} className={draw} style={d(0.25)} />
         <line x1={300} y1={210} x2={790} y2={210} pathLength={1} className={draw} style={d(0.6)} />
         <line x1={300} y1={512} x2={690} y2={512} pathLength={1} className={draw} style={d(0.72)} />
