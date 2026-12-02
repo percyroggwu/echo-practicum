@@ -34,7 +34,7 @@ export function runOutcomes(meta: RunMeta, artifact: Artifact): { agents: Partia
   const accepted = artifact.verification?.decision === 'accept' && artifact.status === 'complete'
   // Demo answers come from fixed queries; their numbers are recomputed, but no AI fact-checker ran.
   const checker = demo
-    ? 'Demo: numbers recomputed from your data'
+    ? 'Numbers recomputed from your data'
     : accepted
       ? `Checked ${plural(claims, 'claim')} and accepted the answer`
       : 'Did not fully verify this answer'
@@ -46,6 +46,6 @@ export function runOutcomes(meta: RunMeta, artifact: Artifact): { agents: Partia
       Lime: charts ? plural(charts, 'chart') : 'No chart needed',
       ZeroSugar: checker,
     },
-    headline: `Done · ${plural(queries.length, 'query', 'queries')} on your records · ${demo ? 'numbers recomputed (demo)' : accepted ? `${plural(claims, 'claim')} fact-checked` : 'see Limitations'}`,
+    headline: `Done · ${plural(queries.length, 'query', 'queries')} on your records · ${demo ? 'numbers recomputed' : accepted ? `${plural(claims, 'claim')} fact-checked` : 'see Limitations'}`,
   }
 }

@@ -93,8 +93,8 @@ export default function AgentStage({
   const hot: AgentName = running ?? 'Vanilla'
 
   return (
-    <div className="echo-e relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-white via-white to-[#f3f6ee] px-3 pb-10 pt-6 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
-      <div className="relative mx-auto aspect-[1210/820] w-full max-w-[860px]">
+    <div className="echo-e relative overflow-hidden rounded-3xl border border-slate-200 bg-gradient-to-br from-white via-white to-[#f3f6ee] px-3 pb-9 pt-4 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+      <div className="relative mx-auto aspect-[1210/820] w-full max-w-[600px]">
         <svg className="absolute inset-0 size-full" viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} aria-hidden>
           {/* the crossing lines of the logo */}
           <g fill="none" stroke="var(--e-fiber)" strokeWidth={1.6} strokeLinecap="round">

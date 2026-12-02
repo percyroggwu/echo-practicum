@@ -22,6 +22,7 @@ import {
   addDays,
   formatDate,
   formatTime,
+  nextMonday,
   suggestedSlots,
   weekDates,
 } from "./schedulingUtils";
@@ -163,7 +164,7 @@ export default function MeetingScheduler({
       : participants.slice(0, 2).map((person) => person.id),
   );
   const [duration, setDuration] = useState(30);
-  const [week, setWeek] = useState("2026-11-16");
+  const [week, setWeek] = useState(() => nextMonday());
   const [slot, setSlot] = useState<TimeSlot | null>(null);
   const [locationType, setLocationType] = useState<"room" | "virtual" | "none">(
     "room",
@@ -177,6 +178,15 @@ export default function MeetingScheduler({
   const selectedPeople = participants.filter((person) =>
     participantIds.includes(person.id),
   );
+  // A team can be large: show the people picked first, then the best matches for what was typed (a dozen at most).
+  const [find, setFind] = useState("");
+  const shownPeople = useMemo(() => {
+    const q = find.trim().toLowerCase();
+    const pool = q ? participants.filter((p) => `${p.name} ${p.role}`.toLowerCase().includes(q)) : participants;
+    const chosen = pool.filter((p) => participantIds.includes(p.id));
+    const rest = pool.filter((p) => !participantIds.includes(p.id));
+    return [...chosen, ...rest].slice(0, Math.max(12, chosen.length));
+  }, [participants, participantIds, find]);
   const selectedRoom = ROOMS.find((room) => room.id === roomId);
   // The agenda follows the details until the manager edits it; after that it is theirs.
   const draftAgenda = (p: MeetingPurpose) =>
@@ -338,8 +348,18 @@ export default function MeetingScheduler({
               </div>
               <Badge>{participantIds.length} selected</Badge>
             </div>
+            {participants.length > 12 && (
+              <input
+                type="search"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                placeholder="Search your team"
+                aria-label="Search your team"
+                className="mt-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
+              />
+            )}
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {participants.map((person) => (
+              {shownPeople.map((person) => (
                 <label
                   key={person.id}
                   className={clsx(
@@ -376,6 +396,7 @@ export default function MeetingScheduler({
                 </label>
               ))}
             </div>
+            {shownPeople.length === 0 && <p className="mt-3 text-sm text-slate-500">No one on your team matches that.</p>}
             {!participantIds.length && (
               <p className="mt-3 text-sm text-rose-600" role="alert">
                 Select at least one participant.

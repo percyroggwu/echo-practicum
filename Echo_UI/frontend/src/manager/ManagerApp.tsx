@@ -3,9 +3,12 @@ import { ArrowRight, Check, PanelLeftClose, PanelLeftOpen, CalendarCheck, Chevro
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTheme } from '../components/Layout'
-import { api, SIGNED_OUT_EVENT, type Artifact, type Clarification, type Manager, type Meta, type Partner, type Visibility } from '../lib/api'
+import { api, SIGNED_OUT_EVENT, type Artifact, type Clarification, type GapItem, type Manager, type Meta, type Partner, type Visibility } from '../lib/api'
 import PartnerActionDialog, { type PartnerAction } from './PartnerActions'
 import ActionCenter from './ActionCenter'
+import { personId } from './AnswerPlanSection'
+import ProfileMenu from './ProfileMenu'
+import EchoMark, { Mark, Wordmark } from './EchoMark'
 import type { SchedulerPrefill } from './actionTypes'
 import WorkJourney, { journeySteps } from './WorkJourney'
 import { Skeleton } from './motion'
@@ -106,38 +109,36 @@ function Entry({ onEnter, notice }: { onEnter: (manager: Manager) => void; notic
       {/* 1. Opening page: a laptop opens on Echo, moves aside, and the word writes itself in */}
       <section
         aria-hidden={step !== 'intro'}
+        onPointerMove={(event) => {
+          // A gentle tilt toward the pointer, at most a few degrees.
+          const box = event.currentTarget.getBoundingClientRect()
+          const x = (event.clientX - box.left) / box.width - 0.5
+          const y = (event.clientY - box.top) / box.height - 0.5
+          event.currentTarget.style.setProperty('--tilt-x', `${(-y * 10).toFixed(2)}deg`)
+          event.currentTarget.style.setProperty('--tilt-y', `${(x * 14).toFixed(2)}deg`)
+        }}
         className={clsx(
           'ei-intro ei-slide absolute inset-0 flex flex-col items-center justify-center overflow-y-auto overflow-x-hidden px-6 py-16 text-white',
           step !== 'intro' && '-translate-x-full',
         )}
       >
-        <img src="/favicon.svg" alt="Echo" className="absolute left-6 top-6 size-10 rounded-xl ring-1 ring-white/20 sm:left-12 sm:top-10" />
+        <Wordmark tone="dark" className="absolute left-6 top-6 text-[34px] text-white sm:left-12 sm:top-10" />
         {/* The laptop and the word share a fixed-height box, so the text and Next below always sit in the page's flow. */}
         <div className="ei-stagebox relative w-full shrink-0">
         <div className="ei-stage">
           <div className="ei-ring" />
           <div className="ei-ring" />
           <div className="ei-ring" />
-          <div className="ei-laptop-wrap" aria-hidden>
-            <div className="ei-laptop">
-              <div className="ei-base">
-                <div className="ei-keys" />
-                <div className="ei-pad" />
-              </div>
-              <div className="ei-lid">
-                <div className="ei-face ei-outside">
-                  <img src="/favicon.svg" alt="" />
-                </div>
-                <div className="ei-face ei-inside">
-                  <div className="ei-screen">
-                    <img src="/favicon.svg" alt="" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          {/* The logo E builds itself in the middle, then settles in as the "E" of Echo while "cho" writes itself in beside it */}
           <h1 className="ei-word font-display font-semibold" aria-label="Echo">
-            {['E', 'c', 'h', 'o'].map((letter) => (
+            <span className="ei-e" aria-hidden>
+              <span className="ei-e-fly">
+                <span className="ei-e-tilt">
+                  <EchoMark tone="dark" className="size-full" />
+                </span>
+              </span>
+            </span>
+            {['c', 'h', 'o'].map((letter) => (
               <span key={letter} data-l={letter} aria-hidden>
                 {letter}
               </span>
@@ -170,8 +171,7 @@ function Entry({ onEnter, notice }: { onEnter: (manager: Manager) => void; notic
         className={clsx('ei-slide absolute inset-0 flex items-center justify-center bg-slate-50 px-6 py-12 sm:px-12 dark:bg-slate-950', step !== 'code' && 'translate-x-full')}
       >
         <div className="absolute left-6 top-6 flex items-center gap-3 sm:left-12 sm:top-10">
-          <img src="/favicon.svg" alt="" className="size-9 rounded-xl" />
-          <span className="text-lg font-semibold text-slate-900 dark:text-white">Echo</span>
+          <Wordmark className="text-[32px] text-slate-900 dark:text-white" />
         </div>
         <div className="absolute right-4 top-4">
           <ThemeButton />
@@ -324,13 +324,11 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
       )}
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-2">
         <h2 className="font-display text-[22px] font-semibold tracking-tight">Prepare for a meeting</h2>
-        <span className="text-sm text-slate-500">A one-page brief, built from your team's records</span>
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         <div className="meet-card" style={{ '--c': 'var(--color-lime)' } as React.CSSProperties}>
           <div className="flex items-center gap-3">
             <span className="meet-icon"><Users className="size-5" /></span>
-            <span className="meet-num">01</span>
           </div>
           <div className="mt-3.5 font-semibold sm:text-[16.5px]">Team meeting</div>
           <p className="meet-text">How the team is doing and what to talk about, filled in with your data.</p>
@@ -354,7 +352,6 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
                 </button>
               </>
             )}
-            <span className="meet-num ml-1.5">02</span>
           </div>
           <div className="mt-3.5 font-semibold sm:text-[16.5px]">Meeting with a partner team</div>
           <p className="meet-text">What your people did for them and how it was received.</p>
@@ -379,7 +376,6 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
         <div className="meet-card" style={{ '--c': 'var(--color-original)' } as React.CSSProperties}>
           <div className="flex items-center gap-3">
             <span className="meet-icon"><CalendarCheck className="size-5" /></span>
-            <span className="meet-num">03</span>
           </div>
           <div className="mt-3.5 font-semibold sm:text-[16.5px]">Quarterly review</div>
           <p className="meet-text">This quarter against the last. Did anything change?</p>
@@ -399,7 +395,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
 
 
 /** The Ask Echo start page: a calm green banner with the Echo ripple, holding the question box and suggestions. */
-function AskHero({ on, firstName, team, children }: { on: boolean; firstName: string; team: string; children: React.ReactNode }) {
+function AskHero({ on, firstName, children }: { on: boolean; firstName: string; children: React.ReactNode }) {
   if (!on) return <div className="space-y-5">{children}</div>
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -411,7 +407,6 @@ function AskHero({ on, firstName, team, children }: { on: boolean; firstName: st
       <h1 className="relative font-display text-3xl font-semibold tracking-tight sm:text-[40px] sm:leading-tight">
         {greeting}, {firstName}. What should Echo look into?
       </h1>
-      <p className="relative mt-2 text-[15px] text-[#dfe6cf]">Answers come from {team.endsWith('s') ? `${team}'` : `${team}'s`} own records, and every number is cited.</p>
       <div className="relative mx-auto mt-7 max-w-[820px] space-y-5 text-left">{children}</div>
     </section>
   )
@@ -454,7 +449,7 @@ function AnswerBand({
           <div className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#c8d3a8]">
             Question {index} of {total} · {team}
           </div>
-          <h1 className="mt-1.5 max-w-4xl font-display text-2xl font-semibold leading-tight tracking-tight sm:text-[28px]">{question}</h1>
+          <h1 className={clsx('mt-1.5 max-w-4xl font-display font-semibold leading-tight tracking-tight', question.length > 120 ? 'text-lg sm:text-xl' : 'text-2xl sm:text-[28px]')}>{question}</h1>
         </div>
         <div className="order-last flex shrink-0 flex-wrap gap-2 md:order-none">
           {busy ? (
@@ -531,6 +526,15 @@ function AnswerBand({
 
 type View = 'home' | 'ask' | 'actions'
 
+/** The reason for a recognition meeting, in the "Helped <team>: <what happened>" form the scheduler builds its agenda from. */
+function recognitionNote(g: GapItem) {
+  const done = g.outcome.trim().replace(/\.+$/, '')
+  // Echo's findings open with the person's name; the note is about them, so drop it.
+  const what = g.discovered && g.name && done.startsWith(g.name) ? done.slice(g.name.length).trim() : done
+  const lead = g.discovered ? what.charAt(0).toUpperCase() + what.slice(1) : `Helped ${g.team_helped}: ${what}`
+  return `${lead}. Confirm whether recognition has already occurred; the missing linked record is not proof that it did not.`
+}
+
 function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void }) {
   // The suggestions start short; that choice is remembered.
   // The agent map stays open or closed as the manager left it, across questions and visits.
@@ -541,7 +545,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [view, setView] = useState<View>('home')
   // Aaron's Action Center: opened from the sidebar, or from a Gaps card with the meeting details filled in.
-  const [actionLaunch, setActionLaunch] = useState<{ token: number; prefill: SchedulerPrefill } | null>(null)
+  const [actionLaunch, setActionLaunch] = useState<{ token: number; prefill?: SchedulerPrefill; tool?: 'event' | 'recognize'; partnerTeam?: string; person?: string } | null>(null)
   const [actionViewKey, setActionViewKey] = useState(0)
   const [actionPlan, setActionPlan] = useState<AnswerPlan | null>(null)
   // The actions from the answers read most recently, so the Action Center tab opens on the latest one.
@@ -569,10 +573,10 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
     },
     [plansKey],
   )
-  function openActions(prefill?: SchedulerPrefill, plan: AnswerPlan | null = null) {
+  function openActions(prefill?: SchedulerPrefill, plan: AnswerPlan | null = null, start?: { tool: 'event' | 'recognize'; partnerTeam?: string; person?: string }) {
     if (plan) rememberPlan(plan)
     setActionPlan(plan)
-    setActionLaunch((current) => (prefill ? { token: (current?.token ?? 0) + 1, prefill } : null))
+    setActionLaunch((current) => (prefill || start ? { token: (current?.token ?? 0) + 1, ...(prefill ? { prefill } : {}), ...start } : null))
     setActionViewKey((key) => key + 1)
     setView('actions')
   }
@@ -627,7 +631,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
   const states = useMemo(() => agentStates(pendingQuestion !== null ? [] : stream.events), [stream.events, pendingQuestion])
   const activity = useMemo(() => agentActivity(pendingQuestion !== null ? [] : stream.events), [stream.events, pendingQuestion])
   const busy = pendingQuestion !== null || activeRun !== null
-  const preparationStatus = mode === 'demo' ? 'Preparing your demo answer from the team data.' : 'Starting your analysis.'
+  const preparationStatus = mode === 'demo' ? 'Preparing your answer.' : 'Starting your analysis.'
   // The start page (no question open yet) gets the green banner; answers keep the plain layout.
   const landing = !current && !busy
   // The question box sits on green on the start page and in the answer banner.
@@ -710,7 +714,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
     const q = text.trim()
     if (!q || busy || startingRun.current) return
     setView('ask')
-    if (mode === 'live' && !connection) return setError('No live model is configured. Use Demo mode, or add a key in the technical view.')
+    if (mode === 'live' && !connection) return setError('No live model is configured. Switch to Quick, or add a key in the technical view.')
     startingRun.current = true
     setPendingQuestion(q)
     setError('')
@@ -785,11 +789,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2.5 px-4 py-4">
-        <img src="/favicon.svg" alt="" className="size-8" />
-        <div>
-          <div className="text-base font-semibold leading-tight tracking-tight">Echo</div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">{TAGLINE}</div>
-        </div>
+        <Wordmark className="text-[28px]" />
         <button className="ml-auto rounded-lg p-1.5 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800" onClick={() => setSidebar(false)} aria-label="Close menu">
           <X className="size-4" />
         </button>
@@ -947,7 +947,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
   )
   const railContent = (
     <div className="flex h-full flex-col items-center gap-1.5 py-4">
-      <img src="/favicon.svg" alt="Echo" className="mb-2 size-9" />
+      <Mark className="mb-2 h-9 w-[31px]" />
       {railItem('Expand sidebar', <PanelLeftOpen className="size-[18px]" />, () => setMini(false))}
       <div className="my-2 h-px w-8 bg-slate-200 dark:bg-slate-800" />
       {railItem('Home', <House className="size-5" />, () => {
@@ -999,23 +999,20 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
               <PanelLeft className="size-5" />
             </button>
             <div className="flex shrink-0 items-center gap-2 sm:min-w-0 sm:shrink" title={`${manager.Manager_Name}, manager code ${manager.Manager_ID}`}>
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200">
-                {manager.Manager_Name.split(' ').map((n) => n[0]).join('')}
-              </span>
+              <ProfileMenu managerId={manager.Manager_ID} name={manager.Manager_Name} />
               <div className="hidden min-w-0 sm:block">
                 <div className="truncate text-sm font-semibold">{manager.Manager_Name}</div>
-                <div className="short-hide truncate text-xs text-slate-500">{manager.Manager_ID}</div>
               </div>
             </div>
             <div className="hidden h-8 w-px bg-slate-200 sm:block dark:bg-slate-700" />
             <div className="min-w-0">
               <div className="truncate text-sm font-medium">{manager.Primary_Team}</div>
               <div className="short-hide truncate text-xs text-slate-500">
-                {manager.Primary_Department} · {manager.Pilot_Assigned_Employees} people
+                {manager.Pilot_Assigned_Employees} people
               </div>
             </div>
             {fixed ? (
-              <span className="ml-auto text-xs text-slate-500" aria-label="Time period">{range.label}</span>
+              <span className="ml-auto" aria-hidden />
             ) : <select
               value={range.id}
               onChange={(e) => setPeriod(e.target.value)}
@@ -1029,19 +1026,12 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 </option>
               ))}
             </select>}
-            {/* The one place that says this is a demo: synthetic data, and bookings stay inside Echo. */}
-            <span
-              title="Demo: synthetic company data. Room and table bookings stay inside Echo."
-              className="hidden shrink-0 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-800 sm:inline-block dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
-            >
-              Demo
-            </span>
             <ThemeButton />
           </div>
         </header>
 
         <main id="echo-main" className="min-h-48 flex-1 overflow-y-auto">
-          <div className={clsx('mx-auto space-y-5 px-4 py-6 transition-[max-width] duration-300', view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
+          <div key={view} className={clsx('view-in mx-auto space-y-5 px-4 py-6 transition-[max-width] duration-300', view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
             {view === 'home' ? (
               <HomeDashboard
                 manager={manager}
@@ -1056,12 +1046,14 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 watch={watch}
                 onThank={thank}
                 onActions={(plan) => openActions(undefined, plan)}
+                onLaunch={(tool, g) => openActions(undefined, null, tool === 'event' ? { tool, partnerTeam: g.team_helped } : { tool, person: g.name })}
                 thanked={thanked}
                 onRecognize={(g) =>
                   openActions({
                     title: `Recognition discussion with ${g.name}`,
                     purpose: 'Recognition discussion',
-                    description: `${g.name} helped ${g.team_helped}: ${g.outcome.replace(/\.+$/, '')}. Confirm whether recognition has already occurred; the missing linked record is not proof that it did not.`,
+                    participantIds: g.employee_id ? [personId(manager.Manager_ID, g.employee_id)] : undefined,
+                    description: recognitionNote(g),
                     origin: { kind: 'existing-evidence', label: 'Opened from Home', insightId: g.contribution_id },
                   })
                 }
@@ -1090,7 +1082,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                     </select>
                   </div>
                 )}
-                <ActionCenter key={actionViewKey} managerId={manager.Manager_ID} teamName={manager.Primary_Team} teamSize={manager.Pilot_Assigned_Employees} launch={actionLaunch} plan={actionPlan} />
+                <ActionCenter key={actionViewKey} managerId={manager.Manager_ID} teamName={manager.Primary_Team} partners={(partners.data ?? []).map((p) => p.Team)} launch={actionLaunch} plan={actionPlan} />
               </>
             ) : (<>
             {(() => { const askBox = (<>
@@ -1116,8 +1108,8 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                   busy
                     ? 'Following the work…'
                     : current
-                      ? mode === 'demo' ? 'Ask a follow-up (Demo: pick a suggestion)' : 'Ask a follow-up'
-                      : mode === 'demo' ? "What do you want to find out about your team's work? (Demo: pick a suggestion)" : "What do you want to find out about your team's work?"
+                      ? 'Ask a follow-up'
+                      : "What do you want to find out about your team's work?"
                 }
                 className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-slate-400"
               />
@@ -1130,7 +1122,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                     disabled={busy}
                     className={clsx('rounded-md px-2.5 py-1 font-medium', mode === m ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white' : 'text-slate-500')}
                   >
-                    {m === 'demo' ? 'Demo' : 'Live AI'}
+                    {m === 'demo' ? 'Quick' : 'Live AI'}
                   </button>
                 ))}
               </div>
@@ -1202,7 +1194,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
             )}
             </>)
             return landing ? (
-              <AskHero on firstName={manager.Manager_Name.split(' ')[0]} team={manager.Primary_Team}>{askBox}</AskHero>
+              <AskHero on firstName={manager.Manager_Name.split(' ')[0]}>{askBox}</AskHero>
             ) : current || busy ? (
               <AnswerBand
                 team={manager.Primary_Team}
@@ -1308,9 +1300,6 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 )}
               </>
             )}
-            <p className="flex items-center justify-center gap-1 pb-2 text-center text-[11px] text-slate-400">
-              <ShieldAlert className="size-3" /> Synthetic data · supports human review, never personnel decisions
-            </p>
             </>)}
           </div>
         </main>

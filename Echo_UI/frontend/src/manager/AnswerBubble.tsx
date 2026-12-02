@@ -15,7 +15,7 @@ const recordLabel = (id: string) => RECORD_LABELS[id.split(':')[0]] ?? 'Record'
 function friendlyFailure(meta: RunMeta) {
   return meta.state === 'cancelled'
     ? 'You stopped this answer.'
-    : "Echo couldn't finish this answer. This is usually a temporary model limit or outage — try again later, or try demo mode."
+    : "Echo couldn't finish this answer. This is usually a temporary model limit or outage — try again later, or switch to Quick."
 }
 
 /** Shown where the chart would be when the question asked for one and none could be built. */
@@ -148,17 +148,12 @@ export default function AnswerBubble({ meta, artifact, onOpenPulse }: { meta: Ru
     <div className="space-y-4">
       {meta.mode === 'demo' && (
         <div className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-          Demo mode: no saved answer exists for this question yet, so this is Echo's scripted sample answer. Switch to Live AI for a real answer.
-        </div>
-      )}
-      {meta.mode === 'offline' && artifact.status !== 'needs_clarification' && (
-        <div className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-          Offline demo: numbers are computed directly from your team's data; the wording is a fixed template, not AI.
+          No saved answer for this question yet. Switch to Live AI to answer it.
         </div>
       )}
       {meta.mode === 'replay' && (
         <div className="flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300">
-          <History className="size-3.5" /> Saved answer from a live run{meta.recorded_at ? ` on ${new Date(meta.recorded_at).toLocaleDateString()}` : ''} — replayed without using the AI.
+          <History className="size-3.5" /> Saved answer from a live run{meta.recorded_at ? ` on ${new Date(meta.recorded_at).toLocaleDateString()}` : ''} 
         </div>
       )}
       <div className="text-[15px] leading-7">
