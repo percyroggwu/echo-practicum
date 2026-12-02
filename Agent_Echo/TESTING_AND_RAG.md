@@ -623,13 +623,12 @@ check, not a new model answer or live approval. No original artifact was overwri
 
 ## Three different activities
 
-For evaluating intelligence, use the live evaluation cases after configuring a provider. Running Python locally can still call a cloud LLM; the decisive distinction is live API responses versus programmed fixtures. The demo is an optional engineering diagnostic, not a reasoning benchmark. Provider access and analytic quality require separate checks; see the NVIDIA/OpenCode access findings below.
+For evaluating intelligence, run live questions after configuring a provider. Running Python locally can still call a cloud LLM; the decisive distinction is live API responses versus programmed fixtures. The demo is an optional engineering diagnostic, not a reasoning benchmark. Provider access and analytic quality require separate checks; see the NVIDIA/OpenCode access findings below.
 
 | Activity | Calls an API? | What the result establishes |
 | --- | --- | --- |
 | Unit/integration tests and `--demo` | No; scripted/mocked responses | Queries, restrictions, retrieval plumbing, rendering, review gates and error handling work on those cases. It does not evaluate LLM reasoning, chart selection or answer quality. |
-| `inspect_rag.py --retrieval lexical` | No | Real local passages can be retrieved with source IDs and scope. No generated answer is produced. |
-| Live agents / `--check-connection` / `evaluate_live.py` | Yes; configured credentials required | A real provider is called. Connection success does not establish analytic accuracy; full answers still need independent review. |
+| Live agents / `--check-connection` | Yes; configured credentials required | A real provider is called. Connection success does not establish analytic accuracy; full answers still need independent review. |
 
 Semantic/hybrid retrieval additionally calls a configured **embedding API**, even when no answer is generated. Generation and embedding configuration are separate.
 
@@ -695,11 +694,7 @@ The terminal explicitly reports `OFFLINE SCRIPTED FIXTURE` and zero generation A
 
 ## 2. Inspect retrieval without generating an answer
 
-```powershell
-python .\inspect_rag.py --manager M14 --start 2026-07-01 --end 2026-09-30 --query "recognition contributions acknowledge" --source HR_survey_comments --dimension Recognition --limit 4 --output .\reports\retrieval_only.json
-```
-
-Check `retrieval`, `metadata.query`, filters, `corpus_records`, `returned_count`, actual `passages`, dates and `citation_id`. Lexical hits include BM25 scores; lower scores rank first. This command labels `generation_performed=false`. Read the returned passages: matching vocabulary does not guarantee that the passage answers the question.
+The standalone `inspect_rag.py` diagnostic was removed on 2026-12-02. Inspect retrieval in a saved run instead; see [How to demonstrate RAG](#how-to-demonstrate-rag-rather-than-just-claim-it).
 
 ## 3. Configure and probe a real connection
 
@@ -901,7 +896,6 @@ Omit `--demo`: this is essential. All five model roles use the selected profile.
 Configure `profiles.google_embeddings.model` in `connections.json` with an embedding model actually available to the same Google account:
 
 ```powershell
-python .\inspect_rag.py --manager M14 --query "recognition of work contributed to another team" --retrieval semantic --embedding-profile google_embeddings --limit 4 --output .\reports\semantic_retrieval.json
 python .\run_agent.py orchestrator --manager M14 --start 2026-07-01 --end 2026-09-30 --profile google_test --retrieval hybrid --embedding-profile google_embeddings --question "What recognition metrics and anonymous comments support a manager follow-up?" --output .\reports\hybrid_review.json
 ```
 
@@ -923,26 +917,17 @@ RAG is not necessarily used on every Orchestrator run: a purely numerical questi
 
 ## Sentiment implementation versus model quality
 
-The `survey_sentiment` live case asks Orchestrator for Recognition sentiment percentages in one quarter. Confirm that Text Builder actually calls `analyze_survey_sentiment`, covers all eligible IDs, preserves per-comment labels/excerpts/source hashes, includes mixed/indeterminate in the denominator and discloses `human_validated=false`. Verifier must recompute the summary and reject altered counts or source provenance. Source lookup and aggregation validation cannot establish the semantic accuracy of every model label.
+A survey-sentiment question asks Orchestrator for Recognition sentiment percentages in one quarter. Confirm that Text Builder actually calls `analyze_survey_sentiment`, covers all eligible IDs, preserves per-comment labels/excerpts/source hashes, includes mixed/indeterminate in the denominator and discloses `human_validated=false`. Verifier must recompute the summary and reject altered counts or source provenance. Source lookup and aggregation validation cannot establish the semantic accuracy of every model label.
 
 Offline sentiment tests use prescribed labels solely to check those contracts, batch completeness, failures, privacy fields and arithmetic. They do not evaluate intelligence. The fifth live run's complete child report was never independently reviewed or released. Human quality evaluation must use independently annotated held-out comments across categories/dimensions, per-category precision/recall, a confusion matrix and inspection of ambiguous/mixed cases. No independently measured classifier quality result is available.
 
-## Fixed live evaluation cases
-
-```powershell
-python .\evaluate_live.py --list
-python .\evaluate_live.py --case recognition_counts --profile google_test
-python .\evaluate_live.py --case textual_views --profile google_test --retrieval hybrid --embedding-profile google_embeddings
-python .\evaluate_live.py --case recognition_chart --profile google_test
-```
-
-This runner has no demo option. It sends only the case question/scope, never its expected criteria. It records duration, execution status, answer artifact and a separate human-review record. Missing configuration is recorded as `execution_failed`, not a successful simulated benchmark. Exit 0 means execution completed, not that an independent reviewer found the answer correct; exit 2 requires revision.
+## Reviewing live answers
 
 Review SQL against independent source calculations, passage relevance, units, denominators, privacy and chart-question correspondence. Record unsupported/incorrect/refused cases as well. Compare the same cases and scopes across profiles; do not treat a small synthetic evaluation as production performance.
 
 ## Chart inspection
 
-Accepted exports contain SVG graphics, exact selected CSV columns and JSON with source SQL/scope. Visualizer chooses the specification; the renderer never uses model-generated numbers. Check the visible title/axes, missing values, series and source/date footer against the CSV. SVG is a local artifact, not a frontend. Verifier checks structured specifications; it does not see pixels. A general report/dashboard system is not implemented; `recognition_report.py` remains a separate fixed-report utility.
+Accepted exports contain SVG graphics, exact selected CSV columns and JSON with source SQL/scope. Visualizer chooses the specification; the renderer never uses model-generated numbers. Check the visible title/axes, missing values, series and source/date footer against the CSV. SVG is a local artifact, not a frontend. Verifier checks structured specifications; it does not see pixels.
 
 The classroom references and implementation mapping are in [REFERENCE_VALIDATION.md](REFERENCE_VALIDATION.md); role-specific examples are in [AGENT_ROLES.md](AGENT_ROLES.md).
 

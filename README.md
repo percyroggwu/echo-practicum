@@ -1,91 +1,102 @@
-# Echo practicum prototype
+# Echo
 
-Current update, 2026-10-26: [review/data contracts](Agent_Echo/WORKFLOW_RELIABILITY.md#review-and-data-contract-update-2026-10-26) retain the five roles, add review-v2 and new v4 answers with historical replay, remove automatic data-origin claims, and distinguish completed reviews from attempted drafts. Orchestrator retains manager action proposals. The UI preserves status/version metadata without exposing retained drafts. No new live-provider validation is claimed.
+Echo is a multi-agent people-analytics prototype for managers, built for the GWU Practicum (Gallup employee-engagement case). A manager asks a question about their team in a chat UI; Echo answers from scoped HR and operations data, with citations, charts and an independent review. All employee data is synthetic. Echo supports human review; it does not make personnel decisions.
 
-Echo combines five agents: Orchestrator (coordination/synthesis), Data Builder (Text-to-SQL), Text Builder (textual RAG and systematic survey sentiment), Visualizer (indicator charts), and Verifier (answer/evidence/chart-plan review). Sentiment uses source-linked provisional model labels and code-computed percentages; human quality validation remains pending. All employee data is synthetic. The prototype supports human review; it does not make personnel decisions. It currently runs in a terminal and exports local files.
+## Agents
 
-Agent responsibilities and examples are in [Agent_Echo/AGENT_ROLES.md](Agent_Echo/AGENT_ROLES.md). [Agent_Echo/TESTING_AND_RAG.md](Agent_Echo/TESTING_AND_RAG.md) distinguishes offline engineering checks from real model evaluation, explains secure API setup and shows how to inspect retrieval traces. No API configuration means no real LLM evaluation; demo responses and judge scores are explicitly scripted.
+| Agent | Role |
+| --- | --- |
+| Orchestrator | Plans the analysis, delegates to specialists, writes the answer and coordinates corrections. |
+| Data Builder | Numeric evidence through read-only SQL and prepared metrics. |
+| Text Builder | Source-linked text retrieval (RAG) and survey sentiment labels. |
+| Visualizer | Chooses charts from Data Builder's evidence and exports SVG/CSV. |
+| Verifier | Reviews the answer twice (completeness, then evidence support) and routes corrections to their owner. |
+| Discovery | Looks for things the manager may not have seen, such as work done for other teams without visible recognition. Its findings are checked by code and appended as a separate section. Runs only on the `discovery_v1` database. |
 
-Documentation reviewed 2026-10-21. Start with [project context](Agent_Echo/PROJECT_CONTEXT.md)
-and the [complete reference map](Agent_Echo/DOCUMENTATION_MAP.md). Historical engineering
-checks include 207 offline tests; those results predate the then-current source-facts-v3 change.
-Luna's fourth run completed a numeric comparison; run seven reached review with partial
-output. Run nine retained 13 classifications but failed on answer validation before review.
-V3 replaces narrative digit/quantifier rejection with review signals and normalizes
-repairable presentation while retaining source/scope/calculation checks. No tests or API
-calls were run for this update, as requested. The next local attempt uses a fresh run-ten
-artifact; a successful sentiment answer remains pending live confirmation.
+Unsupported findings are withheld; partial answers say what is missing. Details: [Agent_Echo/AGENT_ROLES.md](Agent_Echo/AGENT_ROLES.md) and [Agent_Echo/WORKFLOW_RELIABILITY.md](Agent_Echo/WORKFLOW_RELIABILITY.md).
 
 ## Repository contents
 
-- `Agent_Echo/`: application code, tests, provider configuration templates, and documentation.
-- `files_update/`: eleven application CSVs, the schema dictionary, the import manifest, and dataset documentation.
+| Path | Contents |
+| --- | --- |
+| `Agent_Echo/` | Agents (`agents/`), CLI (`run_agent.py`), data import, Discovery data generator (`data_discovery/`), tests and documentation. |
+| `Echo_UI/` | Manager UI: FastAPI backend and React/Vite frontend. |
+| `files_update/` | The 11 base CSV tables and their schema (`OP_work_requests.csv` uses Git LFS). |
+| `data_extensions/` | Goals and self-review tables used by the Discovery data pack. |
+| `files_discovery_v1/`, `files_discovery_v1_private/` | Schema and hand-built story inputs for the Discovery data pack. The answer key is for tests and scoring only; it is never loaded into a runtime database or a prompt. |
 
-The root `.gitignore` excludes earlier drafts, classroom references, private QA files, generated databases, reports, caches, virtual environments, and credentials. `QA_manifest.csv` and `QA_data_dictionary.csv` are required import metadata and remain included. Exclusions apply to untracked files; they do not remove anything already committed.
+Not in Git: the databases (`Agent_Echo/data/`, over GitHub's 100 MB file limit; rebuilt below), run reports (`Agent_Echo/reports/`, which hold full model inputs and outputs), and credentials (`.env`, `connections.private.json`).
 
-`OP_work_requests.csv` uses Git LFS. Install Git with Git LFS support and run `git lfs install` before the first commit or clone. Each collaborator can download all included synthetic datasets; agent access restrictions apply inside the application, not to repository collaborators.
+## Setup (Windows)
 
-## Reproduce on Windows
-
-Install Python 3.11 or newer, Git, and Git LFS. Clone the repository using VS Code's `Git: Clone` command or Git. In a terminal at the repository root:
+Requires Python 3.11+, Git with Git LFS, and Node 20+ for the UI. From the repository root:
 
 ```powershell
 git lfs pull
 cd Agent_Echo
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe import_data.py
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-.\.venv\Scripts\python.exe run_agent.py orchestrator --manager M14 --demo
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r ..\Echo_UI\backend\requirements.txt
 ```
 
-The importer creates `Agent_Echo/data/echo.db` locally and validates all eleven tables. Run it once after cloning; rebuilding an existing database requires the explicit `--replace` option. The demo uses scripted model responses with real local tools, requires no credentials, and does not evaluate live model reasoning.
+Build the databases once (no API calls):
 
-On macOS or Linux, use `python3` where needed and `.venv/bin/python` instead of `.venv\Scripts\python.exe`.
+```powershell
+.\.venv\Scripts\python.exe import_data.py
+.\.venv\Scripts\python.exe -m data_discovery.build_discovery_v1
+```
+
+The first creates `data/echo.db` (base data). The second generates the Discovery data pack and `data/echo_discovery_v1.db`, byte-identical on every machine; see [Agent_Echo/data_discovery/README.md](Agent_Echo/data_discovery/README.md). Add `--replace` to `import_data.py` to rebuild an existing database.
+
+On macOS or Linux, use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
 
 ## Live model configuration
 
-**The primary/final connection is the professor's group-assigned GW Azure resource (`gw_azure`), used by all five agents by default.** See [Agent_Echo/README.md](Agent_Echo/README.md#primary-final-connection-gw-azure-ai-foundry) and [Agent_Echo/.env.example](Agent_Echo/.env.example) for setup. Other profiles, including NVIDIA Nemotron/GLM and OpenCode DeepSeek, are optional tests with no automatic fallback. Select `--profile gw_azure` for a final GW-only run, regardless of temporary per-role test overrides.
+The default connection is the group's GW Azure resource (`gw_azure`), used by every agent.
 
-Each collaborator supplies authorized credentials locally. Create `Agent_Echo/.env` from
-`Agent_Echo/.env.example` only if a private `.env` does not already exist. Store API keys
-only there: `GW_AZURE_OPENAI_KEY` for the assigned university resource, or the selected
-optional provider's key. Endpoint, model/deployment, API version, limits and role
-assignments belong in JSON. Copy `Agent_Echo/connections.json` to the Git-ignored
-`Agent_Echo/connections.private.json` only if the private file does not already exist,
-then put actual resource endpoints/deployments in the private copy. Echo automatically
-uses the complete private configuration when present; an explicit `--connections` file
-still takes precedence. Keep the shared template's GW fields empty. Selection is CLI
-`--profile`, then the role's JSON assignment, then JSON `default_profile`. Old model,
-endpoint and `ECHO_*_PROFILE` environment overrides are not used. Process API-key values
-take precedence over the private `.env`. Group credentials must stay within the group.
+1. Copy `Agent_Echo/.env.example` to `Agent_Echo/.env` and set `GW_AZURE_OPENAI_KEY`. Keys go only in `.env`.
+2. Copy `Agent_Echo/connections.json` to `Agent_Echo/connections.private.json` and fill in the GW endpoint and deployment. Echo uses the private copy automatically.
 
-The user's current optional experiment selects `--profile apinex_test`, using
-`free/gpt-6-luna` for every role with `APINEX_API_KEY`, 6000 maximum output tokens and
-shared 20-second request spacing within one process. HTTP 429 retries respect the shared
-cooldown. Run one terminal process per key; separate processes are not coordinated.
-This explicit trial does not change the JSON default from `gw_azure`. See the
-[APInex setup and limits](Agent_Echo/TESTING_AND_RAG.md#apinex-sdk-trial).
+Other profiles in `connections.json` are optional experiments; there is no automatic fallback. Both files are Git-ignored; do not share them. Without credentials you can still run the scripted demo and the offline tests.
 
-GitHub contains the code and configuration templates; `.env` and `connections.private.json` are excluded from Git and must not be shared. A collaborator only needs keys for the profiles they use. Without credentials they can run offline demos and local tests; live calls require their selected provider's key. Repository access and university email do not supply API credentials. Provider quotas and free-endpoint availability can change; a prepared profile is not proof of live access or model quality.
+## Run
 
-Trial access checks on 2026-10-16 did not confirm a working connection: OpenCode's free tier rejected external Python requests with HTTP 403 `FreeTierError`; NVIDIA model checks returned HTTP 404 or timed out. [Agent_Echo/README.md](Agent_Echo/README.md#test-nvidia-and-opencode-with-private-local-keys) records the scope and limitations. Connection failures now report safe HTTP/timeout categories without exposing credentials. The primary/final provider remains GW Azure.
+**Manager UI.** Build the frontend once, then start the server from `Echo_UI\backend`:
 
-## Publish from VS Code
+```powershell
+cd ..\Echo_UI\frontend
+npm install
+npm run build
+cd ..\backend
+$env:ECHO_DATABASE = 'discovery_v1'
+..\..\Agent_Echo\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8765
+```
 
-The existing repository is [echo-practicum](https://github.com/percyroggwu/echo-practicum).
-Open the cloned `Final_Project` root in VS Code; do not initialize another repository
-inside `Agent_Echo`. From the root terminal, enter `cd Agent_Echo` before running
-`python run_agent.py`. Opening `Agent_Echo` alone is also valid; VS Code may offer to
-recognize its parent Git repository. Recognizing it does not overwrite source files.
+Open http://127.0.0.1:8765. `ECHO_DATABASE=discovery_v1` enables Discovery; without it the UI uses the base database. The startup line `ECHO PREFLIGHT` reports whether the live configuration is complete. More in [Echo_UI/README.md](Echo_UI/README.md).
 
-Check `git --version` and `git lfs version`, run `git lfs install` as needed, review only
-the intended files, commit and push. The committed `.gitattributes` configures the large CSV.
+**Command line**, from `Agent_Echo`:
 
-For a separate new copy without a hosted repository, use `Publish to GitHub` and choose
-the intended visibility; for an existing remote, push there. Do not create a duplicate
-hosted repository for this checkout. Invite teammates through GitHub repository settings.
+```powershell
+.\.venv\Scripts\python.exe run_agent.py orchestrator --manager M14 --demo
+.\.venv\Scripts\python.exe run_agent.py orchestrator --database discovery_v1 --manager M14 --start 2026-04-01 --end 2026-06-30 --question "Who on my team helped other teams without that work being visible to me?"
+```
 
-For a first commit, Git may ask for `user.name` and `user.email`; configure these with your own chosen commit identity. These values identify commits and do not authenticate to GitHub.
+The first is a scripted offline demo with real local tools; it does not evaluate model reasoning. The second is a live run; its report and logs go to `reports/`.
 
-Nothing is published by creating these setup files. Publication happens only when you push from Git or VS Code.
+## Tests
+
+From `Agent_Echo` (offline, no API calls):
+
+```powershell
+$env:PYTHONPATH = ".;tests"
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+.\.venv\Scripts\python.exe check_release.py --quick
+```
+
+`check_release.py --quick` is the pre-live subset. Passing tests do not establish answer quality; that requires inspecting a live run and its review. See [Agent_Echo/TESTING_AND_RAG.md](Agent_Echo/TESTING_AND_RAG.md).
+
+## Documentation
+
+- [Agent_Echo/PROJECT_CONTEXT.md](Agent_Echo/PROJECT_CONTEXT.md): current state, recent live rounds and open decisions.
+- [Agent_Echo/DOCUMENTATION_MAP.md](Agent_Echo/DOCUMENTATION_MAP.md): every current guide.
+- [Agent_Echo/LIVE_TEST_HISTORY.md](Agent_Echo/LIVE_TEST_HISTORY.md): dated live results.
+- [AGENTS.md](AGENTS.md): rules for coding assistants working on this repository.

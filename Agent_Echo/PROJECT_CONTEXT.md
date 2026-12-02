@@ -760,10 +760,9 @@ For testing instructions, use [TESTING_AND_RAG.md](TESTING_AND_RAG.md). Run comm
 ```powershell
 python -m unittest discover -s tests
 python run_agent.py --show-connections
-python evaluate_live.py --list
 ```
 
-The latter two list configuration/cases without making model requests. Live evaluations require an explicitly selected case and configured provider access. Reports and incremental execution logs are local evidence; inspect them before reporting outcomes.
+The second lists configuration without making model requests. Live runs require configured provider access. Reports and incremental execution logs are local evidence; inspect them before reporting outcomes.
 
 ## Decisions, proposals, and pending work
 
