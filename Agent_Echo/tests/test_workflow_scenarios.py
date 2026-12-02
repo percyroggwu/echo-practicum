@@ -232,6 +232,29 @@ class WorkflowScenarios(unittest.TestCase):
         finally:
             agent.close()
 
+    def test_label_only_chart_change_is_unchanged_and_facts_reach_visualizer_and_verifier(self):
+        agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: None, "offline-scripted-demo")
+        try:
+            base = {"kind": "line", "source_id": "S1", "x": "g", "y": "v", "series": None, "unit": "count", "title": "T", "x_label": "X", "y_label": "Count", "prep": None}
+            evidence = [{"citation_id": "S1", "rows": [{"g": "a", "v": 2}]}]
+            agent.numeric_fingerprint = lambda candidate: "f"
+            agent.open_corrections = [{"correction_id": "C1", "owner": "Visualizer", "issue": "The chart mixes units."}]
+            seen, since = [], []
+            variants = [base, {**base, "y_label": "Count per person", "title": "T2"}, {**base, "unit": "hours"}]
+            for chart in variants:
+                candidate = type("C", (), {"visualization": {}, "evidence": evidence, "diagnostics": {}, "answer": "a"})()
+                with patch.object(VisualizerAgent, "plan", return_value=VisualizationResult(charts=[dict(chart)], reason="r", mode="m", tool_trace=[])) as plan:
+                    agent.plan_chart({"include_chart": True}, candidate, "Show a chart", [{"decision": "revise"}], None, "f", set())
+                seen.append((plan.call_args.kwargs["feedback"], candidate.visualization.get("code_facts")))
+                since.append(agent.charts_unchanged_since)
+            self.assertEqual(since, [None, 1, None])  # labels do not count; a unit change does
+            self.assertNotIn("chart_plan", seen[0][0]["code_facts"])
+            self.assertIn("unchanged since draft 1", seen[2][0]["code_facts"]["chart_plan"])  # next Visualizer input
+            self.assertIn("unchanged since draft 1", seen[1][1]["chart_plan"])  # Verifier's visualization payload
+            self.assertEqual([c["raised_in_consecutive_reviews"] for c in seen[2][1]["visualizer_corrections_open"]], [3])
+        finally:
+            agent.close()
+
     def test_data_builder_repeat_is_reported_as_no_new_evidence(self):
         agent = OrchestratorAgent(DATABASE, SCOPE, lambda name: None, "offline-scripted-demo")
         try:

@@ -101,7 +101,8 @@ NEW_ISSUE_LIMIT = 8
 MISSING_LIMIT = 8
 CHART_RULE = """Visualizer chooses the charts and code validates them (limits, units, columns). For a heatmap the inventory lists
 column_title (the x axis), row_category (the series column, one row each) and color_legend (the cell's color value, not an axis);
-in a line or bar chart y is the plotted measure. Data Builder
+in a line or bar chart y is the plotted measure. Each line or bar chart has exactly one y axis with one unit and one y_label; units can be shown only through
+series labels, the y-axis label, the title or separate charts, and a second y axis is not available, so do not request one. Data Builder
 produces new data and Visualizer chooses how it is drawn. A chart's "drawn" line is computed by code from the rows the chart
 draws. chart_reason is Visualizer's own reason for how it drew the charts (for example separate charts per unit); judge whether
 those charts together still show what the question asked, rather than asking for a different layout. If a measure, series or comparison the question asked for is absent

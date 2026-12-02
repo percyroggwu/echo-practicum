@@ -185,6 +185,7 @@ class OrchestratorAgent(Specialist):
         self.declined_requests, self.asked_rounds, self.chart_failure_drafts = {}, set(), {}
         self.last_data_builder_task = None
         self.prior_charts, self.drawn_line, self.charts_unchanged_since = None, "", None
+        self.visualizer_open_drafts = 0
         self.open_corrections, self.correction_responses = [], {}
         # Discovery runs only on a discovery_v1 import, whose whole range is fixed (plan 3.2).
         self.discovery_database = is_discovery_database(database)
@@ -510,6 +511,7 @@ class OrchestratorAgent(Specialist):
         self.chart_failure_drafts, self.asked_rounds = {}, set()  # (fingerprint, reason_code) -> first draft; (specialist, round) asked
         self.visualizer_reason, self.last_data_builder_task = None, None  # Visualizer's own reason when some chart was built, kept for the note
         self.prior_charts, self.drawn_line, self.charts_unchanged_since = None, "", None
+        self.visualizer_open_drafts = 0
         self.chart_reuse = ""  # why the last draft reused the prior chart, told to Orchestrator
         self.coordinator_diagnostics = {}
         self.planning_diagnostics = []
@@ -1401,8 +1403,23 @@ class OrchestratorAgent(Specialist):
             note += f" Visualizer's reason for the charts it built or left out: {self.visualizer_reason}"
         return note
 
+    @staticmethod
+    def chart_plan(charts):
+        """The chart without its cosmetic fields: a label edit is not a new plan."""
+        return [{k: v for k, v in chart.items() if k not in ("title", "x_label", "y_label")} for chart in charts]
+
+    @staticmethod
+    def unchanged_fact(since):
+        return {"chart_plan": f"Chart plan unchanged since draft {since} except labels (title, x_label, y_label)."} if since else {}
+
     def plan_chart(self, plan, candidate, question, reviews, prior_visuals, prior_fingerprint, targets):
+        earlier_unchanged = self.charts_unchanged_since
         self.chart_reuse, self.visualizer_reason, self.drawn_line, self.charts_unchanged_since = "", None, "", None
+        # Facts only, for Visualizer's and Verifier's inputs; nothing is skipped or decided because of them.
+        owned = [c.get("correction_id") for c in self.open_corrections if c.get("owner") == "Visualizer"]
+        self.visualizer_open_drafts = self.visualizer_open_drafts + 1 if owned else 0
+        facts = {"visualizer_corrections_open": [{"correction_id": i, "raised_in_consecutive_reviews": self.visualizer_open_drafts}
+                                                 for i in owned]} if owned else {}
         if not plan["include_chart"]:
             candidate.visualization = {"charts": [], "reason": "No chart needed by the analysis plan.", "mode": self.mode, "tool_trace": []}
             return None
@@ -1418,8 +1435,12 @@ class OrchestratorAgent(Specialist):
                          len(getattr(self, "discovery_roster", None) or ()) or None)
         try:
             self.active_stage = "chart_planning"
+            feedback = reviews[-1] if reviews else None
+            code_facts = {**facts, **self.unchanged_fact(earlier_unchanged)}
+            if feedback and code_facts:
+                feedback = {**feedback, "code_facts": code_facts}
             candidate.visualization = asdict(visualizer.plan(question, candidate.answer, candidate.evidence,
-                                                       feedback=reviews[-1] if reviews else None))
+                                                       feedback=feedback))
         except (RuntimeError, ValueError) as error:
             failure = {**error_summary(error), "stage": "chart_planning", "owner": getattr(error, "owner", "Visualizer"), "message": str(error)}
             candidate.diagnostics["Visualizer"] = visualizer.diagnostics
@@ -1453,8 +1474,11 @@ class OrchestratorAgent(Specialist):
             self.visualizer_reason = (candidate.visualization.get("reason") or "")[:400] or None
         charts, draft = candidate.visualization.get("charts") or [], getattr(self, "repair_round", 0) + 1
         self.drawn_line = " | ".join(f for f in (drawn_facts(c, candidate.evidence) for c in charts) if f)
-        if charts and self.prior_charts and self.prior_charts[1] == charts:
+        if charts and self.prior_charts and self.chart_plan(self.prior_charts[1]) == self.chart_plan(charts):
             self.charts_unchanged_since = self.prior_charts[0]
+        facts = {**facts, **self.unchanged_fact(self.charts_unchanged_since)}
+        if facts and charts:
+            candidate.visualization["code_facts"] = facts
         if charts:
             self.prior_charts = (draft, charts) if not self.charts_unchanged_since else self.prior_charts
         return failure

@@ -26,6 +26,7 @@ external images. A deterministic exporter will draw the referenced rows after re
 Choose the chart kind from the Chart rules below. Split metrics with DIFFERENT units into
 separate charts; series that share one unit and value column go in one chart. Preserve the exact
 team/period, denominators and units. One person's own total and a team average per person are the same unit (a person's total is that person's per-person value), so they share one y axis. Use series only for a real column, such as Team.
+When review feedback objects to units on a shared axis, you may make the unit visible in the series labels or axis label, draw the series as separate charts (prep where/in keeps one label per chart), or keep the plan and state why in your reason; a chart has one y axis only.
 Every SQL table is already restricted to the manager's authorized team: the employees table holds only that team, so a roster, count or average built from it covers the team, never the whole company.
 Do not turn retrieved comments or cosine similarity into sentiment percentages or business
 indicators. Never chart a truncated result, identify anonymous respondents, rank employee

@@ -123,6 +123,8 @@ class VerifierChartTests(unittest.TestCase):
         self.assertEqual(visible_inventory([], [bar], chart_reason="Split by unit")["chart_reason"], "Split by unit")
         self.assertNotIn("chart_reason", visible_inventory([], [], chart_reason="Split by unit"))
         self.assertIn("chart_reason", CHART_RULE)
+        self.assertIn("exactly one y axis", CHART_RULE)
+        self.assertIn("a second y axis is not available", CHART_RULE)
 
 
 if __name__ == "__main__":
