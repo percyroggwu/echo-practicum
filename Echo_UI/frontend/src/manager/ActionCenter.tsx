@@ -1,16 +1,11 @@
 import {
   ArrowLeft,
-  Award,
-  BookmarkPlus,
   Building2,
   CalendarCheck,
   CheckCircle2,
   Gift,
   HeartHandshake,
   History,
-  ListChecks,
-  Megaphone,
-  NotebookPen,
   PartyPopper,
   Trash2,
   Users,
@@ -18,7 +13,6 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import clsx from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card } from "../components/ui";
 import ActionHistory from "./ActionHistory";
@@ -48,7 +42,7 @@ import type { EventPrefill, RoomPrefill } from "./AnswerPlanSection";
 type Tool = "overview" | "scheduler" | "rooms" | "event" | "actions" | "recognize";
 
 /** The Action Center grouped by purpose: thanking someone is about the relationship, not only an email. */
-const PURPOSES: { title: string; line: string; icon: LucideIcon; tone: string; items: { title: string; icon: LucideIcon; tool?: Tool }[] }[] = [
+const PURPOSES: { title: string; line: string; icon: LucideIcon; tone: string; items: { title: string; icon: LucideIcon; tool: Tool }[] }[] = [
   {
     title: "Recognize",
     line: "Say thank you, in your own words",
@@ -56,8 +50,6 @@ const PURPOSES: { title: string; line: string; icon: LucideIcon; tone: string; i
     tone: "from-rose-500 to-orange-500",
     items: [
       { title: "Recognition note or gift card", icon: Gift, tool: "recognize" },
-      { title: "Shout-out at the all-hands", icon: Megaphone },
-      { title: "Nominate for an award", icon: Award },
     ],
   },
   {
@@ -76,16 +68,6 @@ const PURPOSES: { title: string; line: string; icon: LucideIcon; tone: string; i
     icon: PartyPopper,
     tone: "from-amber-500 to-rose-500",
     items: [{ title: "Team lunch or dinner, table booked", icon: Utensils, tool: "event" }],
-  },
-  {
-    title: "Remember",
-    line: "Make sure it counts later",
-    icon: ListChecks,
-    tone: "from-teal-500 to-cyan-600",
-    items: [
-      { title: "Add to their review notes", icon: NotebookPen },
-      { title: "Add to their wish list", icon: BookmarkPlus },
-    ],
   },
 ];
 
@@ -517,7 +499,7 @@ export default function ActionCenter({
 
       <section>
         <h2 className="text-xl font-semibold">What you can do</h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
           {PURPOSES.map((group) => (
             <div key={group.title} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className={`bg-gradient-to-br ${group.tone} p-4 text-white`}>
@@ -530,17 +512,11 @@ export default function ActionCenter({
                   <li key={item.title}>
                     <button
                       type="button"
-                      disabled={!item.tool}
-                      onClick={() => item.tool && open(item.tool)}
-                      title={item.tool ? undefined : "Not connected yet"}
-                      className={clsx(
-                        "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition",
-                        item.tool ? "font-medium hover:bg-slate-50 dark:hover:bg-slate-800" : "cursor-not-allowed text-slate-400 dark:text-slate-500",
-                      )}
+                      onClick={() => open(item.tool)}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       <item.icon className="size-4 shrink-0" />
                       <span className="flex-1">{item.title}</span>
-                      {!item.tool && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800">Soon</span>}
                     </button>
                   </li>
                 ))}

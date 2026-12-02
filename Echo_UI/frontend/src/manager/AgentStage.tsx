@@ -104,7 +104,7 @@ export default function AgentStage({
             {fibers(S.bot, T.mid, 6, 18, -6).map((d, i) => <path key={`d${i}`} d={d} />)}
           </g>
           {/* the E: spine and three arms */}
-          <g stroke="var(--e-bar)" strokeWidth={40}>
+          <g stroke="var(--e-bar)" strokeWidth={14}>
             <line x1={S.top.x} y1={S.top.y} x2={S.bot.x} y2={S.bot.y} />
             <line x1={S.top.x} y1={S.top.y} x2={T.top.x} y2={T.top.y} />
             <line x1={S.mid.x} y1={S.mid.y} x2={T.mid.x} y2={T.mid.y} />
@@ -122,7 +122,7 @@ export default function AgentStage({
                 d={d}
                 fill="none"
                 stroke={working ? 'var(--e-hot)' : 'var(--e-done)'}
-                strokeWidth={working ? 12 : 8}
+                strokeWidth={working ? 6 : 4}
                 strokeLinecap="round"
                 strokeDasharray={working ? '26 22' : undefined}
                 className={working ? 'flow-dash-e' : undefined}
