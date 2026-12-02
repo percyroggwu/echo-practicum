@@ -10,8 +10,7 @@ Branch `rename-agents`, cut from `live-round6-fixes` at `4b32232`. Not pushed: t
 Commits: `8fc90d0` the rename above; `bbc232a` the chart-loop fix below.
 
 **Rename verification.** Offline: the full suite ran 658 tests; the 5 failures the rename caused were fixed (two
-expectations now read role ids such as `DataBuilder`; the gold loader maps old role ids in saved reports, and
-`reports_gold/cases.json` and `M4_CASES_v1.json` were regenerated, names only). 7 failures remain and fail identically on
+expectations now read role ids such as `DataBuilder`; the gold loader mapped old role ids in saved reports and its cases were regenerated, names only; the gold tooling was removed on 2026-12-02). 7 failures remain and fail identically on
 `4b32232`: `test_discovery_phase2_boundaries` (1), `test_release_boundaries` (1, `discovery_view` undefined in
 `Echo_UI/backend/app.py`), `test_sentiment_workflow_repairs` (1), `test_ui_scope_clarification` (3), `test_workflow` (1).
 Frontend build passes. The local `connections.private.json` agent keys were renamed (all null).
@@ -436,7 +435,7 @@ Details, metrics and diagnosis: the T6.5 report.
 
 ### Next live runs (user-run, after the follow-up fixes)
 
-Done for M14 as the fix2 round (jonah 3, hidden 5, hard 4); results above. No gate 11 report newer than 2026-11-10 in `reports_gold/`; no UI test recorded.
+Done for M14 as the fix2 round (jonah 3, hidden 5, hard 4); results above. No UI test recorded.
 
 From `Agent_Echo`, all with `.\.venv\Scripts\python.exe run_agent.py original --database discovery_v1
 --manager M14 --start 2025-10-01 --end 2026-06-30 --profile gw_azure --run-seconds 1000`. Two runs per
@@ -447,7 +446,6 @@ question, because the last round showed run-to-run variance.
 | `reports/discovery_t65_m14_fix2_jonah_1.json`, `_2.json` | "What work has Jonah done for other teams that I may not have seen?" | No `scope_narrowed`. Cherry filters `Employee_ID = 'E0001'` and uses `Beneficiary_Team`, not project titles. The answer names Customer Renewals, in agreement with Discovery (E0001, 1 call). The section has the separate-source line |
 | `reports/discovery_t65_m14_fix2_hidden_1.json`, `_2.json` | "Who on my team helped other teams without that work being visible to me?" | Discovery: 2 calls, E1412 and E0135 found, E0001 sometimes, E1254 never. A Cherry decline, if any, reads "The numeric specialist declined its task..." |
 | `reports/discovery_t65_m14_fix2_hard_1.json`, `_2.json` | The hard sentiment question, "...for the second quarter of 2026..." (as in `hard_3`) | `scope_narrowed` to 2026-04-01..2026-06-30; result scope Q2; Vanilla's sentiment rows only for 2026-06-30; no "non-Q2 rows" correction; Discovery period Q2 without "not recognized"; fewer Vanilla tokens than `hard` (45.7k) |
-| `reports_gold/plans_apinex_test_<UTC>.json`, `plans_apinex_gemini_test_<UTC>.json` | Gate 11, M3 planning benchmark (`run_gold_plans.py --profile <p> --repeats 2`) | Floors hold (test 18, Gemini 17); P12 and P13 ask for clarification in all runs. The planner did not change |
 
 In every M14 run: the log has `discovery_call` events while Original is already working (Discovery
 in parallel); `budget.paused_seconds` is 0 and `refunded_models` equals Discovery's calls; Original's
