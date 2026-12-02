@@ -699,14 +699,20 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
     setError('')
     try {
       const named = quarterNamed(q)
-      const started = await api.startRun({
-        manager_id: manager.Manager_ID,
-        start_date: named?.start ?? range.start,
-        end_date: named?.end ?? range.end,
-        question: q,
-        ...(clarification ? { clarification } : {}),
-        mode,
-        ...(mode === 'live' ? connection : {}),
+      const request = (start: string, end: string) =>
+        api.startRun({
+          manager_id: manager.Manager_ID,
+          start_date: start,
+          end_date: end,
+          question: q,
+          ...(clarification ? { clarification } : {}),
+          mode,
+          ...(mode === 'live' ? connection : {}),
+        })
+      // A database fixed to one date range refuses a narrower one; the answer still covers the quarter the question names.
+      const started = await request(named?.start ?? range.start, named?.end ?? range.end).catch((e) => {
+        if (named && /fixed to/i.test(e instanceof Error ? e.message : String(e))) return request(range.start, range.end)
+        throw e
       })
       const entry: Message = { question: q, runId: started.id, mode, askedAt: new Date().toISOString() }
       if (current && !fresh) {
