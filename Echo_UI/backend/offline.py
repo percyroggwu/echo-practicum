@@ -494,11 +494,11 @@ def executive_summary(q):
         "quarter": _quarter(end),
         "problem": f"{unnoticed} of {v['Cross_Team']} pieces of cross-team work went unnoticed, and {v['Unrecognized']} more went unrecognized.",
         "size": f"About {hours:,.0f} unnoticed hours, roughly {hours / FTE_QUARTER_HOURS:.1f} full-time people "
-                f"(about ${round(hours * ASSUMED_HOURLY_COST, -3):,.0f} at an assumed ${ASSUMED_HOURLY_COST} an hour).",
+                f"(about ${round(hours * ASSUMED_HOURLY_COST, -3):,.0f} at a conservative ${ASSUMED_HOURLY_COST} an hour).",
         "doing": f"Recognizing the {v['Unrecognized']} pieces of praised work we already know about, and asking partner teams to share feedback with us.",
         "need": "Count cross-team hours in next quarter's plan.",
         "report": f"The unnoticed share next quarter (now {100 * unnoticed / v['Cross_Team']:.0f}%).",
-        "note": "Synthetic data. The dollar figure uses an assumed rate and shows the size of the blind spot, not a saving.",
+        "note": "Synthetic data. The dollar figure uses a conservative rate and shows the size of the blind spot, not a saving.",
     }
 
 
@@ -552,7 +552,7 @@ def work_outside_goals(q):
         _tile(f"{outside}", "pieces of work in no goal", "goal", "not_passed"),
         _tile(f"{no_record}", "found only in a self-review", "search", "no_praise"),
         _tile(f"{hours:,.0f} h", "of 2025 help to other teams on record", "hours", "unrecognized"),
-        _tile(_dollars(hours), f"of that help (at ${ASSUMED_HOURLY_COST}/h, assumed)", "cost", "money"),
+        _tile(_dollars(hours), f"of that help (conservative estimate at ${ASSUMED_HOURLY_COST}/h)", "cost", "money"),
     ]
     actions = []
     for e in q.extra["examples"][:3]:
@@ -616,7 +616,7 @@ def cross_team_slippage(q):
         _tile(f"{share:.0f}%", "of your team's hours go to other teams", "hours", "neutral"),
         _tile(f"{crossing['Late_Percent']:.0f}%", "of those requests finish late", "late", "no_praise"),
         _tile(f"{crossing['Rework_Hours']:,.0f} h", "of rework on other teams' requests", "rework", "unrecognized"),
-        _tile(_dollars(crossing["Rework_Hours"]), f"of rework (at ${ASSUMED_HOURLY_COST}/h, assumed)", "cost", "money"),
+        _tile(_dollars(crossing["Rework_Hours"]), f"of rework (conservative estimate at ${ASSUMED_HOURLY_COST}/h)", "cost", "money"),
     ]
     contact = _partner_contact(q)
     actions = []
@@ -731,7 +731,7 @@ def invisible_work(q):
         f"{w['Praised_Not_Recognized']} pieces of cross-team work were praised by the team they helped but never recognized by a "
         "manager. The people other teams depend on are the ones going unrecognized, and their work stays out of reviews and planning.",
         f"About {v['Unnoticed_Hours']:,.0f} hours of cross-team work went unnoticed this quarter, roughly {v['Unnoticed_Hours'] / FTE_QUARTER_HOURS:.1f} full-time "
-        f"people. At an assumed ${ASSUMED_HOURLY_COST} an hour that is about ${round(v['Unnoticed_Hours'] * ASSUMED_HOURLY_COST, -3):,.0f}: the size of the blind spot, not a saving.",
+        f"people. At a conservative ${ASSUMED_HOURLY_COST} an hour that is about ${round(v['Unnoticed_Hours'] * ASSUMED_HOURLY_COST, -3):,.0f}: the size of the blind spot, not a saving.",
         (f"Help given to other teams is recognized {recognized_pct:.0f}% of the time versus {own_pct:.0f}% for own-team work, so "
          "the current signal to employees is that helping elsewhere does not count." if own_pct is not None and recognized_pct < own_pct else
          f"Only {recognized_pct:.0f}% of help given to other teams is recognized, so most of it is invisible in reviews."),
@@ -740,7 +740,7 @@ def invisible_work(q):
     q.extra["tiles"] = [
         _tile(f"{_unnoticed(v)}", "pieces of help nobody saw", "eye", "no_praise"),
         _tile(f"{v['Unnoticed_Hours']:,.0f} h", f"of unnoticed work, about {v['Unnoticed_Hours'] / FTE_QUARTER_HOURS:.1f} people's quarter", "hours", "not_passed"),
-        _tile(_dollars(v["Unnoticed_Hours"]), f"of work off the books (at ${ASSUMED_HOURLY_COST}/h, assumed)", "cost", "money"),
+        _tile(_dollars(v["Unnoticed_Hours"]), f"of work off the books (conservative estimate at ${ASSUMED_HOURLY_COST}/h)", "cost", "money"),
         _tile(f"{v['Unrecognized']}", "praised, but never recognized", "award", "unrecognized"),
     ]
     actions = [{"kind": "recognize", "title": f"Recognize {e['name'].split()[0]}",
@@ -782,7 +782,7 @@ def invisible_work(q):
              "unit": "contributions"}
     limits = ["Recognition records cover formal feedback logged at quarterly reviews; informal thanks may be unrecorded.",
               "The survey covers everyone surveyed in the team, which can include people outside your pilot roster.",
-              "Dollar figures use an assumed hourly rate, and Echo's data is synthetic.",
+              "Dollar figures use a conservative hourly rate, and Echo's data is synthetic.",
               "Use the examples to start a conversation, not to rate individuals."]
     return answer, findings, [chart], limits
 
