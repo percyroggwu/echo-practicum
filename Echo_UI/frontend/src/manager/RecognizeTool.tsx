@@ -3,7 +3,8 @@ import { ArrowLeft, CheckCircle2, Gift, PenLine } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { Button, Card } from "../components/ui";
-import type { Participant } from "./actionTypes";
+import type { Participant, RecognitionRecord } from "./actionTypes";
+import { todayISO } from "./schedulingUtils";
 import { BookingSteps, demoRef, useBookingSequence } from "./booking";
 import { OWN_WORDS_MIN, OwnWords, withOwnWords } from "./Brief";
 
@@ -13,12 +14,19 @@ const GIFTS = [
   { id: "25", label: "$25 gift card", amount: 25 },
   { id: "50", label: "$50 gift card", amount: 50 },
   { id: "100", label: "$100 gift card", amount: 100 },
+  { id: "wish", label: "From their wish list", amount: 0 },
 ] as const;
 const KINDS = ["Digital gift card (any store)", "Coffee card", "Meal voucher"] as const;
 
 const STEPS = [
   "Checking the recognition budget",
   "Creating the gift card",
+  "Adding your note",
+  "Scheduling delivery",
+];
+const WISH_STEPS = [
+  "Checking the recognition budget",
+  "Picking from their wish list",
   "Adding your note",
   "Scheduling delivery",
 ];
@@ -32,17 +40,23 @@ function draft(name: string, giftLabel: string | null) {
 export default function RecognizeTool({
   managerId,
   participants,
+  initialName,
   onBack,
+  onSave,
   onDone,
 }: {
   managerId: string;
   participants: Participant[];
+  /** Someone to start with, for example the person Echo just found. */
+  initialName?: string;
   onBack: () => void;
+  /** Called when the note is sent, so it lands in My actions. */
+  onSave: (record: Omit<RecognitionRecord, "id" | "createdAt">) => void;
   onDone: (message: string) => void;
 }) {
   // People Discovery found below the surface come first, so the person in the story is one click away.
   const [found, setFound] = useState<string[]>([]);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName ?? "");
   useEffect(() => {
     let live = true;
     api
@@ -64,14 +78,30 @@ export default function RecognizeTool({
   const [own, setOwn] = useState("");
   const [ref, setRef] = useState<string | null>(null);
   const gift = GIFTS.find((g) => g.id === giftId)!;
-  const giftLabel = gift.amount ? `$${gift.amount} ${kind.split(" (")[0].toLowerCase()}` : null;
+  const isWish = gift.id === "wish";
+  const hasGift = gift.amount > 0 || isWish;
+  const giftLabel = isWish ? "wish-list gift" : gift.amount ? `$${gift.amount} ${kind.split(" (")[0].toLowerCase()}` : null;
   const text = useMemo(() => withOwnWords(draft(name, giftLabel), own), [name, giftLabel, own]);
   const ready = own.trim().length >= OWN_WORDS_MIN && name.trim().length > 1;
-  const steps = gift.amount ? STEPS : ["Adding your note", "Scheduling delivery"];
+  const steps = isWish ? WISH_STEPS : gift.amount ? STEPS : ["Adding your note", "Scheduling delivery"];
   const sequence = useBookingSequence(steps);
 
   function send() {
-    setRef(demoRef(gift.amount ? "GC" : "NT"));
+    const reference = demoRef(isWish ? "WL" : gift.amount ? "GC" : "NT");
+    setRef(reference);
+    onSave({
+      kind: "recognition",
+      managerId,
+      title: hasGift ? `${giftLabel} for ${name}` : `Note for ${name}`,
+      personName: name,
+      gift: giftLabel,
+      note: text,
+      participantIds: [],
+      slot: { date: todayISO(), start: "09:00", end: "09:00" },
+      bookingRef: reference,
+      status: "Confirmed in prototype",
+      origin: { kind: "manager-created", label: "Recognition note" },
+    });
     sequence.start();
   }
 
@@ -89,7 +119,7 @@ export default function RecognizeTool({
           <Gift className="size-6 text-rose-500" /> Recognize someone
         </h2>
         <p className="mt-1 text-sm text-slate-500">
-          A note in your words, with a gift card if you like. Demo only: no card is bought and nothing is sent.
+          A note in your own words, with a gift if you like.
         </p>
       </div>
 
@@ -100,14 +130,13 @@ export default function RecognizeTool({
             <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200" role="status">
               <div className="flex items-center gap-2 font-semibold">
                 <CheckCircle2 className="size-5" />
-                {gift.amount ? `${giftLabel} for ${name}` : `Note for ${name}`}
+                {hasGift ? `${giftLabel} for ${name}` : `Note for ${name}`}
               </div>
               <p className="mt-1">
-                Reference <span className="font-mono">{ref}</span>. In a real company this would go through your
-                recognition tool; here nothing was bought or sent.
+                Reference <span className="font-mono">{ref}</span>
               </p>
               <div className="mt-3 flex gap-2">
-                <Button variant="primary" onClick={() => onDone(`Recognition for ${name} sent (demo). Reference ${ref}.`)}>
+                <Button variant="primary" onClick={() => onDone(`Recognition for ${name} sent. Reference ${ref}.`)}>
                   Done
                 </Button>
                 <Button variant="ghost" onClick={() => { setRef(null); setOwn(""); }}>
@@ -198,7 +227,7 @@ export default function RecognizeTool({
             <OwnWords id="recognize-own-words" value={own} onChange={setOwn} />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <Button variant="primary" icon={Gift} disabled={!ready} onClick={send}>
-                {gift.amount ? `Send note and ${giftLabel}` : "Send note"}
+                {hasGift ? `Send note and ${giftLabel}` : "Send note"}
               </Button>
               {!ready && <span className="text-xs text-slate-500">Add a line in your own words first.</span>}
             </div>

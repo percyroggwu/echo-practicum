@@ -100,6 +100,8 @@ export type TeamEventRecord = {
   venueId: string;
   estimatedTotal: number;
   invitation: string;
+  /** The other team invited along, when the manager included one. */
+  partnerTeam?: string;
   /** Set when the manager made a demo table booking: a made-up reference, the restaurant was never contacted. */
   bookingRef?: string;
   status: ActionStatus;
@@ -107,7 +109,26 @@ export type TeamEventRecord = {
   createdAt: string;
 };
 
-export type EchoAction = MeetingRecord | TeamEventRecord;
+/** A recognition note, with a gift card when the manager added one. */
+export type RecognitionRecord = {
+  id: string;
+  kind: "recognition";
+  managerId: string;
+  title: string;
+  personName: string;
+  /** For example "$50 digital gift card"; null for a note only. */
+  gift: string | null;
+  note: string;
+  participantIds: string[];
+  /** The day it was sent. */
+  slot: TimeSlot;
+  bookingRef?: string;
+  status: ActionStatus;
+  origin: ActionOrigin;
+  createdAt: string;
+};
+
+export type EchoAction = MeetingRecord | TeamEventRecord | RecognitionRecord;
 
 export type SchedulerPrefill = Partial<
   Pick<

@@ -236,6 +236,20 @@ def manager_overview(manager_id: str, start: str = PANEL_START, end: str = PANEL
         data.close()
 
 
+@app.get("/api/managers/{manager_id}/team")
+def manager_team(manager_id: str, start: str = PANEL_START, end: str = PANEL_END):
+    """The manager's own team, name and job title only, for choosing people in the Action Center."""
+    try:
+        data = ScopedData(DATABASE, AccessScope(manager_id, start, end))
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+    try:
+        _, rows = data.employee_rows("HR_employees", "Employee_ID", fields="Employee_ID, Employee_Name, Job_Title")
+    finally:
+        data.close()
+    return sorted(({"id": row[0], "name": row[1], "role": row[2]} for row in rows), key=lambda person: person["name"])
+
+
 @app.get("/api/managers/{manager_id}/pulse")
 def manager_pulse(manager_id: str, start: str = PANEL_START, end: str = PANEL_END, generate: bool = False):
     """Survey mood per topic, plus cached AI theme bullets (generated on request, one model call)."""
@@ -302,6 +316,9 @@ def recognition_queue(manager_id: str, start: str = PANEL_START, end: str = PANE
     return sorted(items, key=lambda item: item["date"], reverse=True)
 
 
+RECORDED_DISCOVERY = Path(__file__).with_name("recorded_discovery.json")
+
+
 @app.get("/api/managers/{manager_id}/discovery")
 def manager_discovery(manager_id: str):
     """The Ping on Home: Discovery's latest code-checked findings for this team (no model call here).
@@ -330,8 +347,15 @@ def manager_discovery(manager_id: str):
             if view.get("subject_kind") == "team" and (latest is None or stamp > latest[0]):
                 latest = candidate
     latest = latest or latest_any
-    if latest:
-        return {"source": "live", "as_of": latest[0], "discovery": latest[1], "question": latest[2]}
+    # Findings saved with save_discovery.py (committed), so the Ping still has the story when live AI is down.
+    recorded = ((read_json(RECORDED_DISCOVERY, {}) or {}).get(scope.manager_id.upper()) or {}).get("findings") or []
+    if latest or recorded:
+        findings = list((latest[1]["findings"] if latest else []))
+        covered = {tuple(item.get("employee_ids") or ()) for item in findings}
+        findings += [item for item in recorded if tuple(item.get("employee_ids") or ()) not in covered]
+        base = latest[1] if latest else {"status": "completed", "period": None, "coverage": None}
+        return {"source": "live" if latest else "recorded", "as_of": latest[0] if latest else None,
+                "discovery": {**base, "findings": findings[:6]}, "question": latest[2] if latest else None}
     found = offline._discovery(DATABASE, scope, offline.WARM_QUESTION, True) or {}
     return {"source": "demo", "as_of": None, "discovery": discovery_view(found.get("discovery"))}
 

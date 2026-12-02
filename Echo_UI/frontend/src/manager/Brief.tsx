@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { AlertTriangle, ArrowRight, BellPlus, Briefcase, Check, FileText, History, Loader2, Mail, MessagesSquare, PenLine, ShieldCheck, ShieldX, Table2, WandSparkles } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BellPlus, Briefcase, Check, ChevronDown, FileText, History, Loader2, Mail, MessagesSquare, PenLine, ShieldCheck, ShieldX, Table2, WandSparkles } from 'lucide-react'
 import { mailtoUrl } from './PartnerActions'
 import WorkJourney from './WorkJourney'
 import { loadSteps, saveSteps, type StepStatus } from './store'
@@ -14,6 +14,7 @@ import { ChartFailedNote, SourcedText } from './AnswerBubble'
 import Fold from './Fold'
 import StateOfTeam from './StateOfTeam'
 import { ActionIcon, Tiles, answerActions, toneStyle } from './visual'
+import { useEscape } from './motion'
 
 const agentColor = (name: AgentName) => ALL_AGENTS.find((a) => a.name === name)!.color
 
@@ -68,10 +69,9 @@ function draftNote(example: Example) {
     return `Hi ${first},\n\nI read in your self-review that you ${yours}, for ${example.team_helped}. It wasn't in your goals and I hadn't heard about it, so thank you for mentioning it. I'd like to hear more in our next one-to-one, and make sure it counts.\n\nThank you.`
   }
   if (example.discovered) {
-    // "Jonah Meyer added the list..." reads as "you added the list..." in a note to Jonah.
+    // Echo's finding is quoted as the record words it, so the note reads well whatever the wording.
     const said = example.outcome.trim().replace(/\.$/, '')
-    const work = said.startsWith(example.name) ? `you${said.slice(example.name.length)}` : said.charAt(0).toLowerCase() + said.slice(1)
-    return `Hi ${first},\n\nI learned about the work you did for ${example.team_helped}: ${work}. It wasn't in your goals and I hadn't heard about it, so thank you. I'd like to hear more in our next one-to-one, and make sure it counts.\n\nThank you.`
+    return `Hi ${first},\n\nI came across this in ${example.team_helped}${example.team_helped.endsWith('s') ? "'" : "'s"} records: “${said}.” It wasn't in your goals and I hadn't heard about it, so thank you. I'd like to hear more in our next one-to-one, and make sure it counts.\n\nThank you.`
   }
   const outcome = example.outcome.charAt(0).toLowerCase() + example.outcome.slice(1).replace(/\.$/, '')
   return `Hi ${first},\n\nI wanted to recognize the work you did for ${example.team_helped} on ${new Date(example.date + 'T00:00:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Because of it, ${outcome}. Helping another team like this matters, and I want to make sure it is seen.\n\nThank you.`
@@ -142,6 +142,7 @@ export function SendButtons({ ready, text, to, subject, onSent, copyLabel = 'Cop
 export function DraftNoteDialog({ example, onClose }: { example: Example; onClose: () => void }) {
   const [text, setText] = useState(() => draftNote(example))
   const [own, setOwn] = useState('')
+  useEscape(onClose)
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-4">
       <div className="absolute inset-0 bg-slate-950/40" onClick={onClose} />
@@ -327,7 +328,7 @@ export default function Brief({
         <AgentCard agent="Orchestrator" title="The brief">
           <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
-            {meta.state === 'cancelled' ? 'You stopped this question.' : "Echo couldn't finish this one — usually a temporary model limit. Try again later, or use Demo mode."}
+            {meta.state === 'cancelled' ? 'You stopped this question.' : "Echo couldn't finish this one — usually a temporary model limit. Try again later, or switch to Quick."}
           </p>
         </AgentCard>
         {/* Discovery is checked by code and published even when Orchestrator's answer fails (plan 3.6). */}
@@ -406,11 +407,11 @@ export default function Brief({
   const modeNote = artifact.status === 'declined'
     ? 'Declined before any data was read'
     : meta.mode === 'offline'
-      ? 'Demo · computed from your data'
+      ? 'Computed from your data'
       : meta.mode === 'replay'
         ? `Saved live answer${meta.recorded_at ? ` · ${new Date(meta.recorded_at).toLocaleDateString()}` : ''}`
         : meta.mode === 'demo'
-          ? "Scripted sample · not an answer to your question"
+          ? 'Sample answer · not specific to your question'
           : 'Live AI'
 
   return (
@@ -608,7 +609,8 @@ export default function Brief({
 
           {!artifact.journey && steps}
 
-          {/* The smaller sections sit in a compact grid; an opened one takes the full width. */}
+          {/* The smaller sections sit in a compact grid, folded away behind "More detail" so an answer opens short. */}
+          <MoreDetail>
           <div className="brief-minis">
           {artifact.triangle && (
             <Fold
@@ -765,11 +767,30 @@ export default function Brief({
             </Fold>
           )}
           </div>
+          </MoreDetail>
         </>
       )}
       {draft && <DraftNoteDialog example={draft} onClose={() => setDraft(null)} />}
     </div>
     {rail && <AnswerContents container={flowRef} />}
+    </div>
+  )
+}
+
+/** Secondary sections stay folded away until asked for, so an answer opens short. */
+function MoreDetail({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div>
+      <button
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="mx-auto flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 active:scale-[.98] dark:text-slate-300 dark:hover:bg-slate-800"
+      >
+        {open ? 'Show less' : 'More detail'}
+        <ChevronDown className={clsx('size-4 transition-transform duration-300', open && 'rotate-180')} />
+      </button>
+      {open && <div className="slide-in mt-3">{children}</div>}
     </div>
   )
 }
