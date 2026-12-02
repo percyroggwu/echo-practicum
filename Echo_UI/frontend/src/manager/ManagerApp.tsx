@@ -168,22 +168,28 @@ function Entry({ onEnter, notice }: { onEnter: (manager: Manager) => void; notic
       {/* 2. Sign-in: the manager code, on a clean white page */}
       <section
         aria-hidden={step !== 'code'}
-        className={clsx('ei-slide absolute inset-0 flex items-center justify-center bg-slate-50 px-6 py-12 sm:px-12 dark:bg-slate-950', step !== 'code' && 'translate-x-full')}
+        className={clsx('ei-intro ei-slide absolute inset-0 flex items-center justify-center overflow-hidden px-6 py-12 sm:px-12', step !== 'code' && 'translate-x-full')}
       >
+        {/* The same green as the opening page, with the echo ripples faintly behind the sign-in card */}
+        <Ripples className="pointer-events-none absolute left-1/2 top-1/2 size-[900px] -translate-x-1/2 -translate-y-1/2 overflow-visible text-[#c8d3a8] opacity-40" />
         <div className="absolute left-6 top-6 flex items-center gap-3 sm:left-12 sm:top-10">
-          <Wordmark className="text-[32px] text-slate-900 dark:text-white" />
+          <Wordmark tone="dark" className="text-[32px] text-white" />
         </div>
-        <div className="absolute right-4 top-4">
+        <div className="absolute right-4 top-4 [&_button]:text-white/75 [&_button:hover]:bg-white/10">
           <ThemeButton />
         </div>
         <button
           onClick={() => setStep('intro')}
           tabIndex={step === 'code' ? 0 : -1}
-          className="absolute bottom-8 left-6 text-sm font-medium text-slate-500 transition hover:text-slate-800 sm:left-12 dark:text-slate-400 dark:hover:text-slate-200"
+          className="absolute bottom-8 left-6 text-sm font-medium text-white/70 transition hover:text-white sm:left-12"
         >
           ← Back
         </button>
-        <div className="w-full max-w-sm">
+        <div className="ei-signin-card relative w-full max-w-[460px] rounded-[28px] border border-white/60 bg-white p-8 shadow-[0_40px_100px_-30px_rgb(8_16_6/0.7)] backdrop-blur sm:p-10 dark:border-slate-700 dark:bg-slate-900/95">
+          <div className="mb-6 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#63703c] dark:text-[#c8d3a8]">
+            <span className="size-1.5 rounded-full bg-[#7d8c52]" />
+            Manager sign-in
+          </div>
           <h2 className="font-display text-4xl font-semibold tracking-tight text-slate-900 dark:text-white">Welcome back</h2>
           <p className="mt-2 text-[15px] text-slate-600 dark:text-slate-400">Sign in with your manager ID and password.</p>
 
@@ -966,6 +972,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
         className={clsx(
           'relative z-30 hidden shrink-0 border-r border-slate-200 bg-indigo-50/50 transition-[width] duration-300 ease-out lg:block dark:border-slate-800 dark:bg-slate-900/60',
           mini ? 'w-[76px]' : 'w-64',
+          view === 'home' && '!hidden',
         )}
       >
         {mini ? railContent : sidebarContent}
@@ -978,6 +985,42 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
+        {view === 'home' ? (
+          // Home is the full-screen office: a slim top bar with the three places, as in the concept.
+          <header className="relative z-20 border-b border-[#e4e7da] bg-[#f7f8f3]/85 px-4 py-2.5 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-950/85">
+            <div className="echo-ribbon absolute inset-x-0 top-0 h-[3px] opacity-80" aria-hidden />
+            <div className="grid grid-cols-[auto_1fr] items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
+              <div className="flex items-center gap-2">
+                <button className="rounded-lg p-1.5 hover:bg-slate-100 md:hidden dark:hover:bg-slate-800" onClick={() => setSidebar(true)} aria-label="Open menu">
+                  <PanelLeft className="size-5" />
+                </button>
+                <Wordmark className="text-[30px] text-slate-900 dark:text-white" />
+              </div>
+              <nav className="hidden items-center gap-1 rounded-full border border-[#e4e7da] bg-white/90 p-1 shadow-sm md:flex dark:border-slate-700 dark:bg-slate-900" aria-label="Echo">
+                <span className="rounded-full bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white">Home</span>
+                <button onClick={goAsk} className="rounded-full px-4 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">Ask Echo</button>
+                <button onClick={() => openActions(undefined, recentPlans[0] ?? null)} className="rounded-full px-4 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">Action Center</button>
+              </nav>
+              <div className="flex items-center justify-end gap-2.5">
+                <div className="hidden min-w-0 truncate text-sm text-slate-600 lg:block dark:text-slate-300">
+                  <span className="font-semibold text-slate-900 dark:text-white">{manager.Manager_Name}</span> · {manager.Primary_Team}{updates.data?.quarter ? ` · ${updates.data.quarter}` : ''}
+                </div>
+                {!fixed && (
+                  <select value={range.id} onChange={(e) => setPeriod(e.target.value)} disabled={busy} className="max-w-[9.5rem] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" aria-label="Time period">
+                    {periods.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </select>
+                )}
+                <ThemeButton />
+                <ProfileMenu managerId={manager.Manager_ID} name={manager.Manager_Name} />
+                <button onClick={onLeave} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Log out" title="Log out">
+                  <LogOut className="size-4" />
+                </button>
+              </div>
+            </div>
+          </header>
+        ) : (
         <header className="relative border-b border-slate-200 bg-white/75 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80">
           <div className="echo-ribbon absolute inset-x-0 bottom-0 h-0.5 opacity-70" aria-hidden />
           <div className={clsx('mx-auto flex items-center gap-3 transition-[max-width] duration-300', view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
@@ -1015,14 +1058,16 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
             <ThemeButton />
           </div>
         </header>
+        )}
 
         <main id="echo-main" className="min-h-48 flex-1 overflow-y-auto">
-          <div key={view} className={clsx('view-in mx-auto space-y-5 px-4 py-6 transition-[max-width] duration-300', view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
+          <div key={view} className={clsx('view-in mx-auto space-y-5 px-4 py-6 transition-[max-width] duration-300', view === 'home' ? 'max-w-none !px-0 !pt-0' : view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
             {view === 'home' ? (
               <HomeDashboard
                 manager={manager}
                 updates={updates.data ?? null}
                 updatesLoading={updates.loading}
+                partners={partners.data ?? null}
                 survey={overview.data?.survey ?? null}
                 surveyLoading={overview.loading}
                 latestPlan={recentPlans[0] ?? null}

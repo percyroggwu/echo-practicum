@@ -4,6 +4,15 @@ Dated entries before 2026-11-15 were removed from the repository on 2026-12-02 t
 
 **Agent rename, 2026-12-01.** After the professor's 2026-11-18 feedback (Drafts/meeting_nov18.txt), the soft-drink code names became role names: Original -> Orchestrator, Cherry -> Data Builder, Vanilla -> Text Builder, Lime -> Visualizer, ZeroSugar -> Verifier (Discovery unchanged). Code, config and file names follow the role (`agents/orchestrator.py`, `data_builder.py`, `text_builder.py`, `visualizer.py`, `verifier.py`; `ask_data_builder`, `ask_text_builder`, `reviewed_by_verifier`). Dated sections, run tables and reports below keep the old names.
 
+## Home office view (UI), 2026-12-02
+
+Branch `home-office-3d`: Home opens on a 3D office floor (three.js; `Echo_UI/frontend/src/manager/OfficeHome.tsx`
+and `office3d.ts`) built only from existing Home data (`/updates` visibility and recognition list, `/partners`,
+the Ping's Discovery findings). The sign-in step uses the opening green with a white card. Frontend-only; no
+API, agent or data contract changed. Checked by `npm run build` and `node --test tests/question-start.test.cjs`
+(6 pass) and by screenshots with fixture data; not yet reviewed against live backend data. Details:
+[Echo_UI/README.md](../Echo_UI/README.md#features).
+
 ## Rename branch: live check and chart-correction loop fix, 2026-12-01
 
 Branch `rename-agents`, cut from `live-round6-fixes` at `4b32232`. Not pushed: the user pushes and opens the PR.
