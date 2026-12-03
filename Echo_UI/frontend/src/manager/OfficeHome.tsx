@@ -179,7 +179,8 @@ export default function OfficeHome({
   }
 
   const seen = Math.max(0, v.Cross_Team - unnoticed)
-  const praised = v.Praise_Reached ?? v.Praised
+  // Seen = recognized + praised without recognition, so the two numbers on the card add up to it.
+  const praisedOnly = Math.max(0, seen - v.Recognized)
   // People on the team who helped other teams, from the recognition list (one row each, most recent help first).
   const helpersList = useMemo(() => {
     const seenNames = new Set<string>()
@@ -297,7 +298,7 @@ export default function OfficeHome({
         <div className={clsx(panel, 'px-5 py-3')}>
           <div className={clsx(eyebrow, '!text-[#4f7d3a]')}>Seen</div>
           <div className="mt-0.5 font-display text-[28px] font-semibold leading-none text-[#3f6b2e] dark:text-[#b9d39a]"><CountUp value={seen} /></div>
-          <div className="mt-1 text-[13px] text-slate-600 dark:text-slate-300">{v.Recognized} recognized{praised !== undefined ? ` · ${praised} praised` : ''}</div>
+          <div className="mt-1 text-[13px] text-slate-600 dark:text-slate-300">{v.Recognized} recognized · {praisedOnly} praised, not recognized</div>
         </div>
         <div className={clsx(panel, 'px-5 py-3')}>
           <div className={eyebrow}>Hours helping other teams</div>
