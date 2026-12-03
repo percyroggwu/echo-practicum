@@ -133,7 +133,7 @@ def connection_configs():
 
 def profile_model(profile, settings):
     variable = profile.get("model_env", "")
-    return os.getenv(variable) or settings.get(variable) or profile.get("model", "")
+    return profile.get("model") or (variable and (os.getenv(variable) or settings.get(variable))) or ""
 
 
 def live_preflight(profile=None, config=None):

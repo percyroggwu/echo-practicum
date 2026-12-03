@@ -8,10 +8,17 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from agents.connections import ModelRegistry
+from agents.connections import DEFAULT_CONFIG, ModelRegistry
 from agents.model import ChatModel, ConfigurationError, request_failure
 from agents.preflight import check_connections
 from agents.runtime import function_tool
+
+
+def shared_copy(directory):
+    """A temp copy of the shared connections.json, so a local connections.private.json is never used."""
+    path = Path(directory) / "connections.json"
+    path.write_text(DEFAULT_CONFIG.read_text(encoding="utf-8-sig"), encoding="utf-8")
+    return path
 
 
 class TrialProviderTests(unittest.TestCase):
@@ -135,6 +142,7 @@ class TrialProviderTests(unittest.TestCase):
             with patch.dict(os.environ, {"AZURE_OPENAI_DEPLOYMENT": "offline-environment-model"}, clear=True):
                 registry = ModelRegistry(env_file=private_file)
                 registry.config["profiles"]["gw_azure"]["model"] = "offline-json-model"
+                registry.config["profiles"]["gw_azure"]["endpoint"] = "https://offline.example/"  # literal values win: no .env read
                 self.assertEqual(registry.describe()["DataBuilder"]["model"], "offline-json-model")
                 self.assertEqual(registry._local_value("AZURE_OPENAI_DEPLOYMENT"), "")
                 self.assertIsNone(registry._local_settings)
@@ -348,14 +356,37 @@ class TrialProviderTests(unittest.TestCase):
                 self.assertEqual(clients[-1]["base_url"], endpoint)
                 registry.close()
 
-    def test_legacy_non_secret_env_references_require_migration(self):
+    def test_api_version_env_reference_is_rejected(self):
         with TemporaryDirectory() as directory:
             config_path = Path(directory) / "connections.json"
             config = ModelRegistry(env_file=None).config
-            config["profiles"]["google_test"]["model_env"] = "GOOGLE_MODEL"
+            config["profiles"]["google_test"]["api_version_env"] = "GOOGLE_VERSION"
             config_path.write_text(json.dumps(config), encoding="utf-8")
-            with self.assertRaisesRegex(ConfigurationError, "Move model, endpoint and api_version"):
+            with self.assertRaisesRegex(ConfigurationError, "Move api_version"):
                 ModelRegistry(config=config_path, env_file=None)
+
+    def test_endpoint_and_model_resolve_from_env_names_and_literal_wins(self):
+        clients = []
+        client = lambda **kwargs: clients.append(kwargs) or SimpleNamespace(close=lambda: None)
+        with TemporaryDirectory() as directory, patch.dict("sys.modules", {"openai": SimpleNamespace(OpenAI=client, AzureOpenAI=client)}):
+            env = Path(directory) / ".env"
+            env.write_text("GW_AZURE_ENDPOINT=https://offline-env.invalid/\nGW_AZURE_DEPLOYMENT=offline-env-model\n"
+                           "GW_AZURE_OPENAI_KEY=offline-key\n", encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=True):
+                registry = ModelRegistry(config=shared_copy(directory), env_file=env)
+                registry.get("DataBuilder")
+                self.assertEqual(clients[-1]["azure_endpoint"], "https://offline-env.invalid/")
+                self.assertEqual(registry.describe()["DataBuilder"]["model"], "offline-env-model")
+                registry.config["profiles"]["gw_azure"]["model"] = "offline-json-model"
+                self.assertEqual(registry.describe()["DataBuilder"]["model"], "offline-json-model")
+                registry.close()
+
+    def test_missing_gw_values_name_the_env_variables(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with TemporaryDirectory() as directory:
+                registry = ModelRegistry(config=shared_copy(directory), env_file=None)
+            with self.assertRaisesRegex(ConfigurationError, "GW_AZURE_DEPLOYMENT, GW_AZURE_ENDPOINT, GW_AZURE_OPENAI_KEY in Agent_Echo/.env"):
+                registry.get("DataBuilder")
 
     def test_missing_json_endpoint_never_uses_sdk_or_environment_default(self):
         with patch.dict(os.environ, {"OPENAI_BASE_URL": "https://ignored.invalid/v1"}, clear=True), \
