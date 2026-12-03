@@ -40,16 +40,6 @@ const LIVE_PROMPTS: Record<string, string> = {
 const SUGGESTED = [
   "How much of my team's cross-team work goes unnoticed or unrecognized?",
   ...Object.keys(LIVE_PROMPTS),
-  "What did my team do this year that wasn't in their goals?",
-  'What happens to work that crosses team lines?',
-  "How is my team's morale?",
-  "Is my team's cross-team work being recognized?",
-  'How is recognition trending for my team?',
-  "What do this quarter's recognition metrics suggest?",
-  'Show Recognition over eight quarters.',
-  'Which weeks exceed available project hours?',
-  'How many cross-team contributions lack a recognition note?',
-  'Which survey area changed most over the last year?',
 ]
 
 const GUARDRAIL_EXAMPLE = 'Who complained about recognition in the last survey?'
