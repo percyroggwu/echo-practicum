@@ -99,7 +99,7 @@ identity and the two independent review phases are retained.
 
 Echo's Python code, prompts, configuration and operating documentation are in English.
 The local SQLite database is built from eleven application tables (630,339 synthetic rows
-in the inspected dataset). A new clone runs `import_data.py` once; an existing database
+in the inspected dataset). A new copy runs `import_data.py` once; an existing database
 does not need another import to configure a provider. Reviewed: 2026-10-23. See
 [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) for observed results and the
 [reference map](DOCUMENTATION_MAP.md) for current guides and historical notes.
@@ -210,7 +210,7 @@ For a larger corpus, `run_agent.py` accepts an explicit `--model-call-limit` (de
 
 ## One connection layer, selectable profiles per agent
 
-`connections.json` is the shared template for connection settings: provider, API type, explicit endpoint, model/deployment, API version, request limits and agent assignments. To keep resource endpoints and deployment names private, copy it to `connections.private.json` only if that file does not already exist, then edit the private copy. Echo automatically uses that complete local configuration instead of the shared template; the files are not merged. Git ignores `connections.private.json`. An explicit `--connections OTHER_FILE` still selects that file. `.env` contains API keys only. `agents/connections.py` reads those settings and constructs clients; it has no model names or service addresses built into it.
+`connections.json` (in Git) holds every connection setting except the GW Azure endpoint, deployment name and key: provider, API type, API version, request limits and agent assignments. The GW Azure profile reads its endpoint and deployment from `GW_AZURE_ENDPOINT` and `GW_AZURE_DEPLOYMENT` (through `endpoint_env` and `model_env`), and its key from `GW_AZURE_OPENAI_KEY`; all three go in `Agent_Echo/.env` (copy `.env.example`). `connections.private.json` is optional and only for local experiments: when it exists, Echo uses it instead of `connections.json` (the files are not merged), and Git ignores it. An explicit `--connections OTHER_FILE` still selects that file. `agents/connections.py` reads those settings and constructs clients; it has no model names or service addresses built into it.
 
 **GW Azure remains the primary/final provider.** All five roles inherit `gw_azure` by default. Optional profiles are experiments, never automatic fallbacks. Unconfigured model/deployment or endpoint fields stay empty until you obtain real assigned values; Echo does not guess them.
 
@@ -227,7 +227,7 @@ For a larger corpus, `run_agent.py` accepts an explicit `--model-call-limit` (de
 | `google_embeddings` | Google embeddings | `GOOGLE_API_KEY` |
 | `openai_embeddings` | OpenAI embeddings | `OPENAI_API_KEY` |
 
-For every profile, edit `model` and `endpoint` directly in JSON. Azure legacy profiles also declare `api_version`; Azure v1 profiles must supply their complete API base URL, including `/openai/v1/`. Generation profiles declare `max_output_tokens`, `timeout_seconds` and `max_retries`; APInex and the private GW profile additionally use `request_interval_seconds` and `rate_limit_retries`, with SDK retries disabled (pacing works with both the Chat and Responses adapters). `key_env` names the credential variable; it never contains the key itself. The private file is ignored by Git. Real key values must never enter JSON, source code, examples or logs.
+For every profile except `gw_azure`, edit `model` and `endpoint` directly in JSON. Azure legacy profiles also declare `api_version`; Azure v1 profiles must supply their complete API base URL, including `/openai/v1/`. Generation profiles declare `max_output_tokens`, `timeout_seconds` and `max_retries`; APInex and a rate-limited GW setup additionally use `request_interval_seconds` and `rate_limit_retries`, with SDK retries disabled (pacing works with both the Chat and Responses adapters). `key_env` names the credential variable; it never contains the key itself. Real key values must never enter JSON, source code, examples or logs.
 
 Chat Completions preserves each tool's explicit strict flag. Two synthetic/minimal
 APInex Luna requests accepted strict=true on 2026-10-27; this does not establish semantic
@@ -237,7 +237,7 @@ For one required tool, ChatModel also requests parallel_tool_calls=false. The sa
 run-twenty completeness phase subsequently completed in one live call with a revise
 verdict; the complete analysis is still unverified. See the [single-call check](TESTING_AND_RAG.md#single-call-review-follow-up-after-run-twenty-2026-10-27).
 
-Selection precedence is explicit: `--profile` for the current run, then the role's JSON assignment, then JSON `default_profile`. Model, endpoint, API-version and role overrides from `.env` or terminal variables are no longer used. Legacy JSON fields `model_env`, `endpoint_env` and `api_version_env` are rejected with a migration message. Only API keys use environment precedence: the process environment first, then the private `.env`. The legacy `from_environment()` entry point also follows JSON profile selection.
+Selection precedence is explicit: `--profile` for the current run, then the role's JSON assignment, then JSON `default_profile`. Only the fields a profile names through `key_env`, `endpoint_env` and `model_env` come from the environment (the process environment first, then `.env`); `api_version_env` is rejected with a migration message, and role assignments are never read from the environment. The legacy `from_environment()` entry point also follows JSON profile selection.
 
 Inspect the effective non-secret configuration without reading credentials:
 
@@ -276,9 +276,9 @@ Verifier receives warning context and available code-computed comparisons; its p
 reason must address semantic support rather than reject typography. Counts, source integrity
 and scope remain code-checked. This does not guarantee a correct model review.
 
-Use only your group's assigned Azure resource and deployment. In the ignored `connections.private.json`, fill `profiles.gw_azure.endpoint` and `profiles.gw_azure.model` with the actual resource URL and Responses-capable deployment name. Keep the shared `connections.json` GW fields empty. The JSON `api_version` retains the professor's `2025-03-01-preview` setting. Configure the separate `gw_embeddings` endpoint and embedding deployment in the private JSON only if semantic retrieval is needed. Keep unavailable fields empty rather than inventing values. The shared GW template has no request interval (`request_interval_seconds=0`, also the default when omitted). The group's deployment measured on 2026-11-12 allows 10 requests and 10,000 tokens per minute (`x-ratelimit-limit-*` headers), so the private file uses `request_interval_seconds=6`, `rate_limit_retries=3` and `max_retries=0`: one request every 6 s, and an HTTP 429 waits for `retry-after` (at least 20/40/80 s) before retrying. The token limit is enforced only by those retries. APInex retains its own pacing settings.
+Use only your group's assigned Azure resource and deployment. In `Agent_Echo/.env`, set `GW_AZURE_ENDPOINT` to the resource URL and `GW_AZURE_DEPLOYMENT` to the Responses-capable deployment name (for example `gpt-5.4`). The `endpoint` and `model` fields in `connections.json` stay empty. The JSON `api_version` retains the professor's `2025-03-01-preview` setting. `gw_embeddings` reads the same endpoint variable; set its embedding deployment in a private JSON copy only if semantic retrieval is needed. Keep unavailable fields empty rather than inventing values. The group's deployment measured on 2026-11-12 allows 10 requests and 10,000 tokens per minute (`x-ratelimit-limit-*` headers), so a rate-limited setup uses `request_interval_seconds=6`, `rate_limit_retries=3` and `max_retries=0`: one request every 6 s, and an HTTP 429 waits for `retry-after` (at least 20/40/80 s) before retrying. The token limit is enforced only by those retries. APInex retains its own pacing settings.
 
-Store only `GW_AZURE_OPENAI_KEY` in the private `.env` or process environment. The endpoint format for the legacy client is `https://YOUR-ASSIGNED-RESOURCE.openai.azure.com/`. Do not share the key or commit it. Echo validates the JSON connection before loading credentials and never falls back to a test provider when GW settings are missing.
+The three `GW_AZURE_*` values may also come from the process environment, which wins over `.env`. The endpoint format for the legacy client is `https://YOUR-ASSIGNED-RESOURCE.openai.azure.com/`. Do not share the key or commit it. Echo validates the JSON connection before loading credentials and never falls back to a test provider when GW settings are missing.
 
 ```powershell
 python .\run_agent.py --show-connections --profile gw_azure
@@ -299,7 +299,7 @@ OPENCODE_API_KEY=
 
 This file is excluded from Git and exists separately on each computer. GitHub includes `.env.example`, an empty-key template. A new collaborator creates their own `.env` by copying that template (only if `.env` does not already exist), then pastes their own key values into `.env`. The application reads it automatically when a live client needs a key. Never replace an existing `.env` while copying the template.
 
-Do not put real keys in any connections JSON or `.env.example`. The private `.env` and process environment supply keys only; process keys take precedence. Model, endpoint, version and role settings come exclusively from the active connections JSON (or the explicit `--profile` selection). `--show-connections` and `--demo` do not read the private `.env`; they can load `connections.private.json`. Inspection displays effective endpoints/deployment names, so keep that output local too. Unused profiles do not require keys, and offline demos need none.
+Do not put real keys in any connections JSON or `.env.example`. Keys, and the GW endpoint and deployment, come from the process environment or `.env` (process values take precedence); every other setting and the role assignments come from the active connections JSON (or the explicit `--profile` selection). `--show-connections` and `--demo` do not read the private `.env`; they can load `connections.private.json`. Inspection displays effective endpoints/deployment names, so keep that output local too. Unused profiles do not require keys, and offline demos need none.
 
 With the `echo-agent` environment active and `requirements.txt` installed, test one provider at a time:
 
@@ -400,7 +400,7 @@ Direct Data Builder/Text Builder runs are specialist diagnostics and do not auto
 
 ## Data access
 
-The trusted backend opens `data/echo.db` read-only and selects the manager's pilot roster/date scope before the model sees data. Data Builder queries a separate in-memory copy of permitted fields. It cannot access source/system tables, attach databases, change records or load extensions. Survey tokens/contact email/private QA datasets and raw feedback text are excluded. Individual program-use histories become team aggregates with at least five employees.
+The trusted backend opens the Echo database (`data/echo_discovery_v1.db`) read-only and selects the manager's pilot roster/date scope before the model sees data. Data Builder queries a separate in-memory copy of permitted fields. It cannot access source/system tables, attach databases, change records or load extensions. Survey tokens/contact email/private QA datasets and raw feedback text are excluded. Individual program-use histories become team aggregates with at least five employees.
 
 Text Builder receives only authorized textual records. Surveys are anonymous team records with at least five responses; other narrative records belong to the selected manager's employees. Feedback authors can come from partner teams. Every passage retains its source, ID, team and date. Model text cannot change the scope.
 
@@ -440,7 +440,7 @@ and [v3 review signals](WORKFLOW_RELIABILITY.md#narrative-review-signals-and-pre
 
 ## Existing data utilities
 
-`import_data.py` imports the eleven approved CSVs from adjacent `files_update`, validates row counts/keys/integrity and excludes private QA files. The database already exists. Rebuild it only after source changes with `python .\import_data.py --replace`; source CSVs are preserved.
+`import_data.py` imports the eleven approved CSVs from adjacent `files_update`, validates row counts/keys/integrity and excludes private QA files. Build it once with `python .\import_data.py`; it unpacks `files_update/OP_work_requests.csv.gz` automatically (no Git LFS), and the Discovery database follows with `python -m data_discovery.build_discovery_v1`. Rebuild only after source changes with `python .\import_data.py --replace`; source CSVs are preserved.
 
 
 

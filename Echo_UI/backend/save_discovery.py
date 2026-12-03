@@ -5,7 +5,7 @@ Two ways to fill backend/recorded_discovery.json (commit the file so every lapto
   python save_discovery.py M14 --from-live      the newest live answer's Discovery findings (run the question live first)
   python save_discovery.py M14 --from-records   a code rule over the records, no model (see findings_from_records)
 
-Run it from this folder with the same ECHO_DATABASE you use for the app (discovery_v1). It never prints or stores
+Run it from this folder; like the app, it uses the Discovery database (discovery_v1). It never prints or stores
 comment text or quotes: only the fields the manager screen already shows.
 """
 import json

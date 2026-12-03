@@ -1,4 +1,4 @@
-"""Connection settings come from JSON; only keys come from the environment/.env."""
+"""Connection settings come from JSON; keys, and optionally endpoint and model, come from the environment/.env."""
 
 import json
 import hashlib
@@ -38,9 +38,9 @@ class ModelRegistry:
         self.env_file = Path(env_file) if env_file is not None else None
         self._local_settings = None
         for profile in self.config["profiles"].values():
-            if any(field in profile for field in ("model_env", "endpoint_env", "api_version_env")):
-                raise ConfigurationError("Move model, endpoint and api_version into connections.json; "
-                                         "only key_env may reference the environment.")
+            if "api_version_env" in profile:
+                raise ConfigurationError("Move api_version into connections.json; only key_env, endpoint_env and "
+                                         "model_env may reference the environment.")
         if force_profile and force_profile not in self.config["profiles"]:
             raise ConfigurationError("Unknown connection profile.")
 
@@ -69,7 +69,7 @@ class ModelRegistry:
 
     def describe(self):
         # No key values or key-presence checks are read by this method.
-        return {agent: {"profile": name, **self.config["profiles"][name]}
+        return {agent: {"profile": name, **self._profile(name)}
                 for agent in AGENTS for name in [self.profile_for(agent)]}
 
     def execution_summary(self):
@@ -79,9 +79,18 @@ class ModelRegistry:
                 "profiles_used": {name: {"model": model.model, "api_calls": model.request_count,
                     "successful_api_calls": model.successful_requests} for name, model in self.models.items()}}
 
+    def _profile(self, name):
+        """The profile with endpoint/model filled from its *_env variables when the JSON value is empty."""
+        profile = dict(self.config["profiles"][name])
+        for field in ("endpoint", "model"):
+            if not profile.get(field) and profile.get(field + "_env"):
+                profile[field] = self._key(profile[field + "_env"])
+        return profile
+
     def _local_value(self, variable):
-        # Only credential references can access the private file.
-        key_names = {profile["key_env"] for profile in self.config["profiles"].values()}
+        # Only credential and endpoint/model references can access the private file.
+        key_names = {profile[field] for profile in self.config["profiles"].values()
+                     for field in ("key_env", "endpoint_env", "model_env") if profile.get(field)}
         if variable not in key_names:
             return ""
         if self._local_settings is None:
@@ -99,7 +108,7 @@ class ModelRegistry:
         return os.getenv(variable) or self._local_value(variable)
 
     def _client(self, name):
-        profile = self.config["profiles"].get(name)
+        profile = self._profile(name) if name in self.config["profiles"] else None
         # Derived profiles with the same connection settings share one client.
         cache = (name if not profile else tuple(profile.get(k) for k in ("provider", "api", "model", "endpoint", "api_version",
                  "azure_api", "key_env", "timeout_seconds", "max_retries")))
@@ -112,11 +121,16 @@ class ModelRegistry:
         if profile["provider"] == "openai_compatible" and profile["api"] != "chat":
             raise ConfigurationError("Custom compatible profiles currently support Chat Completions only.")
         model_name, endpoint = profile.get("model"), profile.get("endpoint")
-        required = [field for field in ("model", "endpoint") if not profile.get(field)]
+        required = [profile.get(field + "_env") or field for field in ("model", "endpoint") if not profile.get(field)]
         if profile["provider"] == "azure" and profile.get("azure_api", "legacy") == "legacy" \
                 and not profile.get("api_version"):
             required.append("api_version")
         if required:
+            if any(profile.get(field + "_env") for field in ("model", "endpoint")):
+                raise ConfigurationError("Missing profile configuration for '" + name + "': set " +
+                                         ", ".join(required + [profile["key_env"]]) + " in Agent_Echo/.env "
+                                         "(or the environment), or set literal values in connections.json. "
+                                         "No API connection was attempted.")
             raise ConfigurationError("Missing profile configuration for '" + name + "': set " +
                                      ", ".join(required) + " in connections.json or the local connections.private.json. The key belongs in " +
                                      profile["key_env"] + " in the environment/private .env. "
@@ -160,7 +174,7 @@ class ModelRegistry:
     def get(self, agent):
         name = self.profile_for(agent)
         if name not in self.models:
-            profile = self.config["profiles"][name]
+            profile = self._profile(name)
             client = self._client(name)
             model_name = profile["model"]
             pacing = dict(request_pacer=shared_pacer(profile["endpoint"], self._key(profile["key_env"]),
@@ -182,7 +196,7 @@ class ModelRegistry:
 
     def embeddings(self, name=None):
         name = name or self.config["retrieval"]["embedding_profile"]
-        profile = self.config["profiles"].get(name)
+        profile = self._profile(name) if name in self.config["profiles"] else None
         if not profile or profile["api"] != "embeddings":
             raise ConfigurationError("Select a defined embedding connection profile.")
         client = self._client(name)

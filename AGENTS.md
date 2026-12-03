@@ -32,7 +32,7 @@ Read this guidance and [Agent_Echo/PROJECT_CONTEXT.md](Agent_Echo/PROJECT_CONTEX
 ## Working rules
 
 - Use English for application code, prompts, project documentation, and manager-facing outputs. Explain work in the user's requested language.
-- Credentials belong in the ignored local `.env` or approved process environment. Never read or print keys for orientation. Current non-secret model/endpoint settings and role assignments belong in `Agent_Echo/connections.json`.
+- Credentials belong in the ignored local `.env` or approved process environment. Never read or print keys for orientation. The GW Azure endpoint and deployment also go in `.env`. Other non-secret model/endpoint settings and role assignments belong in `Agent_Echo/connections.json`.
 - For code changes, use the checks documented in `Agent_Echo/TESTING_AND_RAG.md` as appropriate, and report what was actually run. Documentation-only changes need link/content review, not live API calls. Respect a user instruction to skip tests, builds or live calls; static review is not functional validation.
 - Do not publish to Git or run live model calls unless the user asks for it in the current task.
 

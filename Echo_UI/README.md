@@ -23,7 +23,7 @@ from Echo's own JSONL execution log.
 
 ## Run it
 
-Set up Echo first (see the root README: virtual environment, `import_data.py`). Then, on macOS/Linux:
+Set up Echo first by following [Important: how to run Echo](../README.md#important-how-to-run-echo) in the root README (virtual environment, `.env`, databases, UI build, server start; Windows and macOS). Alternatively, on macOS/Linux:
 
 ```bash
 ./Echo_UI/start.sh
@@ -40,11 +40,7 @@ cd Echo_UI/backend && ../../Agent_Echo/.venv/bin/python -m uvicorn app:app --por
 cd Echo_UI/frontend && npm run dev   # http://localhost:5173, proxies /api to 8765
 ```
 
-On Windows, use the same environment (it has both requirements files installed), from `Echo_UI\backend`:
-
-```powershell
-..\..\Agent_Echo\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8765
-```
+The Windows start command is in the root README (step 7).
 
 ## Features
 
@@ -101,8 +97,8 @@ the six question-start checks, and visually with fixture data; not yet with the 
   in the pastel palette with the description on the first sheet and the numbers on a Numbers sheet. All three share
   one description (question, findings, why it matters, what to do first, limitations). Neither file has been opened
   in Tableau or Excel here; the Excel file was checked by rendering it in LibreOffice.
-- **Layout options** — the suggested questions can be hidden down to the first three ("Show N more" brings the rest
-  back, however many there are), and the agents box can be minimized to a one-line strip that still shows which agent
+- **Layout options** — the suggested questions show the first four when collapsed ("Show N more" brings the rest
+  back, however many there are). The Live-round questions show a short label and send the full question. The agents box can be minimized to a one-line strip that still shows which agent
   is working. Both choices are remembered in the browser.
 - **Investigations and Present** — a question asked while an investigation is open is added to it as a follow-up;
   **New investigation** (sidebar or the investigation bar) starts a fresh one. Earlier results fold up under the
@@ -120,9 +116,9 @@ the six question-start checks, and visually with fixture data; not yet with the 
 
 ## Before a Live round
 
-1. Start with `ECHO_DATABASE=discovery_v1` (PowerShell: `$env:ECHO_DATABASE = 'discovery_v1'`). The launch configuration `echo-ui-discovery` in the workspace `.claude/launch.json` already sets it; without it the server uses the legacy database and range 2024-10-01..2026-09-30.
+1. Start the server. It uses the Discovery database (`discovery_v1`) and its fixed range 2025-10-01..2026-06-30.
 2. Check the startup line `ECHO PREFLIGHT: database=... range=... live_config=ok|MISSING - ...` or `GET /api/health` (`database`, `range`, `live_config_ok`, `live_config_error`; no secrets).
-3. If live config is missing, fix it first: the profile settings in `Agent_Echo/connections.json` (or its `connections.private.json`) and the key variable it names, in the environment or `Agent_Echo/.env`, then restart the server. A Live `POST /api/runs` returns 503 "Live configuration missing: ..." until the check passes; offline and demo runs are unaffected.
+3. If live config is missing, fill the three variables `GW_AZURE_ENDPOINT`, `GW_AZURE_DEPLOYMENT` and `GW_AZURE_OPENAI_KEY` in `Agent_Echo/.env` (see root README step 4), then restart the server. A Live `POST /api/runs` returns 503 "Live configuration missing: ..." until the check passes; offline and demo runs are unaffected.
 
 ## Layout
 
@@ -136,7 +132,7 @@ Echo_UI/
 
 ## Notes
 
-- `ECHO_DATABASE` selects the data: `legacy` (default, `Agent_Echo/data/echo.db`) or `discovery_v1` (`Agent_Echo/data/echo_discovery_v1.db`); any other value stops the server at startup. On `discovery_v1` the range is fixed at 2025-10-01 to 2026-06-30: `POST /api/runs` returns 422 for any other or missing dates, and the side panels default to that range. `/api/meta` reports `database` and `fixed_range`.
+- The server reads `Agent_Echo/data/echo_discovery_v1.db`. The range is fixed at 2025-10-01 to 2026-06-30: `POST /api/runs` returns 422 for any other or missing dates, and the side panels default to that range. `/api/meta` reports `database` and `fixed_range`.
 - The manager picker is a demo scope, not authentication. Do not expose the server beyond localhost.
 - The `/api/managers/{id}/actions` endpoints (store: `cache/manager_actions.db`) have no authentication: manager selection is a demo, not a login. The store holds employee names, quotes from other teams' texts and drafts, so it is for synthetic data only and must never hold real data.
 - Offline demos always run Echo's fixed scripted recognition review; a typed question is ignored.

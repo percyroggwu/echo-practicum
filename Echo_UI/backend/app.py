@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parents[2]
 ECHO = ROOT / "Agent_Echo"
 DATABASES = {"legacy": ECHO / "data" / "echo.db", "discovery_v1": ECHO / "data" / "echo_discovery_v1.db"}
-DATABASE_NAME = os.getenv("ECHO_DATABASE", "legacy")
+DATABASE_NAME = os.getenv("ECHO_DATABASE", "discovery_v1")
 if DATABASE_NAME not in DATABASES:
     raise RuntimeError(f"ECHO_DATABASE must be one of {sorted(DATABASES)}, not {DATABASE_NAME!r}.")
 DATABASE = DATABASES[DATABASE_NAME]
@@ -133,7 +133,7 @@ def connection_configs():
 
 def profile_model(profile, settings):
     variable = profile.get("model_env", "")
-    return os.getenv(variable) or settings.get(variable) or profile.get("model", "")
+    return profile.get("model") or (variable and (os.getenv(variable) or settings.get(variable))) or ""
 
 
 def live_preflight(profile=None, config=None):
