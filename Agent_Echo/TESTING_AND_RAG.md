@@ -529,7 +529,7 @@ Use a fresh filename for a later authorized live evaluation. Confirm complete re
 visible requested examples, actual source support, relevant calculations and the final
 version displayed. Human classifier evaluation remains separate.
 
-Updated 2026-10-26. Run commands inside `Final_Project/Agent_Echo` with the project's Python environment. `.env.example` is a reference; live clients load only keys from the private, Git-ignored `.env` or process environment. Models, endpoints, API versions, limits and role selection are in `connections.json`; `--profile` is an explicit per-run selection. Never put real keys in files committed to Git. GW Azure is the primary/final provider; all other profiles are optional tests.
+Updated 2026-10-26. Run commands inside `Final_Project/Agent_Echo` with the project's Python environment. `.env.example` is the template for `.env`; live clients load keys, and the GW Azure endpoint and deployment, from the Git-ignored `.env` or the process environment. Other models and endpoints, API versions, limits and role selection are in `connections.json`; `--profile` is an explicit per-run selection. Never put real keys in files committed to Git. GW Azure is the primary/final provider; all other profiles are optional tests.
 
 Earlier focused update, 2026-10-26: the audit follow-up covers mandatory assessment of
 pending corrections, configured Responses output limits and Chat deadline checks before
@@ -698,7 +698,7 @@ The standalone `inspect_rag.py` diagnostic was removed on 2026-12-02. Inspect re
 
 ## 3. Configure and probe a real connection
 
-Start with the **primary GW Azure** connection when the professor provides your group's access. Put only `GW_AZURE_OPENAI_KEY` in the private `.env`. Copy `connections.json` to `connections.private.json` only if the private file does not already exist. Set the assigned `endpoint`, deployment `model` and `api_version` in that private file's `gw_azure` profile. Echo automatically uses this complete private configuration instead of the shared template (no merge); an explicit `--connections OTHER_FILE` remains authoritative. Both `.env` and `connections.private.json` are ignored by Git. Keep the shared template's GW endpoint/deployment fields empty. GW has no deliberate request interval; APInex retains its own pacing. Use only your group's assigned resource and key; obtain the deployment name from that resource or the professor rather than guessing from the example notebook. Unavailable deployment and endpoint values remain empty.
+Start with the **primary GW Azure** connection when the professor provides your group's access. Copy `.env.example` to `.env` and set `GW_AZURE_ENDPOINT`, `GW_AZURE_DEPLOYMENT` and `GW_AZURE_OPENAI_KEY`; `connections.json` reads the endpoint and deployment from them and keeps `api_version` and the other settings. `connections.private.json` is optional (local experiments only): when present Echo uses it instead of `connections.json` (no merge); an explicit `--connections OTHER_FILE` remains authoritative. Both `.env` and `connections.private.json` are ignored by Git. The GW endpoint/deployment fields in `connections.json` stay empty. GW has no deliberate request interval; APInex retains its own pacing. Use only your group's assigned resource and key; obtain the deployment name from that resource or the professor rather than guessing from the example notebook. Unavailable deployment and endpoint values remain empty.
 
 ```powershell
 python .\run_agent.py --check-connection --profile gw_azure
@@ -746,7 +746,7 @@ $env:GOOGLE_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Google
 python .\run_agent.py --check-connection --profile google_test
 ```
 
-For the assigned GW Azure resource, configure `profiles.gw_azure.endpoint` and `model` in JSON first:
+For the assigned GW Azure resource, set `GW_AZURE_ENDPOINT` and `GW_AZURE_DEPLOYMENT` in `.env` (or the process environment) first:
 
 ```powershell
 $env:GW_AZURE_OPENAI_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "GW Azure API key" -AsSecureString)).Password

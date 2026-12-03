@@ -1,5 +1,7 @@
 # Echo: current project context
 
+**Setup status, 2026-12-02.** (1) The GW Azure endpoint, deployment and key are set in one file, `Agent_Echo/.env` (`GW_AZURE_ENDPOINT`, `GW_AZURE_DEPLOYMENT`, `GW_AZURE_OPENAI_KEY`); `connections.json` reads them and holds all other settings, and `connections.private.json` is optional and replaces it entirely. (2) `files_update/OP_work_requests.csv` is no longer in Git LFS: Git holds `OP_work_requests.csv.gz` and `import_data.py` unpacks it. (3) The UI server uses the Discovery database by default. The root README section "Important: how to run Echo" is the single setup guide for Windows and macOS.
+
 Dated entries before 2026-11-15 were removed from the repository on 2026-12-02 to keep this file current; they remain in git history.
 
 **Agent rename, 2026-12-01.** After the professor's 2026-11-18 feedback (Drafts/meeting_nov18.txt), the soft-drink code names became role names: Original -> Orchestrator, Cherry -> Data Builder, Vanilla -> Text Builder, Lime -> Visualizer, ZeroSugar -> Verifier (Discovery unchanged). Code, config and file names follow the role (`agents/orchestrator.py`, `data_builder.py`, `text_builder.py`, `visualizer.py`, `verifier.py`; `ask_data_builder`, `ask_text_builder`, `reviewed_by_verifier`). Dated sections, run tables and reports below keep the old names.
@@ -302,7 +304,7 @@ by unit) and judges whether the charts together answer the question. Bubble read
 
 ### Next Live round (user-run in the UI, before the PR)
 
-Start the server with `ECHO_DATABASE=discovery_v1` (launch config `echo-ui-discovery`), and check
+Start the server (it uses the Discovery database by default; launch config `echo-ui-discovery`), and check
 `/api/health` shows `live_config_ok: true` before the first question. One new chat per question, Live mode. Outputs: `Echo_UI/runs/<id>/` and
 `Agent_Echo/reports/logs/<id>.jsonl`.
 
@@ -565,8 +567,8 @@ instruction file and local historical reference. `AGENTS.md` guides project main
 ## Retrieval and configuration
 
 - Default text retrieval is local SQLite FTS5/BM25. Semantic and hybrid retrieval are optional and use a separately configured embedding provider. A graph is not required by the existing RAG.
-- [connections.json](connections.json) is the current source for non-secret models, endpoints, API versions, limits, default profile, and role assignments. Current [connections.py](agents/connections.py) rejects the old model/endpoint environment-reference fields. Prefer this code and [TESTING_AND_RAG.md](TESTING_AND_RAG.md) over older setup paragraphs when they conflict.
-- Credentials alone are loaded from the ignored private `.env` or process environment. Do not inspect them for orientation.
+- [connections.json](connections.json) is the current source for non-secret models, endpoints, API versions, limits, default profile, and role assignments. Current [connections.py](agents/connections.py) reads the GW Azure endpoint and deployment from `.env` through `endpoint_env`/`model_env`. Prefer this code and [TESTING_AND_RAG.md](TESTING_AND_RAG.md) over older setup paragraphs when they conflict.
+- Credentials and the GW Azure endpoint and deployment are loaded from the ignored private `.env` or process environment. Do not inspect them for orientation.
 - The configured shared default is `gw_azure`; role assignments are currently unset and inherit it. `google_test` currently names `gemini-3.5-flash-lite`. Other provider profiles are experiments, not automatic fallbacks or proof of availability. An explicit `--profile` selects the profile for that run.
 - No OpenRouter profile exists in the inspected configuration. Paid comparisons and Graphify were discussed in chat; this task does not implement either integration or select a winning model.
 - Added on 2026-10-20: optional `apinex_test` uses the existing Chat Completions adapter with `https://api.apinex.bond/v1`, `free/gpt-6-luna`, and the private `APINEX_API_KEY`. The user selected Luna for all roles via `--profile apinex_test` and 20-second request spacing (3 RPM target). [request_pacing.py](agents/request_pacing.py) shares spacing and HTTP 429 cooldowns by endpoint/credential within one process; two bounded retries honor `Retry-After` with fallback backoff. SDK retries stay disabled. Existing model-turn and elapsed-time budgets remain unchanged; waits consume elapsed time. Separate processes are not coordinated. The user approved raising the shared Luna output allowance from 3500 to 6000 tokens. The connection probe confirmed one real tool call on this date; this is not proof of analytic quality. See [APInex setup and probe](TESTING_AND_RAG.md#apinex-sdk-trial).

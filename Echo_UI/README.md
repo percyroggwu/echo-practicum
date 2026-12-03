@@ -23,7 +23,7 @@ from Echo's own JSONL execution log.
 
 ## Run it
 
-Set up Echo first (see the root README: virtual environment and databases). Then, on macOS/Linux:
+Set up Echo first by following [Important: how to run Echo](../README.md#important-how-to-run-echo) in the root README (virtual environment, `.env`, databases, UI build, server start; Windows and macOS). Alternatively, on macOS/Linux:
 
 ```bash
 ./Echo_UI/start.sh
@@ -40,11 +40,7 @@ cd Echo_UI/backend && ../../Agent_Echo/.venv/bin/python -m uvicorn app:app --por
 cd Echo_UI/frontend && npm run dev   # http://localhost:5173, proxies /api to 8765
 ```
 
-On Windows, use the same environment (it has both requirements files installed), from `Echo_UI\backend`:
-
-```powershell
-..\..\Agent_Echo\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8765
-```
+The Windows start command is in the root README (step 7).
 
 ## Features
 
@@ -122,7 +118,7 @@ the six question-start checks, and visually with fixture data; not yet with the 
 
 1. Start the server. It uses the Discovery database (`discovery_v1`) and its fixed range 2025-10-01..2026-06-30.
 2. Check the startup line `ECHO PREFLIGHT: database=... range=... live_config=ok|MISSING - ...` or `GET /api/health` (`database`, `range`, `live_config_ok`, `live_config_error`; no secrets).
-3. If live config is missing, fix it first: the profile settings in `Agent_Echo/connections.json` (or its `connections.private.json`) and the key variable it names, in the environment or `Agent_Echo/.env`, then restart the server. A Live `POST /api/runs` returns 503 "Live configuration missing: ..." until the check passes; offline and demo runs are unaffected.
+3. If live config is missing, fill the three variables `GW_AZURE_ENDPOINT`, `GW_AZURE_DEPLOYMENT` and `GW_AZURE_OPENAI_KEY` in `Agent_Echo/.env` (see root README step 4), then restart the server. A Live `POST /api/runs` returns 503 "Live configuration missing: ..." until the check passes; offline and demo runs are unaffected.
 
 ## Layout
 

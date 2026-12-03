@@ -9,7 +9,7 @@ Current guides only. Dated audits, superseded plans, update notes and per-run an
 | [Workspace guidance](../../AGENTS.md) | Routes Practicum work to Echo. Local parent file, outside the Echo Git repository. |
 | [Project guidance](../AGENTS.md) | Rules for the coding assistant maintaining Echo. Echo does not load it as an agent prompt. |
 | [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | Current state, recent live rounds, contracts, decisions and next steps. |
-| [Repository README](../README.md) | Clone/setup, repository contents and collaboration. |
+| [Repository README](../README.md) | Step-by-step setup for Windows and macOS, repository contents and collaboration. |
 | [Application README](README.md) | Running Echo, configuration, artifacts, statuses and data access. |
 | [UI README](../Echo_UI/README.md) | Local manager UI and technical console. |
 
@@ -33,8 +33,8 @@ Current guides only. Dated audits, superseded plans, update notes and per-run an
 
 | Source | Controls |
 | --- | --- |
-| [connections.json](connections.json) and [connections.py](agents/connections.py) | Shared non-secret settings; a complete Git-ignored `connections.private.json` is loaded when present. |
-| [.env.example](.env.example) | Empty key-name template; never actual credentials. |
+| [connections.json](connections.json) and [connections.py](agents/connections.py) | Shared non-secret settings; the GW Azure endpoint and deployment come from `.env`. An optional Git-ignored `connections.private.json` replaces it entirely when present. |
+| [.env.example](.env.example) | Empty template for `.env` (GW endpoint, deployment, key); never actual credentials. |
 | [policies.py](agents/policies.py) | Shared rules composed into model calls. |
 | [Orchestrator](agents/orchestrator.py), [Data Builder](agents/data_builder.py), [Text Builder](agents/text_builder.py), [Visualizer](agents/visualizer.py), [Verifier](agents/verifier.py), [Discovery](agents/discovery.py) | Role-specific prompts, tools and call paths. |
 | [run_agent.py](run_agent.py), [runtime.py](agents/runtime.py), [data_access.py](agents/data_access.py), [grounding.py](agents/grounding.py) | CLI options, execution, source restrictions and deterministic checks. Code is authoritative when prose disagrees. |
