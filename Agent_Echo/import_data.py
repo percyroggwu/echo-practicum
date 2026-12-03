@@ -7,8 +7,10 @@ Uses Python's standard library. Private QA datasets are never imported.
 import argparse
 import csv
 from datetime import date, datetime
+import gzip
 import itertools
 from pathlib import Path
+import os
 import re
 import sqlite3
 import sys
@@ -347,6 +349,23 @@ def build_database(source, output, replace=False, profile='legacy'):
     return counts
 
 
+def ensure_work_requests(folder):
+    """Unpack OP_work_requests.csv from its .gz when the CSV is missing or is a Git LFS pointer."""
+    csv_path, packed = Path(folder) / 'OP_work_requests.csv', Path(folder) / 'OP_work_requests.csv.gz'
+    if csv_path.exists():
+        with open(csv_path, 'rb') as stream:
+            if not stream.read(24).startswith(b'version https://git-lfs'):
+                return
+    if not packed.exists():
+        raise ValueError(f'{csv_path.name} is missing (or only a Git LFS pointer) and {packed.name} is not in {folder}. '
+                         'Get the complete project folder again; it includes files_update/OP_work_requests.csv.gz.')
+    temp = csv_path.with_name(csv_path.name + '.part')
+    with gzip.open(packed, 'rb') as source, open(temp, 'wb') as target:
+        while block := source.read(1 << 20):
+            target.write(block)
+    os.replace(temp, csv_path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=('legacy', 'discovery_v1'), default='legacy')
@@ -357,6 +376,8 @@ def main():
     args = parser.parse_args()
     try:
         source, database = default_paths(args.profile)
+        if args.profile == 'legacy':
+            ensure_work_requests(args.source or source)
         build_database((args.source or source).resolve(), (args.database or database).resolve(), args.replace, args.profile)
     except (OSError, ValueError, sqlite3.Error) as error:
         print(f'Import failed: {error}', file=sys.stderr)

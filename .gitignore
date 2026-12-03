@@ -25,6 +25,9 @@
 /files_update/*
 !/files_update/HR_*.csv
 !/files_update/OP_*.csv
+# Shipped compressed; import_data.py unpacks the CSV locally and it must never be committed.
+/files_update/OP_work_requests.csv
+!/files_update/OP_work_requests.csv.gz
 !/files_update/QA_manifest.csv
 !/files_update/QA_data_dictionary.csv
 !/files_update/README.md

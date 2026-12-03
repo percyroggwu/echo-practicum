@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 from . import common
+from import_data import ensure_work_requests  # run from Agent_Echo, as the build already does
 from .text import VERDICT_TERMS, _VERDICT_RES, scan
 
 HERE = common.FINAL / "Agent_Echo"
@@ -69,6 +70,7 @@ def dist(values):
 
 def main():
     began = time.time()
+    ensure_work_requests(common.LEGACY)  # before the "unchanged" hash, so an unpacked CSV is part of both
     protected = {"data/echo.db": sha(LEGACY_DB), "files_update": tree_hash(common.LEGACY),
                  "data_extensions": tree_hash(common.EXTENSIONS)}
 
