@@ -101,8 +101,8 @@ the six question-start checks, and visually with fixture data; not yet with the 
   in the pastel palette with the description on the first sheet and the numbers on a Numbers sheet. All three share
   one description (question, findings, why it matters, what to do first, limitations). Neither file has been opened
   in Tableau or Excel here; the Excel file was checked by rendering it in LibreOffice.
-- **Layout options** — the suggested questions can be hidden down to the first three ("Show N more" brings the rest
-  back, however many there are), and the agents box can be minimized to a one-line strip that still shows which agent
+- **Layout options** — the suggested questions show the first four when collapsed ("Show N more" brings the rest
+  back, however many there are). The Live-round questions show a short label and send the full question. The agents box can be minimized to a one-line strip that still shows which agent
   is working. Both choices are remembered in the browser.
 - **Investigations and Present** — a question asked while an investigation is open is added to it as a follow-up;
   **New investigation** (sidebar or the investigation bar) starts a fresh one. Earlier results fold up under the

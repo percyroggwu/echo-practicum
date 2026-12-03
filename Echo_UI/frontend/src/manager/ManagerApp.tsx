@@ -27,8 +27,19 @@ import { loadConversations, loadThanked, loadWatch, saveConversations, saveManag
 // How many suggestions stay visible when the rest are hidden.
 const SUGGESTED_SHORT = 4
 
+// Live-round questions: short button label -> full question sent as the prompt.
+const LIVE_PROMPTS: Record<string, string> = {
+  'Cross-team heatmap': "For Q2 2026, show a heatmap of my team's cross-team contributions by partner team and month.",
+  'Partner team bubble chart': "For Q2 2026, show a bubble chart of my team's contributions, hours and people by partner team.",
+  'Jonah vs team, by month': "For Q2 2026, show a line chart of Jonah's contributions to other teams per month compared with my team's average per person.",
+  'Jonah vs team average': "For Q2 2026, compare Jonah's contributions and hours for other teams with my team's average per person in a bar chart.",
+  "Jonah's cross-team work": 'For Q2 2026, how many contributions did Jonah make to other teams and how many hours?',
+  'Who helped other teams unseen?': 'Who on my team helped other teams without that work being visible to me?',
+}
+
 const SUGGESTED = [
   "How much of my team's cross-team work goes unnoticed or unrecognized?",
+  ...Object.keys(LIVE_PROMPTS),
   "What did my team do this year that wasn't in their goals?",
   'What happens to work that crosses team lines?',
   "How is my team's morale?",
@@ -599,8 +610,9 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
   // Otherwise only periods inside the data the backend reports are offered (a longer range is rejected with 422).
   const periods = PERIODS.filter((p) => !meta.data || (p.start >= meta.data.scope_min && p.end <= meta.data.scope_max))
   const range = fixed ? { id: 'fixed', label: `${fixed.start} to ${fixed.end}`, ...fixed } : periods.find((p) => p.id === period) ?? periods[0] ?? PERIODS[0]
-  // A chip keeps its short label; the first five send a fuller question from the backend list (the label if none).
-  const promptFor = (label: string) => meta.data?.suggested_prompts?.find((p) => p.label === label)?.prompt ?? label
+  // A chip keeps its short label; Live-round chips and the backend list's five send a fuller question (the label if none).
+  const promptFor = (label: string) =>
+    LIVE_PROMPTS[label] ?? meta.data?.suggested_prompts?.find((p) => p.label === label)?.prompt ?? label
   const saved = useAsync(() => api.savedAnswers(manager.Manager_ID, range.start, range.end), [period, range.start, range.end, refreshKey])
   const savedSet = new Set((saved.data ?? []).map((s) => keyOf(s.question)))
   const updates = useAsync(() => api.teamUpdates(manager.Manager_ID, range.start, range.end), [period, range.start, range.end])
