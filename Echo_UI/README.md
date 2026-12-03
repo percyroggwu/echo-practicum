@@ -23,7 +23,7 @@ from Echo's own JSONL execution log.
 
 ## Run it
 
-Set up Echo first (see the root README: virtual environment, `import_data.py`). Then, on macOS/Linux:
+Set up Echo first (see the root README: virtual environment and databases). Then, on macOS/Linux:
 
 ```bash
 ./Echo_UI/start.sh
@@ -120,7 +120,7 @@ the six question-start checks, and visually with fixture data; not yet with the 
 
 ## Before a Live round
 
-1. Start with `ECHO_DATABASE=discovery_v1` (PowerShell: `$env:ECHO_DATABASE = 'discovery_v1'`). The launch configuration `echo-ui-discovery` in the workspace `.claude/launch.json` already sets it; without it the server uses the legacy database and range 2024-10-01..2026-09-30.
+1. Start the server. It uses the Discovery database (`discovery_v1`) and its fixed range 2025-10-01..2026-06-30.
 2. Check the startup line `ECHO PREFLIGHT: database=... range=... live_config=ok|MISSING - ...` or `GET /api/health` (`database`, `range`, `live_config_ok`, `live_config_error`; no secrets).
 3. If live config is missing, fix it first: the profile settings in `Agent_Echo/connections.json` (or its `connections.private.json`) and the key variable it names, in the environment or `Agent_Echo/.env`, then restart the server. A Live `POST /api/runs` returns 503 "Live configuration missing: ..." until the check passes; offline and demo runs are unaffected.
 
@@ -136,7 +136,7 @@ Echo_UI/
 
 ## Notes
 
-- `ECHO_DATABASE` selects the data: `legacy` (default, `Agent_Echo/data/echo.db`) or `discovery_v1` (`Agent_Echo/data/echo_discovery_v1.db`); any other value stops the server at startup. On `discovery_v1` the range is fixed at 2025-10-01 to 2026-06-30: `POST /api/runs` returns 422 for any other or missing dates, and the side panels default to that range. `/api/meta` reports `database` and `fixed_range`.
+- The server reads `Agent_Echo/data/echo_discovery_v1.db`. The range is fixed at 2025-10-01 to 2026-06-30: `POST /api/runs` returns 422 for any other or missing dates, and the side panels default to that range. `/api/meta` reports `database` and `fixed_range`.
 - The manager picker is a demo scope, not authentication. Do not expose the server beyond localhost.
 - The `/api/managers/{id}/actions` endpoints (store: `cache/manager_actions.db`) have no authentication: manager selection is a demo, not a login. The store holds employee names, quotes from other teams' texts and drafts, so it is for synthetic data only and must never hold real data.
 - Offline demos always run Echo's fixed scripted recognition review; a typed question is ignored.

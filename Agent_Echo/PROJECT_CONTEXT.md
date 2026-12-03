@@ -346,7 +346,7 @@ The phase 2 report has outdated numbers.
 - **Orchestrator integration.** Discovery runs only on `data/echo_discovery_v1.db` (fixed range
   2025-10-01 to 2026-06-30, `run_agent.py --database discovery_v1`). Its section is
   `discovery_section`, appended after review and outside `answer`.
-- **UI.** `ECHO_DATABASE=discovery_v1` switches the Echo UI to the Discovery database (fixed range).
+- **UI.** The Echo UI uses the Discovery database (fixed range) by default (2026-12-02).
   Discovery actions live in `Echo_UI/cache/manager_actions.db` (synthetic data only, no authentication).
 - **Database rebuild.** The pack and database are not in git (over GitHub's 100 MB limit). The
   generator rebuilds them byte-identical: [data_discovery/README.md](data_discovery/README.md).

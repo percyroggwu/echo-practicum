@@ -400,7 +400,7 @@ Direct Data Builder/Text Builder runs are specialist diagnostics and do not auto
 
 ## Data access
 
-The trusted backend opens `data/echo.db` read-only and selects the manager's pilot roster/date scope before the model sees data. Data Builder queries a separate in-memory copy of permitted fields. It cannot access source/system tables, attach databases, change records or load extensions. Survey tokens/contact email/private QA datasets and raw feedback text are excluded. Individual program-use histories become team aggregates with at least five employees.
+The trusted backend opens the Echo database (`data/echo_discovery_v1.db`) read-only and selects the manager's pilot roster/date scope before the model sees data. Data Builder queries a separate in-memory copy of permitted fields. It cannot access source/system tables, attach databases, change records or load extensions. Survey tokens/contact email/private QA datasets and raw feedback text are excluded. Individual program-use histories become team aggregates with at least five employees.
 
 Text Builder receives only authorized textual records. Surveys are anonymous team records with at least five responses; other narrative records belong to the selected manager's employees. Feedback authors can come from partner teams. Every passage retains its source, ID, team and date. Model text cannot change the scope.
 

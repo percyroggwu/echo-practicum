@@ -45,7 +45,7 @@ Build the databases once (no API calls):
 .\.venv\Scripts\python.exe -m data_discovery.build_discovery_v1
 ```
 
-The first creates `data/echo.db` (base data). The second generates the Discovery data pack and `data/echo_discovery_v1.db`, byte-identical on every machine; see [Agent_Echo/data_discovery/README.md](Agent_Echo/data_discovery/README.md). Add `--replace` to `import_data.py` to rebuild an existing database.
+The first creates `data/echo.db`, the source data the second step needs. The second generates the Discovery data pack and `data/echo_discovery_v1.db`, byte-identical on every machine; see [Agent_Echo/data_discovery/README.md](Agent_Echo/data_discovery/README.md). Add `--replace` to `import_data.py` to rebuild an existing database.
 
 On macOS or Linux, use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
 
@@ -67,11 +67,10 @@ cd ..\Echo_UI\frontend
 npm install
 npm run build
 cd ..\backend
-$env:ECHO_DATABASE = 'discovery_v1'
 ..\..\Agent_Echo\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8765
 ```
 
-Open http://127.0.0.1:8765. `ECHO_DATABASE=discovery_v1` enables Discovery; without it the UI uses the base database. The startup line `ECHO PREFLIGHT` reports whether the live configuration is complete. More in [Echo_UI/README.md](Echo_UI/README.md).
+Open http://127.0.0.1:8765. The UI uses the Discovery database (`data/echo_discovery_v1.db`). After a change to `Echo_UI/frontend/src`, run `npm run build` again and reload the page; after a backend change, restart the server. The startup line `ECHO PREFLIGHT` reports whether the live configuration is complete. More in [Echo_UI/README.md](Echo_UI/README.md).
 
 **Command line**, from `Agent_Echo`:
 
