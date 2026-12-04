@@ -11,9 +11,13 @@ import {
   Sparkles,
   Utensils,
   Users,
+  Moon,
+  Sun,
 } from "lucide-react";
+import type React from "react";
 import { useMemo, useState } from "react";
-import { Button, inputClass } from "../components/ui";
+import { inputClass } from "../components/ui";
+import { WayDrawing } from "./actionLook";
 import { ACTION_TIME_ZONE, VENUES } from "./mockActionData";
 import RestaurantMap, { VenueCard } from "./RestaurantMap";
 import {
@@ -121,43 +125,38 @@ export default function TeamEventPlanner({
     invitation.trim(),
   ];
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-600"
-          >
-            <ArrowLeft className="size-4" /> Action Center
-          </button>
-          <h2 className="text-2xl font-semibold tracking-tight">
-            Team Dinner & Event Planner
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Restaurants near the office. Pick a place, book a table, and invite the team.
-          </p>
+    <section className="space-y-7">
+      <div>
+        <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-600">
+          <ArrowLeft className="size-4" /> Action Center <span className="mx-1 text-slate-300">/</span>
+          <span className="text-slate-800 dark:text-slate-200">Team Dinner & Event Planner</span>
+        </button>
+        <div className="ac-hero rec-hero">
+          <div className="ac-hero-glow" aria-hidden />
+          <div className="rec-hero-body">
+            <div className="ac-hero-eyebrow">Action Center · Team Dinner & Event Planner</div>
+            <h2 className="rec-hero-title">
+              Bring the team together. <i className="ac-hero-accent">Over a good meal.</i>
+            </h2>
+            <p className="ac-hero-sub">Restaurants near the office. Pick a place, book a table, and invite the team. Nothing is booked until you confirm.</p>
+          </div>
+          <div className="ms-hero-side">
+            <span className="ev-hero-icon">{eventType === "Dinner" ? <Moon className="size-7" /> : <Sun className="size-7" />}</span>
+            <div className="ms-hero-meta">
+              <b>{eventType}{partner ? ` with ${partner}` : ""}</b>
+              <span>
+                {teamSize} people · up to ${budget} each
+              </span>
+            </div>
+          </div>
         </div>
-        
       </div>
-      <ol className="grid grid-cols-4 gap-1">
+      <ol className="ms-steps ev-steps" aria-label="Planning steps">
         {STEPS.map((label, index) => (
-          <li key={label}>
-            <button
-              type="button"
-              disabled={index > step}
-              onClick={() => index < step && step < 3 && setStep(index)}
-              className={clsx(
-                "flex w-full items-center justify-center gap-2 rounded-xl px-2 py-2 text-xs font-semibold",
-                step === index
-                  ? "bg-indigo-600 text-white"
-                  : index < step
-                    ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300"
-                    : "bg-slate-100 text-slate-400 dark:bg-slate-800",
-              )}
-            >
-              {index < step ? <Check className="size-3.5" /> : index + 1}{" "}
-              {label}
+          <li key={label} className={clsx("ms-step", index === step && "ms-step-on", index < step && "ms-step-done")}>
+            <button type="button" disabled={index > step} onClick={() => index < step && step < 3 && setStep(index)} aria-current={index === step ? "step" : undefined}>
+              <span className="ms-dot">{index < step ? <Check className="size-3.5" strokeWidth={3} /> : index + 1}</span>
+              <span className="ms-label">{label}</span>
             </button>
           </li>
         ))}
@@ -165,7 +164,8 @@ export default function TeamEventPlanner({
 
       {step === 0 && (
         <div className="grid gap-5 lg:grid-cols-[1fr_.8fr]">
-          <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-900">
+          <div className="ac-card grid gap-4 p-6 sm:grid-cols-2">
+            <h3 className="ms-h sm:col-span-2"><span>01</span>Event details</h3>
             <div className="sm:col-span-2">
               <span className="text-sm font-medium">Event type</span>
               <div className="mt-2 grid grid-cols-2 gap-2">
@@ -181,15 +181,13 @@ export default function TeamEventPlanner({
                       setVenueId(null);
                       setTime(value === "Lunch" ? "12:00" : "18:00");
                     }}
-                    className={clsx(
-                      "rounded-xl border p-3 text-sm font-semibold",
-                      eventType === value
-                        ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300"
-                        : "border-slate-200 dark:border-slate-700",
-                    )}
+                    className={clsx("ms-loc ev-type flex items-center gap-3 rounded-[20px] p-4 text-left transition", eventType === value && "ms-loc-on")}
                   >
-                    <Utensils className="mx-auto mb-1 size-5" />
-                    {value}
+                    <span className="ms-loc-icon">{value === "Lunch" ? <Sun className="size-5" /> : <Moon className="size-5" />}</span>
+                    <span>
+                      <span className="block font-display text-lg font-semibold">{value}</span>
+                      <span className="block text-xs font-normal text-slate-500">{value === "Lunch" ? "Midday, around 12:00" : "Evening, around 18:00"}</span>
+                    </span>
                   </button>
                 ))}
               </div>
@@ -280,18 +278,19 @@ export default function TeamEventPlanner({
               </p>
             )}
           </div>
-          <div className="rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 p-6 text-white">
-            <Sparkles className="size-7" />
-            <h3 className="mt-5 text-xl font-semibold">
-              Suggested intervention
-            </h3>
-            <p className="mt-2 text-sm leading-6 text-indigo-100">
-              Optional and nice to have, not a fix for morale.
-            </p>
-            <div className="mt-5 rounded-xl bg-white/10 p-4 text-sm">
-              <strong>Human review:</strong> Check budget, workload,
-              accessibility, and whether employees actually want this format.
-              Attendance must remain voluntary.
+          <div className="ac-card ac-wash flex flex-col self-start overflow-hidden" style={{ "--c": "#C58E45" } as React.CSSProperties}>
+            <div className="ac-way-art grid h-[190px] place-items-center">
+              <WayDrawing kind="celebrate" color="#C58E45" />
+            </div>
+            <div className="flex flex-1 flex-col p-6">
+              <div className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#A8741C]">
+                <Sparkles className="size-4" /> Suggested intervention
+              </div>
+              <h3 className="mt-2 font-display text-[26px] font-semibold leading-tight tracking-tight">A shared meal, if the team wants one</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">Optional and nice to have, not a fix for morale.</p>
+              <div className="mt-5 rounded-2xl border border-[#EBD9B0] bg-[#FFF8EA] p-4 text-sm leading-relaxed text-[#6B4A14] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+                <strong>Human review:</strong> Check budget, workload, accessibility, and whether employees actually want this format. Attendance must remain voluntary.
+              </div>
             </div>
           </div>
         </div>
@@ -299,11 +298,11 @@ export default function TeamEventPlanner({
 
       {step === 1 && (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+          <div className="ac-card flex flex-wrap items-center gap-3 !rounded-full px-5 py-3">
             <label className="text-xs font-medium text-slate-500">
               Walk from the office
               <select
-                className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                className="ml-2 rounded-full border border-[#E4E7DA] bg-[#FCFCFA] px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
                 value={maxWalk}
                 onChange={(e) => setMaxWalk(Number(e.target.value))}
               >
@@ -317,7 +316,7 @@ export default function TeamEventPlanner({
             <label className="text-xs font-medium text-slate-500">
               Food
               <select
-                className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                className="ml-2 rounded-full border border-[#E4E7DA] bg-[#FCFCFA] px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
                 value={food}
                 onChange={(e) => setFood(e.target.value)}
               >
@@ -348,7 +347,7 @@ export default function TeamEventPlanner({
                   />
                 ))
               ) : (
-                <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700">
+                <div className="rounded-[22px] border border-dashed border-[#D5D9C8] p-8 text-center text-sm text-slate-500 dark:border-slate-700">
                   No checked restaurants match. Allow a longer walk or another kind of food.
                 </div>
               )}
@@ -358,13 +357,13 @@ export default function TeamEventPlanner({
       )}
 
       {step === 2 && venue && (
-        <div className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-          <div className="bg-gradient-to-r from-rose-500 to-orange-500 p-6 text-white">
-            <Utensils className="size-8" />
-            <h3 className="mt-3 text-2xl font-semibold">
+        <div className="ac-card mx-auto max-w-3xl overflow-hidden">
+          <div className="ac-hero !min-h-0 !rounded-none !shadow-none p-7 text-white">
+            <Utensils className="size-8 text-[#F0D9A2]" />
+            <h3 className="mt-3 font-display text-3xl font-semibold tracking-tight">
               Review your plan
             </h3>
-            <p className="mt-1 text-sm text-rose-50">
+            <p className="mt-1 text-sm text-[#DDE3CB]">
               Check the details, then book the table.
             </p>
           </div>
@@ -391,9 +390,9 @@ export default function TeamEventPlanner({
                 value={`Up to $${estimatedTotal} (${teamSize} × $${budget}). Your limit, not a quote from the restaurant.`}
               />
             </div>
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+            <div className="rounded-[22px] border border-[#E4E7DA] p-5 dark:border-slate-700">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div className="font-semibold">Reservation</div>
+                <div className="font-display text-xl font-semibold">Reservation</div>
                 <div className="text-xs text-slate-500">Available times for {formatDate(date)}</div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Table time">
@@ -406,12 +405,9 @@ export default function TeamEventPlanner({
                     disabled={!t.open}
                     onClick={() => setTime(t.time)}
                     className={clsx(
-                      "rounded-lg border px-3 py-1.5 text-sm font-medium tabular-nums transition",
-                      t.time === time
-                        ? "border-indigo-600 bg-indigo-600 text-white"
-                        : t.open
-                          ? "border-slate-200 hover:border-indigo-300 dark:border-slate-700"
-                          : "cursor-not-allowed border-slate-100 text-slate-300 line-through dark:border-slate-800 dark:text-slate-600",
+                      "ms-slot rounded-full px-4 py-1.5 text-sm font-medium tabular-nums transition",
+                      t.time === time && "ms-slot-on",
+                      !t.open && "cursor-not-allowed !border-slate-100 text-slate-300 line-through dark:!border-slate-800 dark:text-slate-600",
                     )}
                   >
                     {formatTime(t.time)}
@@ -429,7 +425,7 @@ export default function TeamEventPlanner({
                 </label>
                 <div className="text-sm">
                   <div className="font-medium">Reservation under</div>
-                  <div className="mt-1.5 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">{teamName} · party of {teamSize}</div>
+                  <div className="mt-1.5 rounded-2xl bg-[#F3F7EC] px-4 py-2.5 font-medium text-[#4A6128] dark:bg-slate-800/60 dark:text-slate-200">{teamName} · party of {teamSize}</div>
                 </div>
               </div>
               <label className="mt-3 block text-sm font-medium">
@@ -445,8 +441,8 @@ export default function TeamEventPlanner({
                 onChange={(e) => setInvitation(e.target.value)}
               />
             </label>
-            <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60">
-              <div className="font-medium">
+            <div className="rounded-2xl border border-[#EBD9B0] bg-[#FFF8EA] p-4 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
+              <div className="font-semibold text-[#8A5A14] dark:text-amber-200">
                 To check with the restaurant yourself
               </div>
               <p className="mt-1 text-slate-600 dark:text-slate-300">
@@ -458,19 +454,19 @@ export default function TeamEventPlanner({
       )}
 
       {step === 3 && venue && bookingRef && !tableBooking.finished && (
-        <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <h3 className="text-lg font-semibold">Booking your table</h3>
+        <div className="ac-card mx-auto max-w-2xl p-6">
+          <h3 className="font-display text-2xl font-semibold">Booking your table</h3>
           <BookingSteps steps={tableSteps} done={tableBooking.done} />
         </div>
       )}
 
       {step === 3 && venue && bookingRef && tableBooking.finished && (
-        <div className="mx-auto max-w-2xl overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm dark:border-emerald-500/30 dark:bg-slate-900">
+        <div className="ac-card mx-auto max-w-2xl overflow-hidden">
           <div className="flex items-center gap-4 bg-emerald-50 p-6 dark:bg-emerald-500/10">
             <CircleCheckBig className="size-12 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <div>
               <div className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Table booked</div>
-              <h3 className="mt-0.5 text-2xl font-semibold tracking-tight">{venue.name}</h3>
+              <h3 className="mt-0.5 font-display text-3xl font-semibold tracking-tight">{venue.name}</h3>
               <p className="text-sm text-slate-600 dark:text-slate-300">{venue.address}</p>
             </div>
           </div>
@@ -483,8 +479,8 @@ export default function TeamEventPlanner({
               <ReviewItem icon={MapPin} label="Seating" value={seating} />
               <ReviewItem icon={Sparkles} label="Requests" value={requests.trim() || "None"} />
             </div>
-            <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60">
-              <div className="flex items-center gap-2 text-sm font-medium">
+            <div className="rounded-2xl bg-[#FAFAF6] p-4 dark:bg-slate-800/60">
+              <div className="flex items-center gap-2 text-sm font-semibold">
                 Invitation for the team
                 <button
                   type="button"
@@ -492,7 +488,7 @@ export default function TeamEventPlanner({
                     navigator.clipboard?.writeText(invitation).catch(() => undefined);
                     setCopied(true);
                   }}
-                  className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900"
+                  className="ac-ghost ml-auto !px-3 !py-1 !text-xs"
                 >
                   {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? "Copied" : "Copy"}
                 </button>
@@ -506,48 +502,36 @@ export default function TeamEventPlanner({
         </div>
       )}
 
-      <div className="flex justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
-        <Button
-          type="button"
-          variant="ghost"
-          icon={ArrowLeft}
-          onClick={() => (step ? setStep(step - 1) : onBack())}
-        >
-          {step ? "Back" : "Cancel"}
-        </Button>
+      <div className="flex items-center justify-between border-t border-[#E4E7DA] pt-5 dark:border-slate-800">
+        <button type="button" onClick={() => (step ? setStep(step - 1) : onBack())} className="ac-ghost">
+          <ArrowLeft className="size-4" /> {step ? "Back" : "Cancel"}
+        </button>
         {step < 2 ? (
-          <Button
-            type="button"
-            variant="primary"
-            icon={ArrowRight}
-            disabled={!valid[step]}
-            onClick={() => setStep(step + 1)}
-          >
-            Continue
-          </Button>
+          <button type="button" disabled={!valid[step]} onClick={() => setStep(step + 1)} className="rec-send ms-next">
+            Continue to {STEPS[step + 1].toLowerCase()} <ArrowRight className="size-[18px]" />
+          </button>
         ) : step === 2 ? (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="ghost" disabled={!valid[2] || !venue} onClick={() => save(null)}>
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <button type="button" disabled={!valid[2] || !venue} onClick={() => save(null)} className="ac-ghost disabled:opacity-40">
               Just save the plan
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
-              variant="primary"
-              icon={Utensils}
               disabled={!valid[2] || !venue}
               onClick={() => {
                 setBookingRef((ref) => ref ?? demoRef("TB"));
                 setStep(3);
                 tableBooking.start();
               }}
+              className="rec-send ms-next ev-book"
             >
-              Book table
-            </Button>
+              <Utensils className="size-[18px]" /> Book table
+            </button>
           </div>
         ) : (
-          <Button type="button" variant="primary" icon={Check} disabled={!tableBooking.finished} onClick={() => save(bookingRef)}>
-            Done
-          </Button>
+          <button type="button" disabled={!tableBooking.finished} onClick={() => save(bookingRef)} className="rec-send ms-next">
+            <Check className="size-[18px]" /> Done
+          </button>
         )}
       </div>
     </section>
@@ -592,7 +576,7 @@ function ReviewItem({
 }) {
   return (
     <div className="flex gap-3">
-      <Icon className="mt-0.5 size-5 shrink-0 text-indigo-500" />
+      <Icon className="mt-0.5 size-5 shrink-0 text-[#C58E45]" />
       <div>
         <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
           {label}

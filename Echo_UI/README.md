@@ -61,6 +61,38 @@ sidebar gives way to a slim top bar. The sign-in step now uses the opening page'
 card. Browsers without WebGL see a short note instead of the floor. Checked with `npm run build` and
 the six question-start checks, and visually with fixture data; not yet with the live backend data.
 
+Action Center redesign, 2026-12-02: the Action Center shares Home's top bar (no sidebar) and opens on a dark
+olive banner. For an answer's plan it shows the headline's leading number large and a small map from the
+manager's team to the teams the actions touch; "Do it for me" sits in the banner. Recognize and 1:1 actions
+appear as postcard cards ("People to thank"), the rest as wide cards ("Bridges to build") with the first
+count from the action's own text; "What you can do" uses three illustrated cards (`actionLook.tsx`,
+`AnswerPlanSection.tsx`, `ActionCenter.tsx`). Same actions, tools and saved records as before. Checked with
+`npm run build` and screenshots with fixture data.
+
+Ask Echo start page, same date: shares the top bar and olive banner. The greeting sits left with the question
+box and all suggested questions as small chips (plus the guardrail example); the six agents are drawn as a neat
+"E" on the right (`askLook.tsx`). Below: "Prepare for a meeting" as three illustrated brief cards and "Recent",
+the browser's saved questions with each answer's headline and a link to its plan in the Action Center. Once a
+question is open, the answer page and sidebar are unchanged.
+
+Recognize someone, 2026-12-03: olive banner with the person, gift choices as tiles, the note shown as a postcard
+with the required own-words line inside it, and a send button that always looks ready. If the person or the
+own-words line is missing, pressing send moves to that field instead of sending (`RecognizeTool.tsx`).
+
+Smart Meeting Scheduler, same date: same six steps and rules, in the new look: olive banner with the meeting
+and the chosen people, a pill step track, numbered cards, coloured people tiles, olive time slots and place
+choices, and the shared buttons (`MeetingScheduler.tsx`, plus card styling in `WeeklyCalendar.tsx` and
+`OfficeSpaceFinder.tsx`).
+
+Team Dinner & Event Planner, same date: same four steps and rules in the new look (banner with the event, pill
+step track, Lunch/Dinner tiles, a honey "suggested intervention" card with the shared-meal drawing, honey venue
+cards and map pins, olive table times, shared buttons) (`TeamEventPlanner.tsx`, `RestaurantMap.tsx`).
+
+Answer pages, same date: the shared top bar replaces the sidebar on every Ask Echo page; "Your questions" in the
+top bar opens the question list as a drawer. The olive banner shows the whole question (smaller type for long
+questions instead of cutting it off), with the agents' progress, Stop / New question / Executive deck and the
+follow-up box (`AnswerBand` in `ManagerApp.tsx`).
+
 - **Ask Echo** — manager scope and date window, offline demo or live models, connection picker
   (any profile from `connections.private.json` when present, otherwise `connections.json`,
   or the explicit per-agent split in `connections.local.json`),

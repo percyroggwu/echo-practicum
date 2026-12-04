@@ -44,7 +44,7 @@ export default function WeeklyCalendar({
     participantIds.includes(person.id),
   );
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="ac-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
         <div>
           <div className="flex items-center gap-2 font-semibold">

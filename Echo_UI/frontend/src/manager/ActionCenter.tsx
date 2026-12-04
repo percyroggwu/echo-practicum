@@ -4,14 +4,10 @@ import {
   CalendarCheck,
   CheckCircle2,
   Gift,
-  HeartHandshake,
   History,
-  PartyPopper,
   Trash2,
-  Users,
   Utensils,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card } from "../components/ui";
@@ -34,42 +30,13 @@ import OfficeSpaceFinder from "./OfficeSpaceFinder";
 import { isParticipantSlotFree, isRoomFree } from "./schedulingUtils";
 import TeamEventPlanner from "./TeamEventPlanner";
 import RecognizeTool from "./RecognizeTool";
+import { ActionHero, SectionTitle, WaysToAct, teamPalette, type Way } from "./actionLook";
 import AnswerPlanSection, { personId, planParticipants, type ProposedMeeting } from "./AnswerPlanSection";
 import { demoRef } from "./booking";
 import type { AnswerPlan } from "./visual";
 import type { EventPrefill, RoomPrefill } from "./AnswerPlanSection";
 
 type Tool = "overview" | "scheduler" | "rooms" | "event" | "actions" | "recognize";
-
-/** The Action Center grouped by purpose: thanking someone is about the relationship, not only an email. */
-const PURPOSES: { title: string; line: string; icon: LucideIcon; tone: string; items: { title: string; icon: LucideIcon; tool: Tool }[] }[] = [
-  {
-    title: "Recognize",
-    line: "Say thank you, in your own words",
-    icon: HeartHandshake,
-    tone: "from-rose-500 to-orange-500",
-    items: [
-      { title: "Recognition note or gift card", icon: Gift, tool: "recognize" },
-    ],
-  },
-  {
-    title: "Connect",
-    line: "Talk it through, one to one",
-    icon: Users,
-    tone: "from-indigo-500 to-violet-600",
-    items: [
-      { title: "Schedule a 1:1 or meeting", icon: CalendarCheck, tool: "scheduler" },
-      { title: "Find and book a room", icon: Building2, tool: "rooms" },
-    ],
-  },
-  {
-    title: "Celebrate",
-    line: "Bring both teams together",
-    icon: PartyPopper,
-    tone: "from-amber-500 to-rose-500",
-    items: [{ title: "Team lunch or dinner, table booked", icon: Utensils, tool: "event" }],
-  },
-];
 
 /** A confirmation at the bottom of the screen, always in view. It fades after a few seconds and can offer Undo. */
 function Toast({ text, onUndo, onClose }: { text: string; onUndo?: () => void; onClose: () => void }) {
@@ -272,6 +239,40 @@ export default function ActionCenter({
         : undefined,
     );
   }
+  const partnerColor = teamPalette(partners);
+  const planPeople = plan ? plan.actions.filter((a) => a.person && (a.kind === "recognize" || a.kind === "one_to_one")) : [];
+  const planHasPeople = planPeople.length > 0;
+  const planHasOthers = !!plan && plan.actions.length > planPeople.length;
+  const planTeams = plan ? new Set(plan.actions.map((a) => a.partner?.team ?? a.partner_team).filter(Boolean)).size : 0;
+  const thankCount = new Set(planPeople.filter((a) => a.kind === "recognize").map((a) => a.person!.id)).size;
+  const ways: Way[] = [
+    {
+      key: "recognize",
+      title: "Recognize",
+      line: "Say thank you, in your own words",
+      color: "#C76F82",
+      hint: thankCount ? `${thankCount} ${thankCount === 1 ? "person" : "people"} to thank` : undefined,
+      items: [{ title: "Recognition note or gift card", icon: Gift, onClick: () => open("recognize") }],
+    },
+    {
+      key: "connect",
+      title: "Connect",
+      line: "Talk it through, one to one",
+      color: "#6A84AA",
+      hint: planTeams ? `${planTeams} ${planTeams === 1 ? "team" : "teams"} to meet` : undefined,
+      items: [
+        { title: "Schedule a 1:1 or meeting", icon: CalendarCheck, onClick: () => open("scheduler") },
+        { title: "Find and book a room", icon: Building2, onClick: () => open("rooms") },
+      ],
+    },
+    {
+      key: "celebrate",
+      title: "Celebrate",
+      line: "Bring both teams together",
+      color: "#C58E45",
+      items: [{ title: "Team lunch or dinner, table booked", icon: Utensils, onClick: () => open("event") }],
+    },
+  ];
   if (tool === "scheduler")
     return (
       <>
@@ -427,7 +428,7 @@ export default function ActionCenter({
     );
 
   return (
-    <section className="space-y-8">
+    <section className="space-y-12">
       <span ref={top} />
       {plan && notice && (
         <Toast text={notice} onUndo={undo ? restore : undefined} onClose={() => { setNotice(""); setUndo(null); }} />
@@ -436,6 +437,7 @@ export default function ActionCenter({
         <AnswerPlanSection
           plan={plan}
           managerId={managerId}
+          teamName={teamName}
           actions={actions}
           onSchedule={(next) => open("scheduler", next)}
           onEvent={(next) => {
@@ -449,22 +451,26 @@ export default function ActionCenter({
           onConfirmAll={saveAll}
         />
       ) : (
-      <div className="ask-hero relative overflow-hidden rounded-3xl px-6 py-7 text-white sm:px-8">
-        <div className="relative">
-          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-            Action Center
-          </h1>
-          <p className="mt-2 text-[15px] text-[#dfe6cf]">
-            Turn what Echo found into a next step. Nothing happens without your approval.
-          </p>
-        </div>
-      </div>
+      <ActionHero
+        eyebrow="Action Center"
+        title={
+          <>
+            Turn what Echo found
+            <br />
+            into a <i className="ac-hero-accent">next step.</i>
+          </>
+        }
+        sub="Nothing happens without your approval."
+        home={teamName}
+        teams={partners.slice(0, 5)}
+        color={partnerColor}
+      />
       )}
 
       {!plan && (
       <section>
-        <h2 className="text-xl font-semibold">Suggested for your team</h2>
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <SectionTitle n="01" title="Suggested for your team" note="Starting points from your team's data" />
+        <div className="grid gap-6 lg:grid-cols-3">
           {RECOMMENDATIONS.map((item, index) => (
             <ActionRecommendationCard
               key={item.id}
@@ -498,39 +504,13 @@ export default function ActionCenter({
       )}
 
       <section>
-        <h2 className="text-xl font-semibold">What you can do</h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-3">
-          {PURPOSES.map((group) => (
-            <div key={group.title} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <div className={`bg-gradient-to-br ${group.tone} p-4 text-white`}>
-                <group.icon className="size-6" />
-                <h3 className="mt-3 text-lg font-semibold">{group.title}</h3>
-                <p className="text-xs text-white/85">{group.line}</p>
-              </div>
-              <ul className="space-y-1 p-2">
-                {group.items.map((item) => (
-                  <li key={item.title}>
-                    <button
-                      type="button"
-                      onClick={() => open(item.tool)}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      <item.icon className="size-4 shrink-0" />
-                      <span className="flex-1">{item.title}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
+        <SectionTitle n={plan ? (planHasPeople && planHasOthers ? "03" : "02") : "02"} title="What you can do" note="Pick a way to start" />
+        <WaysToAct ways={ways} />
       </section>
 
       <section>
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-semibold">My actions</h2>
-          </div>
+          <h2 className="font-display text-[26px] font-semibold tracking-tight">My actions</h2>
           <div className="flex gap-1">
             {actions.length > 0 && (
               <Button
@@ -548,7 +528,7 @@ export default function ActionCenter({
             )}
           </div>
         </div>
-        <Card className="mt-4 p-4">
+        <Card className="ac-card mt-4 !rounded-[26px] p-5">
           <ActionHistory
             actions={actions.slice(0, 3)}
             onStatus={updateStatus}

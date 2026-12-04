@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, inputClass } from "../components/ui";
+import { inputClass } from "../components/ui";
 import { ACTION_TIME_ZONE, ROOMS } from "./mockActionData";
 import OfficeSpaceFinder from "./OfficeSpaceFinder";
 import {
@@ -52,7 +52,7 @@ function AgendaList({ agenda, onChange }: { agenda: string; onChange: (next: str
     <div className="mt-4 space-y-2">
       {items.map((item, i) => (
         <div key={i} className="group flex items-start gap-2.5">
-          <span className="mt-2 grid size-6 shrink-0 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200">
+          <span className="mt-2 grid size-6 shrink-0 place-items-center rounded-full bg-[#FAF0DF] text-xs font-semibold text-[#8A5A14] dark:bg-amber-500/15 dark:text-amber-200">
             {i + 1}
           </span>
           <textarea
@@ -137,6 +137,8 @@ export function agendaFor(purpose: MeetingPurpose, title: string, description: s
   return lines[purpose].map((line, i) => `${i + 1}. ${line}.`).join("\n");
 }
 const STEPS = ["Details", "Availability", "Location", "Agenda", "Confirm", "Booked"];
+/** Soft avatar colours, the same pastels as the rest of the app. */
+const FACE: [string, string][] = [["#F4DDE3", "#8A3A50"], ["#E3EAF4", "#3E5478"], ["#F5E9D7", "#7A5420"], ["#E6EED9", "#4A6128"], ["#EEEBF8", "#5B4E9A"], ["#E3F0F1", "#2F6A73"]];
 
 export default function MeetingScheduler({
   managerId,
@@ -240,45 +242,50 @@ export default function MeetingScheduler({
   }
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-2 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-600"
-          >
-            <ArrowLeft className="size-4" /> Action Center
-          </button>
-          <h2 className="text-2xl font-semibold tracking-tight">
-            Smart Meeting Scheduler
-          </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Find a time that works for everyone, book a room, and share the agenda.
-          </p>
+    <section className="space-y-7">
+      <div>
+        <button type="button" onClick={onBack} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-indigo-600">
+          <ArrowLeft className="size-4" /> Action Center <span className="mx-1 text-slate-300">/</span>
+          <span className="text-slate-800 dark:text-slate-200">Smart Meeting Scheduler</span>
+        </button>
+        <div className="ac-hero rec-hero">
+          <div className="ac-hero-glow" aria-hidden />
+          <div className="rec-hero-body">
+            <div className="ac-hero-eyebrow">Action Center · Smart Meeting Scheduler</div>
+            <h2 className="rec-hero-title">
+              Find a time. <i className="ac-hero-accent">Book the room.</i>
+            </h2>
+            <p className="ac-hero-sub">A time that works for everyone, a room, and an agenda to share. Nothing is booked until you confirm.</p>
+          </div>
+          <div className="ms-hero-side">
+            <div className="ms-hero-faces" aria-label={`${selectedPeople.length} selected`}>
+              {selectedPeople.slice(0, 4).map((person, i) => (
+                <span key={person.id} style={{ background: FACE[i % FACE.length][0], color: FACE[i % FACE.length][1] }}>
+                  {person.initials}
+                </span>
+              ))}
+              {selectedPeople.length > 4 && <span className="ms-hero-more">+{selectedPeople.length - 4}</span>}
+            </div>
+            <div className="ms-hero-meta">
+              <b>{title || "New meeting"}</b>
+              <span>
+                {selectedPeople.length} {selectedPeople.length === 1 ? "person" : "people"} · {duration} min
+              </span>
+            </div>
+          </div>
         </div>
-        
       </div>
-      <ol className="grid grid-cols-6 gap-1" aria-label="Scheduling steps">
+      <ol className="ms-steps" aria-label="Scheduling steps">
         {STEPS.map((label, index) => (
-          <li key={label}>
+          <li key={label} className={clsx("ms-step", index === step && "ms-step-on", index < step && "ms-step-done")}>
             <button
               type="button"
               onClick={() => index < step && step < 5 && setStep(index)}
               disabled={index > step}
-              className={clsx(
-                "flex w-full flex-col items-center gap-1 rounded-xl px-1 py-2 text-center text-[10px] font-semibold uppercase tracking-wide sm:text-xs",
-                index === step
-                  ? "bg-indigo-600 text-white"
-                  : index < step
-                    ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300"
-                    : "bg-slate-100 text-slate-400 dark:bg-slate-800",
-              )}
+              aria-current={index === step ? "step" : undefined}
             >
-              <span className="grid size-5 place-items-center rounded-full bg-current/10">
-                {index < step ? <Check className="size-3" /> : index + 1}
-              </span>
-              {label}
+              <span className="ms-dot">{index < step ? <Check className="size-3.5" strokeWidth={3} /> : index + 1}</span>
+              <span className="ms-label">{label}</span>
             </button>
           </li>
         ))}
@@ -286,7 +293,8 @@ export default function MeetingScheduler({
 
       {step === 0 && (
         <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="space-y-4 ac-card p-6">
+            <h3 className="ms-h"><span>01</span>Meeting details</h3>
             <label className="block text-sm font-medium">
               Meeting title
               <input
@@ -338,15 +346,15 @@ export default function MeetingScheduler({
               />
             </label>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="ac-card p-6">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="font-semibold">Participants</h3>
+                <h3 className="ms-h"><span>02</span>Who's coming</h3>
                 <p className="text-xs text-slate-500">
                   Your team. Survey respondents are never shown.
                 </p>
               </div>
-              <Badge>{participantIds.length} selected</Badge>
+              <span className="ms-count">{participantIds.length} selected</span>
             </div>
             {participants.length > 12 && (
               <input
@@ -355,22 +363,21 @@ export default function MeetingScheduler({
                 onChange={(e) => setFind(e.target.value)}
                 placeholder="Search your team"
                 aria-label="Search your team"
-                className="mt-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
+                className="mt-4 w-full rounded-2xl border border-[#E4E7DA] bg-[#FCFCFA] px-4 py-2.5 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
               />
             )}
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
-              {shownPeople.map((person) => (
+              {shownPeople.map((person, i) => (
                 <label
                   key={person.id}
                   className={clsx(
-                    "flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition",
-                    participantIds.includes(person.id)
-                      ? "border-indigo-400 bg-indigo-50 dark:bg-indigo-500/10"
-                      : "border-slate-200 hover:border-indigo-300 dark:border-slate-700",
+                    "ms-person flex cursor-pointer items-center gap-3 rounded-2xl p-3 transition",
+                    participantIds.includes(person.id) && "ms-person-on",
                   )}
                 >
                   <input
                     type="checkbox"
+                    className="ms-check"
                     checked={participantIds.includes(person.id)}
                     onChange={() => {
                       setParticipantIds((ids) =>
@@ -382,7 +389,7 @@ export default function MeetingScheduler({
                       setRoomId(null);
                     }}
                   />
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-slate-200 text-xs font-semibold dark:bg-slate-700">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold" style={{ background: FACE[i % FACE.length][0], color: FACE[i % FACE.length][1] }}>
                     {person.initials}
                   </span>
                   <span className="min-w-0">
@@ -426,8 +433,8 @@ export default function MeetingScheduler({
               setSlot(null);
             }}
           />
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="font-semibold">Suggested common times</h3>
+          <div className="ac-card p-6">
+            <h3 className="ms-h">Suggested common times</h3>
             <p className="mt-0.5 text-xs text-slate-500">
               When everyone is free.
             </p>
@@ -439,10 +446,8 @@ export default function MeetingScheduler({
                     key={`${item.date}-${item.start}`}
                     onClick={() => setSlot(item)}
                     className={clsx(
-                      "rounded-xl border px-3 py-2 text-left text-sm transition",
-                      slot?.date === item.date && slot.start === item.start
-                        ? "border-indigo-500 bg-indigo-600 text-white"
-                        : "border-slate-200 hover:border-indigo-300 dark:border-slate-700",
+                      "ms-slot rounded-2xl px-4 py-2.5 text-left text-sm transition",
+                      slot?.date === item.date && slot.start === item.start && "ms-slot-on",
                     )}
                   >
                     <span className="block font-medium">
@@ -497,14 +502,12 @@ export default function MeetingScheduler({
                   if (option.id !== "room") setRoomId(null);
                 }}
                 className={clsx(
-                  "rounded-2xl border p-4 text-left transition",
-                  locationType === option.id
-                    ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/10 dark:bg-indigo-500/10"
-                    : "border-slate-200 bg-white hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900",
+                  "ms-loc rounded-[22px] p-5 text-left transition",
+                  locationType === option.id && "ms-loc-on",
                 )}
               >
-                <option.icon className="size-5 text-indigo-500" />
-                <div className="mt-2 font-semibold">{option.label}</div>
+                <span className="ms-loc-icon"><option.icon className="size-5" /></span>
+                <div className="mt-3 font-display text-lg font-semibold">{option.label}</div>
                 <div className="text-xs text-slate-500">{option.note}</div>
               </button>
             ))}
@@ -523,10 +526,10 @@ export default function MeetingScheduler({
 
       {step === 3 && (
         <div className="grid gap-5 lg:grid-cols-[1fr_.8fr]">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="ac-card p-6">
             <div className="flex items-center gap-2">
-              <FileText className="size-5 text-indigo-500" />
-              <h3 className="font-semibold">Agenda</h3>
+              <FileText className="size-5 text-[#C58E45]" />
+              <h3 className="ms-h">Agenda</h3>
               {agendaEdited && (
                 <button
                   type="button"
@@ -564,13 +567,13 @@ export default function MeetingScheduler({
       )}
 
       {step === 4 && (
-        <div className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="bg-gradient-to-r from-indigo-600 to-violet-600 p-6 text-white">
+        <div className="ac-card mx-auto max-w-3xl overflow-hidden">
+          <div className="ac-hero !min-h-0 !rounded-none !shadow-none p-7 text-white">
             <CalendarCheck className="size-8" />
-            <h3 className="mt-3 text-2xl font-semibold">
+            <h3 className="mt-3 font-display text-3xl font-semibold tracking-tight">
               Ready for manager approval
             </h3>
-            <p className="mt-1 text-sm text-indigo-100">
+            <p className="mt-1 text-sm text-[#DDE3CB]">
               Check the details, then book.
             </p>
           </div>
@@ -597,7 +600,7 @@ export default function MeetingScheduler({
       )}
 
       {step === 5 && slot && bookingRef && (
-        <div className="mx-auto max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="ac-card mx-auto max-w-2xl overflow-hidden">
           {!booking.finished ? (
             <div className="p-6">
               <h3 className="text-lg font-semibold">{locationType === "room" ? "Booking your room" : "Scheduling your meeting"}</h3>
@@ -658,33 +661,22 @@ export default function MeetingScheduler({
         </div>
       )}
 
-      <div className="flex items-center justify-between border-t border-slate-200 pt-4 dark:border-slate-800">
-        <Button
-          type="button"
-          variant="ghost"
-          icon={ArrowLeft}
-          onClick={() => (step ? setStep(step === 5 ? 4 : step - 1) : onBack())}
-        >
-          {step === 5 ? "Change details" : step ? "Back" : "Cancel"}
-        </Button>
+      <div className="flex items-center justify-between border-t border-[#E4E7DA] pt-5 dark:border-slate-800">
+        <button type="button" onClick={() => (step ? setStep(step === 5 ? 4 : step - 1) : onBack())} className="ac-ghost">
+          <ArrowLeft className="size-4" /> {step === 5 ? "Change details" : step ? "Back" : "Cancel"}
+        </button>
         {step === 5 ? (
-          <Button type="button" variant="primary" icon={Check} disabled={!booking.finished} onClick={() => save(bookingRef)}>
-            Done
-          </Button>
+          <button type="button" disabled={!booking.finished} onClick={() => save(bookingRef)} className="rec-send ms-next">
+            <Check className="size-[18px]" /> Done
+          </button>
         ) : step < 4 ? (
-          <Button
-            type="button"
-            variant="primary"
-            icon={ArrowRight}
-            disabled={!valid[step]}
-            onClick={next}
-          >
-            Continue
-          </Button>
+          <button type="button" disabled={!valid[step]} onClick={next} className="rec-send ms-next">
+            Continue to {STEPS[step + 1].toLowerCase()} <ArrowRight className="size-[18px]" />
+          </button>
         ) : (
-          <Button type="button" variant="primary" icon={CalendarCheck} onClick={book}>
-            {locationType === "room" && selectedRoom ? `Book ${selectedRoom.name}` : "Schedule meeting"}
-          </Button>
+          <button type="button" onClick={book} className="rec-send ms-next">
+            <CalendarCheck className="size-[18px]" /> {locationType === "room" && selectedRoom ? `Book ${selectedRoom.name}` : "Schedule meeting"}
+          </button>
         )}
       </div>
     </section>
@@ -730,8 +722,9 @@ function Summary({
   description: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
-      <h3 className="font-semibold">{title}</h3>
+    <div className="ac-card p-6">
+      <div className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">Summary</div>
+      <h3 className="mt-1 font-display text-2xl font-semibold tracking-tight">{title}</h3>
       <p className="mt-1 text-sm text-slate-500">{purpose}</p>
       <dl className="mt-4 space-y-3 text-sm">
         <div className="flex gap-3">

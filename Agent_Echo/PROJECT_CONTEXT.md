@@ -15,6 +15,11 @@ API, agent or data contract changed. Checked by `npm run build` and `node --test
 (6 pass) and by screenshots with fixture data; not yet reviewed against live backend data. Details:
 [Echo_UI/README.md](../Echo_UI/README.md#features).
 
+Action Center redesign (same date, branch `action-center-look`): new look matching Home (top bar, olive banner,
+postcards for people to thank, illustrated "What you can do"); frontend-only, same actions and tools. Also carries
+the office polish (lighting, thinner threads) in `office3d.ts`, and the Ask Echo start page in the same look (all suggestions as
+chips, six-agent E, meeting briefs and Recent). Checked by `npm run build`, the 6 question-start checks and fixture screenshots.
+
 ## Rename branch: live check and chart-correction loop fix, 2026-12-01
 
 Branch `rename-agents`, cut from `live-round6-fixes` at `4b32232`. Not pushed: the user pushes and opens the PR.

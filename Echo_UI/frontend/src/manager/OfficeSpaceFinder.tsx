@@ -77,7 +77,7 @@ export default function OfficeSpaceFinder({
   return (
     <section className="space-y-4">
       {standalone && (
-        <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
+        <div className="ac-card grid gap-3 p-5 sm:grid-cols-4">
           <label className="text-xs font-medium text-slate-500 dark:text-slate-300">
             Date
             <input

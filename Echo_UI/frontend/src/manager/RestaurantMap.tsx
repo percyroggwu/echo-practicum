@@ -12,7 +12,7 @@ const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;",
 function pin(name: string, selected: boolean, office = false) {
   const dot = office
     ? '<span class="grid size-7 shrink-0 place-items-center rounded-lg bg-slate-800 text-white shadow-md ring-2 ring-white"><svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg></span>'
-    : `<span class="grid size-7 shrink-0 place-items-center rounded-full text-white shadow-md ring-2 ring-white ${selected ? "bg-indigo-600 scale-110" : "bg-rose-500"}"><svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg></span>`;
+    : `<span class="grid size-7 shrink-0 place-items-center rounded-full text-white shadow-md ring-2 ring-white ${selected ? "ev-pin-on" : "ev-pin"}"><svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg></span>`;
   // Close pins would overlap, so only the office and the selected venue carry a name tag; the rest show it on hover.
   if (!selected && !office)
     return L.divIcon({ className: "", html: `<span class="flex" style="transform:translate(0,-50%)">${dot}</span>`, iconSize: [0, 0], iconAnchor: [14, 0] });
@@ -77,7 +77,7 @@ export default function RestaurantMap({
 
   return (
     <div>
-      <div ref={box} className="relative z-0 aspect-square w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700" aria-label="Map of real restaurants near the office. The list beside it offers the same choices." />
+      <div ref={box} className="relative z-0 aspect-square w-full overflow-hidden rounded-[26px] border border-[#E4E7DA] shadow-[0_30px_60px_-36px_rgba(60,70,40,.5)] dark:border-slate-700" aria-label="Map of real restaurants near the office. The list beside it offers the same choices." />
       <p className="mt-1.5 text-[11px] text-slate-500">
         {venues.length} places within a short walk of the office.
       </p>
@@ -97,32 +97,30 @@ export function VenueCard({
   return (
     <div
       className={clsx(
-        "rounded-xl border p-3 transition",
-        selected
-          ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/10 dark:bg-indigo-500/10"
-          : "border-slate-200 bg-white hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900",
+        "ev-venue rounded-[20px] p-4 transition",
+        selected && "ev-venue-on",
       )}
     >
       <button type="button" onClick={onSelect} className="block w-full text-left focus-visible:outline-2 focus-visible:outline-indigo-500">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 font-semibold">
-              <MapPin className="size-4 shrink-0 text-rose-500" />
-              {venue.name}
+              <MapPin className="size-4 shrink-0 text-[#C58E45]" />
+              <span className="font-display text-[17px]">{venue.name}</span>
             </div>
             <div className="mt-0.5 text-xs text-slate-500">{venue.address}</div>
           </div>
           {selected && (
-            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-indigo-600">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#C58E45] px-2.5 py-1 text-xs font-semibold text-white">
               <Utensils className="size-3" /> Selected
             </span>
           )}
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">{venue.walk} min walk</span>
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">{venue.cuisine}</span>
+          <span className="rounded-full bg-[#F1F2EA] px-2 py-0.5 dark:bg-slate-800">{venue.walk} min walk</span>
+          <span className="rounded-full bg-[#F1F2EA] px-2 py-0.5 dark:bg-slate-800">{venue.cuisine}</span>
           {venue.meals?.map((meal) => (
-            <span key={meal} className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+            <span key={meal} className="rounded-full bg-[#F3F7EC] px-2 py-0.5 text-[#4A6128] dark:bg-emerald-500/10 dark:text-emerald-300">
               {meal}
             </span>
           ))}

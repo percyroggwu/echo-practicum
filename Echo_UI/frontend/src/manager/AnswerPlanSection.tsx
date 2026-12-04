@@ -1,4 +1,5 @@
-import { CalendarCheck, Check, CheckCircle2, DoorOpen, Mail, MessageCircleQuestion, PenLine, Sparkles, Utensils } from 'lucide-react'
+import { CalendarCheck, Check, CheckCircle2, DoorOpen, Mail, PenLine, Sparkles, Utensils } from 'lucide-react'
+import type React from 'react'
 import { useMemo, useState } from 'react'
 import type { AnswerAction, Example } from '../lib/api'
 import type { ActionOrigin, EchoAction, MeetingPurpose, MeetingRecord, Participant, SchedulerPrefill, TimeSlot } from './actionTypes'
@@ -8,7 +9,8 @@ import { agendaFor } from './MeetingScheduler'
 import { ROOMS } from './mockActionData'
 import { formatDate, formatTime, isRoomFree, overlaps, suggestedSlots, weekDates } from './schedulingUtils'
 import { mailtoUrl } from './PartnerActions'
-import { ACTION_META, ActionIcon, toneStyle, type AnswerPlan } from './visual'
+import { ACTION_META, type AnswerPlan } from './visual'
+import { ActionHero, DoneDots, HeroButton, SectionTitle, colorVar, teamPalette } from './actionLook'
 import { useEscape } from './motion'
 
 const PURPOSE: Record<AnswerAction['kind'], MeetingPurpose> = {
@@ -152,56 +154,90 @@ function proposeMeetings(plan: AnswerPlan, managerId: string, actions: EchoActio
 
 const when = (slot: TimeSlot) => `${formatDate(slot.date)}, ${formatTime(slot.start)}`
 
-/** "Do it for me": Echo sets up every open 1:1, shows the list, and saves only when the manager confirms. */
-function DoItForMe({ proposals, onConfirm }: { proposals: ProposedMeeting[]; onConfirm: (meetings: ProposedMeeting[]) => void }) {
-  const [open, setOpen] = useState(false)
-  if (!proposals.length) return null
+/** "Do it for me": the list Echo lined up, saved only when the manager agrees. Opened from the hero button. */
+function DoItForMe({ proposals, onConfirm, onClose }: { proposals: ProposedMeeting[]; onConfirm: (meetings: ProposedMeeting[]) => void; onClose: () => void }) {
   return (
-    <div className="mt-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 dark:border-indigo-500/30 dark:bg-indigo-500/10">
-      {!open ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <Sparkles className="size-5 shrink-0 text-indigo-600 dark:text-indigo-300" />
-          <p className="min-w-0 flex-1 text-sm">
-            Echo can line up {proposals.length === 1 ? 'the 1:1' : `all ${proposals.length} 1:1s`} for you.
-          </p>
-          <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
-            <Sparkles className="size-3.5" /> Do it for me
-          </button>
-        </div>
-      ) : (
-        <>
-          <h3 className="flex items-center gap-2 font-semibold">
-            <Sparkles className="size-4 text-indigo-600 dark:text-indigo-300" /> Here's what Echo lined up. Agree?
-          </h3>
-          <ul className="mt-3 divide-y divide-indigo-100 rounded-xl bg-white dark:divide-slate-800 dark:bg-slate-900">
-            {proposals.map((m) => (
-              <li key={m.origin.insightId} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2.5 text-sm">
-                <CalendarCheck className="size-4 shrink-0 text-indigo-500" />
-                <span className="min-w-0 flex-1 font-medium">1:1 with {m.person}</span>
-                <span className="text-slate-600 dark:text-slate-300">{when(m.slot)}</span>
-                <span className="text-xs text-slate-500">{m.location.label}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-slate-500">Each one gets a room and an agenda written from the answer.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button onClick={() => onConfirm(proposals)} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-500">
-              <Check className="size-4" /> Yes, save {proposals.length === 1 ? 'it' : 'all'}
-            </button>
-            <button onClick={() => setOpen(false)} className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900">
-              No, I'll pick each one
-            </button>
-          </div>
-        </>
-      )}
+    <div className="ac-card slide-in mt-5 p-5 sm:p-6">
+      <h3 className="flex items-center gap-2 font-display text-xl font-semibold">
+        <Sparkles className="size-5 text-[#C58E45]" /> Here's what Echo lined up. Agree?
+      </h3>
+      <ul className="mt-4 divide-y divide-[#ECEEE4] rounded-2xl border border-[#ECEEE4] dark:divide-slate-800 dark:border-slate-800">
+        {proposals.map((m) => (
+          <li key={m.origin.insightId} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-3 text-sm">
+            <CalendarCheck className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300" />
+            <span className="min-w-0 flex-1 font-medium">1:1 with {m.person}</span>
+            <span className="text-slate-600 dark:text-slate-300">{when(m.slot)}</span>
+            <span className="text-xs text-slate-500">{m.location.label}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">Each one gets a room and an agenda written from the answer.</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button onClick={() => onConfirm(proposals)} className="ac-btn">
+          <Check className="size-4" /> Yes, save {proposals.length === 1 ? 'it' : 'all'}
+        </button>
+        <button onClick={onClose} className="ac-ghost">
+          No, I'll pick each one
+        </button>
+      </div>
     </div>
   )
 }
 
-/** The Action Center's plan for one answer: one card per action, each opening the right tool already filled in. */
+const KIND_COLOR: Partial<Record<AnswerAction['kind'], string>> = {
+  partner: '#6E5FB0',
+  handoff: '#6E5FB0',
+  plan: '#3E7F8A',
+  goal: '#3E7F8A',
+  team_event: '#C58E45',
+  room: '#7B934B',
+  email: '#6A84AA',
+}
+
+/** "Helped Talent Development: the briefing…" → the team and what they did. */
+function helpedFrom(why: string): { team?: string; what: string } {
+  const m = why.match(/^Helped ([^:]{2,60}):\s*(.+)$/s)
+  return m ? { team: m[1].trim(), what: m[2].trim() } : { what: why }
+}
+
+/** The first count in a sentence ("Praise for 21 pieces…", "2,002 hours went…"), shown large on the card. */
+function statFrom(why: string): { value: string; label: string; count: number } | null {
+  const m = why.match(/(\d[\d,]*)\s+(hours?|pieces?|people|weeks?|teams?)\b/i)
+  if (!m) return null
+  const count = Number(m[1].replace(/,/g, ''))
+  const unit = m[2].toLowerCase()
+  return unit.startsWith('hour') ? { value: `${m[1]} h`, label: 'hours', count } : { value: m[1], label: unit, count }
+}
+
+const firstName = (name: string) => name.split(' ')[0]
+
+/** A ring of small dotted circles, one per missed piece of praise (up to 40). */
+function MissedRing({ count, color }: { count: number; color: string }) {
+  const n = Math.min(count, 40)
+  return (
+    <svg width="190" height="190" viewBox="-95 -95 190 190" aria-hidden>
+      {Array.from({ length: n }, (_, j) => {
+        const a = (j / n) * Math.PI * 2 - Math.PI / 2
+        return (
+          <g key={j}>
+            <path d={`M0 0 L${Math.cos(a) * 70} ${Math.sin(a) * 70}`} stroke={color} strokeOpacity=".15" />
+            <circle cx={Math.cos(a) * 76} cy={Math.sin(a) * 76} r={n > 28 ? 4 : 5.5} className="fill-white dark:fill-slate-900" stroke={color} strokeWidth="2" strokeDasharray="3 2.4" />
+          </g>
+        )
+      })}
+      <circle r="42" className="fill-white dark:fill-slate-900" stroke={color} strokeOpacity=".25" />
+      <text y="12" textAnchor="middle" fontFamily="Fraunces, serif" fontWeight="600" fontSize="36" fill="#C0532F">
+        {count}
+      </text>
+    </svg>
+  )
+}
+
+/** The Action Center's plan for one answer: a hero, the people to thank as postcards, and the other steps as wide cards. */
 export default function AnswerPlanSection({
   plan,
   managerId,
+  teamName,
   actions,
   onSchedule,
   onEvent,
@@ -210,6 +246,8 @@ export default function AnswerPlanSection({
 }: {
   plan: AnswerPlan
   managerId: string
+  /** The manager's own team, in the middle of the hero map. */
+  teamName: string
   actions: EchoAction[]
   onSchedule: (prefill: SchedulerPrefill) => void
   onEvent: (prefill: EventPrefill) => void
@@ -219,6 +257,7 @@ export default function AnswerPlanSection({
 }) {
   const [draft, setDraft] = useState<Example | null>(null)
   const [mail, setMail] = useState<number | null>(null)
+  const [lineUp, setLineUp] = useState(false)
   // Emails opened are remembered in this browser, since nothing is saved for them in the Action Center.
   const mailedKey = `echo-mailed-${plan.runId}`
   const [mailed, setMailed] = useState<number[]>(() => {
@@ -245,102 +284,223 @@ export default function AnswerPlanSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan, managerId, actions],
   )
+
+  // Each action with the team it touches and what was done, so cards and the hero map agree on colours.
+  const rows = plan.actions.map((action, index) => {
+    const example = action.example_id ? plan.examples.find((e) => e.contribution_id === action.example_id) : undefined
+    const helped = helpedFrom(action.why)
+    const team = example?.team_helped ?? helped.team ?? action.partner?.team ?? action.partner_team ?? undefined
+    return { action, index, example, team, what: example?.outcome ?? helped.what }
+  })
+  const color = teamPalette(rows.map((r) => r.team))
+  const teams = [...new Set(rows.map((r) => r.team).filter((t): t is string => !!t && t !== teamName))]
+  const people = rows.filter((r) => r.action.person && (r.action.kind === 'recognize' || r.action.kind === 'one_to_one'))
+  const others = rows.filter((r) => !people.includes(r))
+  const recognizing = people.some((r) => r.action.kind === 'recognize')
+
+  const primary = ({ action, index }: (typeof rows)[number], c?: string) => {
+    const style = c ? colorVar(c) : undefined
+    const btn = c ? ({ '--btn': c } as React.CSSProperties) : undefined
+    const saved = scheduled(index)
+    if (saved)
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-2 text-[13px] font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">
+          <CheckCircle2 className="size-4" /> Planned for {saved.slot.date} · {saved.slot.start}
+        </span>
+      )
+    if (action.kind === 'email')
+      return (
+        <button onClick={() => setMail(index)} className="ac-btn" style={{ ...style, ...btn }}>
+          {mailed.includes(index) ? <CheckCircle2 className="size-4" /> : <Mail className="size-4" />} {mailed.includes(index) ? 'Opened in email · draft again' : 'Draft email'}
+        </button>
+      )
+    if (action.kind === 'team_event')
+      return (
+        <button onClick={() => onEvent({ title: action.event?.title, invitation: action.event?.invitation, origin: originFor(plan, action, index) })} className="ac-btn" style={btn}>
+          <Utensils className="size-4" /> Plan the lunch
+        </button>
+      )
+    if (action.kind === 'room')
+      return (
+        <button
+          onClick={() =>
+            onRoom({
+              title: action.room?.title ?? action.title,
+              agenda: action.room?.agenda ?? action.why,
+              description: `${action.why}\n\nFrom Echo's answer to: "${plan.question}"`,
+              origin: originFor(plan, action, index),
+            })
+          }
+          className="ac-btn"
+          style={btn}
+        >
+          <DoorOpen className="size-4" /> Find a room
+        </button>
+      )
+    return (
+      <button onClick={() => onSchedule(prefillFor(plan, action, index, managerId))} className="ac-btn" style={btn}>
+        <CalendarCheck className="size-4" />{' '}
+        {action.kind === 'recognize' || action.kind === 'one_to_one' ? 'Schedule 1:1' : action.kind === 'plan' || action.kind === 'goal' ? 'Schedule session' : 'Schedule meeting'}
+      </button>
+    )
+  }
+  const extras = ({ action, example }: (typeof rows)[number]) => (
+    <>
+      {example && (
+        <button onClick={() => setDraft(example)} className="ac-ghost">
+          <PenLine className="size-4" /> Draft note
+        </button>
+      )}
+      {action.partner?.email && (
+        <a href={mailtoUrl(action.partner.email, action.title, `${action.why}\n\n`)} className="ac-ghost">
+          <Mail className="size-4" /> Email {action.partner?.name?.split(' ')[0]}
+        </a>
+      )}
+    </>
+  )
+  const status = (index: number) => (
+    <span className={`text-[12.5px] font-medium ${scheduled(index) || mailed.includes(index) ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'}`}>
+      {scheduled(index) || mailed.includes(index) ? 'Planned' : 'Not planned'}
+    </span>
+  )
+
   return (
     <section>
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-          <MessageCircleQuestion className="size-3.5" /> Plan for your question
-        </div>
-        <p className="mt-2 text-lg font-semibold leading-snug tracking-tight">{plan.headline}</p>
-        <div className="mt-3 flex items-center gap-3">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div className="h-full rounded-full bg-indigo-500 transition-all duration-500" style={{ width: `${(100 * done) / Math.max(plan.actions.length, 1)}%` }} />
-          </div>
-          <span className="text-xs font-medium tabular-nums text-slate-500">
-            {done} of {plan.actions.length} planned
-          </span>
-        </div>
-      </div>
-
-      <DoItForMe key={proposals.map((p) => p.origin.insightId).join()} proposals={proposals} onConfirm={onConfirmAll} />
-
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        {plan.actions.map((action, index) => {
-          const saved = scheduled(index)
-          const example = action.example_id ? plan.examples.find((e) => e.contribution_id === action.example_id) : undefined
-          const email = action.partner?.email
-          return (
-            <article key={action.title} className="tone-bar flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900" style={toneStyle(action.tone)}>
-              <div className="flex items-start gap-3">
-                <ActionIcon action={action} />
-                <div className="min-w-0 flex-1">
-                  <div className="tone-text text-[11px] font-semibold uppercase tracking-wider" style={toneStyle(action.tone)}>
-                    {ACTION_META[action.kind].label}
-                  </div>
-                  <h3 className="text-base font-semibold leading-snug">{action.title}</h3>
-                  <p className="mt-1 line-clamp-3 text-sm text-slate-600 dark:text-slate-300">{action.why}</p>
-                </div>
-              </div>
-              <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
-                {saved ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">
-                    <CheckCircle2 className="size-3.5" /> Planned for {saved.slot.date} · {saved.slot.start}
-                  </span>
-                ) : action.kind === 'email' ? (
-                  <button onClick={() => setMail(index)} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
-                    {mailed.includes(index) ? <CheckCircle2 className="size-3.5" /> : <Mail className="size-3.5" />} {mailed.includes(index) ? 'Opened in email · draft again' : 'Draft email'}
-                  </button>
-                ) : action.kind === 'team_event' ? (
-                  <button
-                    onClick={() => onEvent({ title: action.event?.title, invitation: action.event?.invitation, origin: originFor(plan, action, index) })}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                  >
-                    <Utensils className="size-3.5" /> Plan the lunch
-                  </button>
-                ) : action.kind === 'room' ? (
-                  <button
-                    onClick={() =>
-                      onRoom({
-                        title: action.room?.title ?? action.title,
-                        agenda: action.room?.agenda ?? action.why,
-                        description: `${action.why}\n\nFrom Echo's answer to: "${plan.question}"`,
-                        origin: originFor(plan, action, index),
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                  >
-                    <DoorOpen className="size-3.5" /> Find a room
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => onSchedule(prefillFor(plan, action, index, managerId))}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-                  >
-                    <CalendarCheck className="size-3.5" /> {action.kind === 'recognize' || action.kind === 'one_to_one' ? 'Schedule 1:1' : action.kind === 'plan' || action.kind === 'goal' ? 'Schedule session' : 'Schedule meeting'}
-                  </button>
-                )}
-                {example && (
-                  <button
-                    onClick={() => setDraft(example)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:border-indigo-300 dark:border-slate-700"
-                  >
-                    <PenLine className="size-3.5" /> Draft note
-                  </button>
-                )}
-                {email && (
-                  <a
-                    href={mailtoUrl(email, action.title, `${action.why}\n\n`)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium hover:border-indigo-300 dark:border-slate-700"
-                  >
-                    <Mail className="size-3.5" /> Email {action.partner?.name?.split(' ')[0]}
-                  </a>
-                )}
-              </div>
-              {action.discovery_action_id && <DiscoveryDecision managerId={managerId} runId={plan.runId} sourceActionId={action.discovery_action_id} />}
-            </article>
+      <ActionHero
+        eyebrow="Action Center · Plan for your question"
+        title={
+          recognizing ? (
+            <>
+              Give credit
+              <br />
+              where it's <i className="ac-hero-accent">due.</i>
+            </>
+          ) : (
+            <>
+              Your plan,
+              <br />
+              <i className="ac-hero-accent">ready to go.</i>
+            </>
           )
-        })}
-      </div>
+        }
+        headline={plan.headline}
+        home={teamName}
+        teams={teams}
+        color={color}
+      >
+        {proposals.length > 0 && (
+          <HeroButton onClick={() => setLineUp((v) => !v)}>
+            Do it for me — line up {proposals.length === 1 ? 'the 1:1' : `all ${proposals.length} one-to-ones`}
+          </HeroButton>
+        )}
+        <DoneDots done={done} total={plan.actions.length} />
+      </ActionHero>
+
+      {lineUp && proposals.length > 0 && <DoItForMe key={proposals.map((p) => p.origin.insightId).join()} proposals={proposals} onConfirm={(m) => { onConfirmAll(m); setLineUp(false) }} onClose={() => setLineUp(false)} />}
+
+      {people.length > 0 && (
+        <>
+          <SectionTitle n="01" title={recognizing ? 'People to thank' : 'People to talk to'} note={recognizing ? 'Their help reached other teams, but the thanks never came back' : 'One-to-ones Echo suggests from your answer'} />
+          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {people.map((row) => {
+              const { action, index, team, what } = row
+              const c = color(team)
+              const name = action.person!.name
+              return (
+                <article key={action.title + index} className="ac-card flex flex-col" style={colorVar(c)}>
+                  <div className="ac-post-top relative h-40 rounded-t-[26px]">
+                    <svg className="absolute right-0 top-0 h-28 w-1/2" viewBox="0 0 220 110" preserveAspectRatio="none" aria-hidden>
+                      {[0, 1, 2, 3].map((j) => (
+                        <path key={j} d={`M0 ${30 + j * 14} q25 -10 50 0 t50 0 t50 0 t50 0`} stroke={c} strokeOpacity=".22" strokeWidth="1.5" fill="none" />
+                      ))}
+                    </svg>
+                    <div className="absolute right-5 top-5 grid h-[92px] w-20 rotate-[4deg] place-items-center rounded-md bg-white shadow-[0_6px_16px_-8px_rgba(0,0,0,.25)] outline-2 outline-dashed -outline-offset-[7px] dark:bg-slate-800" style={{ outlineColor: `color-mix(in srgb, ${c} 40%, transparent)` }}>
+                      <svg width="42" height="48" viewBox="-23 -26 46 52" aria-hidden>
+                        <polygon points="0,-22 19,-11 19,11 0,22 -19,11 -19,-11" fill={c} />
+                        <polygon points="0,-10 8.7,-5 8.7,5 0,10 -8.7,5 -8.7,-5" fill="#fff" opacity=".7" />
+                      </svg>
+                    </div>
+                    <div
+                      className="absolute -bottom-10 left-6 grid size-[88px] place-items-center rounded-full border-4 border-white font-display text-[30px] font-semibold dark:border-slate-900"
+                      style={{ background: `radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, ${c} 22%, white) 70%)`, color: `color-mix(in srgb, ${c} 70%, black)`, boxShadow: `0 0 0 2px color-mix(in srgb, ${c} 35%, transparent), 0 14px 28px -12px ${c}` }}
+                    >
+                      {initials(name)}
+                    </div>
+                  </div>
+                  <div className="flex flex-1 flex-col px-6 pb-6 pt-14">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <h3 className="font-display text-[26px] font-semibold tracking-tight">
+                        {action.kind === 'recognize' ? `Thank ${firstName(name)}` : `1:1 with ${firstName(name)}`}
+                      </h3>
+                      {status(index)}
+                    </div>
+                    {team && (
+                      <div className="mt-1.5 inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: c }}>
+                        <span className="text-[#A9B08F]">helped</span>
+                        <span className="size-2 rounded-full" style={{ background: c }} />
+                        {team}
+                      </div>
+                    )}
+                    <p className="ac-quote mt-4 line-clamp-4 rounded-r-xl px-4 py-3 font-display text-[16px] italic leading-relaxed text-slate-700 dark:text-slate-200">“{what}”</p>
+                    <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                      {primary(row)}
+                      {extras(row)}
+                    </div>
+                    {action.discovery_action_id && <DiscoveryDecision managerId={managerId} runId={plan.runId} sourceActionId={action.discovery_action_id} />}
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        </>
+      )}
+
+      {others.length > 0 && (
+        <>
+          <SectionTitle n={people.length ? '02' : '01'} title="Bridges to build" note="Fix the gaps so it doesn't happen again" />
+          <div className="grid gap-6 lg:grid-cols-2">
+            {others.map((row) => {
+              const { action, index } = row
+              const c = KIND_COLOR[action.kind] ?? color(row.team)
+              const stat = statFrom(action.why)
+              const ring = stat && stat.label.startsWith('piece') && (action.kind === 'partner' || action.kind === 'handoff')
+              return (
+                <article key={action.title + index} className="ac-card ac-wash flex flex-col p-6 sm:p-7" style={colorVar(c)}>
+                  <div className="flex gap-5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[11.5px] font-semibold uppercase tracking-[0.14em]" style={{ color: c }}>
+                          {ACTION_META[action.kind].label}
+                        </span>
+                        {status(index)}
+                      </div>
+                      <h3 className="mt-2.5 font-display text-[25px] font-semibold leading-tight tracking-tight">{action.title}</h3>
+                      <p className="mt-2.5 line-clamp-3 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">{action.why}</p>
+                    </div>
+                    {stat && !ring && (
+                      <div className="shrink-0 text-right">
+                        <div className="font-display text-[42px] font-semibold leading-none" style={{ color: c }}>{stat.value}</div>
+                        <div className="mt-1 text-xs font-medium text-slate-500">{stat.label === 'hours' ? 'to other teams' : stat.label}</div>
+                      </div>
+                    )}
+                    {ring && (
+                      <div className="hidden shrink-0 flex-col items-center sm:flex">
+                        <MissedRing count={stat.count} color={c} />
+                        <div className="-mt-1 text-xs font-medium text-slate-500">pieces of praise missed</div>
+                      </div>
+                    )}
+                  </div>
+                  <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                    {primary(row, c)}
+                    {extras(row)}
+                  </div>
+                  {action.discovery_action_id && <DiscoveryDecision managerId={managerId} runId={plan.runId} sourceActionId={action.discovery_action_id} />}
+                </article>
+              )
+            })}
+          </div>
+        </>
+      )}
       {draft && <DraftNoteDialog example={draft} onClose={() => setDraft(null)} />}
       {mailAction && mail !== null && (
         <EmailDialog
