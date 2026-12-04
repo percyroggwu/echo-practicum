@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { ArrowRight, PanelLeftClose, PanelLeftOpen, CalendarCheck, ChevronDown, ChevronUp, CalendarPlus, Handshake, House, WandSparkles, History, LoaderCircle, Mail, MessagesSquare, Plus, Presentation, LogOut, Moon, Newspaper, PanelLeft, ShieldAlert, Sparkles, Square, Sun, Trash2, Users, Wrench, X, CircleAlert, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
+import { ArrowRight, PanelLeftClose, PanelLeftOpen, ChevronDown, ChevronUp, CalendarPlus, House, WandSparkles, History, LoaderCircle, Mail, MessagesSquare, Plus, Presentation, LogOut, Moon, Newspaper, PanelLeft, ShieldAlert, Sparkles, Square, Sun, Trash2, Wrench, X, CircleAlert, Eye, EyeOff, LockKeyhole, UserRound } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTheme } from '../components/Layout'
@@ -22,6 +22,8 @@ import { agentActivity } from './AgentStrip'
 import Brief, { BriefPending } from './Brief'
 import { ASSUMED_HOURLY_COST, FTE_QUARTER_HOURS, TAGLINE, Tiles, dollars, planFrom, type AnswerPlan } from './visual'
 import HomeDashboard from './HomeDashboard'
+import { AgentE, MeetCard, RecentList, ago } from './askLook'
+import { TEAM_COLORS } from './actionLook'
 import { loadConversations, loadThanked, loadWatch, saveConversations, saveManagerCode, saveThanked, saveWatch, type Conversation, type Message, type Watched } from './store'
 
 // How many suggestions stay visible when the rest are hidden.
@@ -307,7 +309,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
   const chosenPartner = partners.find((p) => p.Team === chosen)
   const [action, setAction] = useState<PartnerAction | null>(null)
   return (
-    <section className="space-y-4">
+    <section className="min-w-0 space-y-4">
       {loading && <Skeleton className="h-[190px] rounded-2xl" />}
       {visibility && (
         <button onClick={onGaps} className="block w-full rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-500">
@@ -329,70 +331,76 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
           </div>
         </button>
       )}
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-2">
-        <h2 className="font-display text-[22px] font-semibold tracking-tight">Prepare for a meeting</h2>
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="flex items-baseline gap-3 font-display text-[28px] font-semibold tracking-tight">
+          <span className="font-normal italic text-[#A9B08F] dark:text-[#6b7552]">01</span>Prepare for a meeting
+        </h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">A ready brief, filled in with your data</p>
       </div>
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="meet-card" style={{ '--c': 'var(--color-visualizer)' } as React.CSSProperties}>
-          <div className="flex items-center gap-3">
-            <span className="meet-icon"><Users className="size-5" /></span>
-          </div>
-          <div className="mt-3.5 font-semibold sm:text-[16.5px]">Team meeting</div>
-          <p className="meet-text">How the team is doing and what to talk about, filled in with your data.</p>
-          <div className="meet-foot">
-            <span className="min-w-0 flex-1 truncate text-xs text-slate-500">Survey + work records</span>
-            <button onClick={() => onAsk('Prepare me for a team meeting')} className="meet-btn">
+      <div className="grid gap-5 md:grid-cols-3">
+        <MeetCard
+          kind="team"
+          color="#7B934B"
+          title="Team meeting"
+          line="How the team is doing and what to talk about."
+          foot={<span className="block truncate text-xs text-slate-500">Survey + work records</span>}
+          action={
+            <button onClick={() => onAsk('Prepare me for a team meeting')} className="ac-btn shrink-0" style={{ '--btn': '#7B934B' } as React.CSSProperties}>
               Build brief <ArrowRight className="size-3.5" />
             </button>
-          </div>
-        </div>
-        <div className="meet-card" style={{ '--c': 'var(--color-data-builder)' } as React.CSSProperties}>
-          <div className="flex items-center gap-1.5">
-            <span className="meet-icon mr-auto"><Handshake className="size-5" /></span>
-            {chosenPartner && (
+          }
+        />
+        <MeetCard
+          kind="partner"
+          color="#C76F82"
+          title="Meeting with a partner team"
+          corner={
+            chosenPartner && (
               <>
-                <button onClick={() => setAction('feedback')} className="meet-mini" title="Ask for feedback" aria-label={`Ask ${chosen} for feedback`}>
+                <button onClick={() => setAction('feedback')} className="meet-mini !rounded-full bg-white/90 dark:bg-slate-900" title="Ask for feedback" aria-label={`Ask ${chosen} for feedback`}>
                   <Mail className="size-3.5" />
                 </button>
-                <button onClick={() => setAction('meeting')} className="meet-mini" title="Schedule meeting" aria-label={`Schedule a meeting with ${chosen}`}>
+                <button onClick={() => setAction('meeting')} className="meet-mini !rounded-full bg-white/90 dark:bg-slate-900" title="Schedule meeting" aria-label={`Schedule a meeting with ${chosen}`}>
                   <CalendarPlus className="size-3.5" />
                 </button>
               </>
-            )}
-          </div>
-          <div className="mt-3.5 font-semibold sm:text-[16.5px]">Meeting with a partner team</div>
-          <p className="meet-text">What your people did for them and how it was received.</p>
-          <div className="meet-foot">
-            <select
-              value={chosen}
-              onChange={(e) => setPartner(e.target.value)}
-              className="min-w-0 flex-1 truncate rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-              aria-label="Partner team"
-            >
-              {partners.map((p) => (
-                <option key={p.Team} value={p.Team}>
-                  {p.Team} ({p.Contributions})
-                </option>
-              ))}
-            </select>
-            <button disabled={!chosen} onClick={() => onAsk(`Prepare me for a meeting with ${chosen}`)} className="meet-btn">
+            )
+          }
+          line="What your people did for them and how it was received."
+          foot={
+            <div className="flex min-w-0 items-center gap-1.5">
+              <select
+                value={chosen}
+                onChange={(e) => setPartner(e.target.value)}
+                className="min-w-0 max-w-full flex-1 truncate rounded-full border-0 bg-[#C76F82] py-1.5 pl-3 pr-7 text-xs font-semibold text-white"
+                aria-label="Partner team"
+              >
+                {partners.map((p) => (
+                  <option key={p.Team} value={p.Team} className="bg-white text-slate-900">
+                    {p.Team} ({p.Contributions})
+                  </option>
+                ))}
+              </select>
+            </div>
+          }
+          action={
+            <button disabled={!chosen} onClick={() => onAsk(`Prepare me for a meeting with ${chosen}`)} className="ac-btn shrink-0 disabled:opacity-40" style={{ '--btn': '#C76F82' } as React.CSSProperties}>
               Build brief <ArrowRight className="size-3.5" />
             </button>
-          </div>
-        </div>
-        <div className="meet-card" style={{ '--c': 'var(--color-orchestrator)' } as React.CSSProperties}>
-          <div className="flex items-center gap-3">
-            <span className="meet-icon"><CalendarCheck className="size-5" /></span>
-          </div>
-          <div className="mt-3.5 font-semibold sm:text-[16.5px]">Quarterly review</div>
-          <p className="meet-text">This quarter against the last. Did anything change?</p>
-          <div className="meet-foot">
-            <span className="min-w-0 flex-1 truncate text-xs text-slate-500">Against last quarter</span>
-            <button onClick={() => onAsk('Prepare me for my quarterly review')} className="meet-btn">
+          }
+        />
+        <MeetCard
+          kind="review"
+          color="#6A84AA"
+          title="Quarterly review"
+          line="This quarter against the last. Did anything change?"
+          foot={<span className="block truncate text-xs text-slate-500">Against last quarter</span>}
+          action={
+            <button onClick={() => onAsk('Prepare me for my quarterly review')} className="ac-btn shrink-0" style={{ '--btn': '#6A84AA' } as React.CSSProperties}>
               Build brief <ArrowRight className="size-3.5" />
             </button>
-          </div>
-        </div>
+          }
+        />
       </div>
       {action && chosenPartner && <PartnerActionDialog action={action} partner={chosenPartner} managerName={managerName} onClose={() => setAction(null)} />}
     </section>
@@ -402,19 +410,31 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
 
 
 /** The Ask Echo start page: a calm green banner with the Echo ripple, holding the question box and suggestions. */
-function AskHero({ on, firstName, children }: { on: boolean; firstName: string; children: React.ReactNode }) {
+function AskHero({ on, firstName, team, people, children }: { on: boolean; firstName: string; team?: string; people?: number; children: React.ReactNode }) {
   if (!on) return <div className="space-y-5">{children}</div>
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   return (
-    <section className="ask-hero relative overflow-hidden rounded-[28px] px-5 pb-8 pt-10 text-center text-white sm:px-12 sm:pt-12">
-      {[260, 420, 600, 800, 1020, 1260].map((w) => (
-        <span key={w} className="ask-ring" style={{ width: w, height: w }} aria-hidden />
-      ))}
-      <h1 className="relative font-display text-3xl font-semibold tracking-tight sm:text-[40px] sm:leading-tight">
-        {greeting}, {firstName}. What should Echo look into?
-      </h1>
-      <div className="relative mx-auto mt-7 max-w-[820px] space-y-5 text-left">{children}</div>
+    <section className="ac-hero ask2-hero">
+      <div className="ac-hero-glow" aria-hidden />
+      <svg className="ask2-rings" viewBox="0 0 1000 1000" aria-hidden>
+        {[200, 330, 470].map((r) => (
+          <circle key={r} cx="500" cy="500" r={r} fill="none" stroke="#C9D4A8" strokeOpacity={0.09 - r / 10000} />
+        ))}
+      </svg>
+      <div className="ask2-e">
+        <AgentE className="ask2-e-svg" />
+      </div>
+      <div className="ask2-body">
+        <div className="ac-hero-eyebrow">
+          Ask Echo{team ? ` · ${team}` : ''}
+          {people ? ` · ${people} people` : ''}
+        </div>
+        <h1 className="ask2-title">
+          {greeting}, {firstName}. <i className="ac-hero-accent">What should Echo look into?</i>
+        </h1>
+        <div className="ask2-box">{children}</div>
+      </div>
     </section>
   )
 }
@@ -443,59 +463,65 @@ function AnswerBand({
   // Discovery joins the five once the run's events name it.
   const shown = visibleAgents(states)
   const finished = shown.filter((a) => states[a.name].status === 'done').length
-  const light = 'inline-flex items-center gap-1.5 rounded-xl border border-white/30 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/10 disabled:opacity-50'
+  // The whole question is shown; long questions get a smaller size instead of being cut off.
+  const size = question.length > 220 ? 'ans-q-sm' : question.length > 120 ? 'ans-q-md' : ''
   return (
-    <section className="ask-hero relative overflow-hidden rounded-3xl px-5 pb-5 pt-5 text-white sm:px-7 sm:pt-6">
-      {[200, 360, 540, 760].map((w) => (
-        <span key={w} className="ask-ring ask-ring-left" style={{ width: w, height: w }} aria-hidden />
-      ))}
-      <div className="relative flex flex-col gap-3 md:flex-row md:items-start">
-        <div className="min-w-0 flex-1">
-          <div className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-[#c8d3a8]">
+    <section className="ac-hero ans-hero">
+      <div className="ac-hero-glow" aria-hidden />
+      <svg className="ans-rings" viewBox="0 0 1000 1000" aria-hidden>
+        {[200, 330, 470].map((r) => (
+          <circle key={r} cx="500" cy="500" r={r} fill="none" stroke="#C9D4A8" strokeOpacity={0.09 - r / 10000} />
+        ))}
+      </svg>
+      <div className="ans-body">
+        <div className="ans-top">
+          <div className="ac-hero-eyebrow">
             Question {index} of {total} · {team}
           </div>
-          <h1 title={question} className={clsx('mt-1.5 max-w-4xl font-display font-semibold leading-tight tracking-tight line-clamp-2', question.length > 120 ? 'text-lg sm:text-xl' : 'text-2xl sm:text-[28px]')}>{question}</h1>
+          <div className="ans-actions">
+            {busy ? (
+              <button onClick={onStop} disabled={preparing} className="ans-btn ans-btn-cream">
+                {preparing ? <LoaderCircle className="size-3.5 animate-spin" /> : <Square className="size-3" fill="currentColor" />} {preparing ? 'Preparing' : 'Stop'}
+              </button>
+            ) : (
+              <>
+                <button onClick={onNew} className="ans-btn">
+                  <Plus className="size-3.5" /> New question
+                </button>
+                <button onClick={onPresent} title="Open all results for this question as a presentation in a new tab" className="ans-btn ans-btn-cream">
+                  <Presentation className="size-3.5" /> Executive deck
+                </button>
+              </>
+            )}
+          </div>
         </div>
-        <div className="order-last flex shrink-0 flex-wrap gap-2 md:order-none">
+        <h1 className={clsx('ans-q', size)}>{question}</h1>
+        <div className="ans-status">
           {busy ? (
-            <button onClick={onStop} disabled={preparing} className={light}>
-              {preparing ? <LoaderCircle className="size-3 animate-spin" /> : <Square className="size-3" fill="currentColor" />} {preparing ? 'Preparing' : 'Stop'}
-            </button>
+            <span className="ans-working">
+              <span className="ans-pulse" aria-hidden /> Working · {finished} of {shown.length} agents done
+            </span>
           ) : (
-            <>
-              <button onClick={onNew} className={light}>
-                <Plus className="size-3.5" /> New question
-              </button>
-              <button onClick={onPresent} title="Open all results for this question as a presentation in a new tab" className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50 dark:bg-slate-900 dark:text-indigo-200">
-                <Presentation className="size-3.5" /> Executive deck
-              </button>
-            </>
+            <span className="flex gap-1" aria-hidden>
+              {shown.map((a) => (
+                <span key={a.name} className="size-2.5 rounded-full ring-1 ring-white/50" style={{ background: a.color }} />
+              ))}
+            </span>
           )}
+          <span aria-live="polite" className="min-w-0">{headline}</span>
+          <span className="ml-auto flex gap-2">
+            {!busy && (
+              <button onClick={onTips} aria-expanded={tipsOpen} className="ans-link">
+                Suggested questions {tipsOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              </button>
+            )}
+            <button onClick={onMap} aria-expanded={mapOpen} className="ans-link">
+              {mapOpen ? 'Hide agent map' : 'Agent map'}
+            </button>
+          </span>
         </div>
       </div>
-      <div className="relative mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[12.5px] text-[#dfe6cf]">
-        {busy ? (
-          <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 font-semibold text-white">Working · {finished} of {shown.length} agents done</span>
-        ) : (
-          <span className="flex gap-1" aria-hidden>
-            {shown.map((a) => (
-              <span key={a.name} className="size-2.5 rounded-full ring-1 ring-white/50" style={{ background: a.color }} />
-            ))}
-          </span>
-        )}
-        <span aria-live="polite">{headline}</span>
-        <span className="ml-auto flex gap-3">
-          {!busy && (
-            <button onClick={onTips} aria-expanded={tipsOpen} className="inline-flex items-center gap-1 font-medium text-white/90 hover:text-white">
-              Suggested questions {tipsOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-            </button>
-          )}
-          <button onClick={onMap} aria-expanded={mapOpen} className="inline-flex items-center gap-1 font-medium text-white/90 hover:text-white">
-            {mapOpen ? 'Hide agent map' : 'Agent map'}
-          </button>
-        </span>
-      </div>
-      {!busy && <div className="relative mt-4 space-y-3">{children}</div>}
+      {!busy && <div className="ans-follow">{children}</div>}
     </section>
   )
 }
@@ -529,6 +555,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
   const meta = useAsync(api.meta)
   const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations(manager.Manager_ID))
   const [currentId, setCurrentId] = useState<string | null>(null)
+  const [allRecent, setAllRecent] = useState(false)
   const [view, setView] = useState<View>('home')
   // Aaron's Action Center: opened from the sidebar, or from a Gaps card with the meeting details filled in.
   const [actionLaunch, setActionLaunch] = useState<{ token: number; prefill?: SchedulerPrefill; tool?: 'event' | 'recognize'; partnerTeam?: string; person?: string } | null>(null)
@@ -974,21 +1001,21 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
         className={clsx(
           'relative z-30 hidden shrink-0 border-r border-slate-200 bg-indigo-50/50 transition-[width] duration-300 ease-out lg:block dark:border-slate-800 dark:bg-slate-900/60',
           mini ? 'w-[76px]' : 'w-64',
-          view === 'home' && '!hidden',
+          (view === 'home' || view === 'actions' || view === 'ask') && '!hidden',
         )}
       >
         {mini ? railContent : sidebarContent}
       </aside>
       {sidebar && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div className={clsx('fixed inset-0 z-40', !(view === 'home' || view === 'actions' || view === 'ask') && 'lg:hidden')}>
           <div className="absolute inset-0 bg-slate-950/40" onClick={() => setSidebar(false)} />
           <aside className="absolute inset-y-0 left-0 w-72 bg-indigo-50 dark:bg-slate-900">{sidebarContent}</aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        {view === 'home' ? (
-          // Home is the full-screen office: a slim top bar with the three places, as in the concept.
+        {view === 'home' || view === 'actions' || view === 'ask' ? (
+          // Home and the Action Center share the slim top bar: a slim top bar with the three places, as in the concept.
           <header className="relative z-20 border-b border-[#e4e7da] bg-[#f7f8f3]/85 px-4 py-2.5 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-950/85">
             <div className="echo-ribbon absolute inset-x-0 top-0 h-[3px] opacity-80" aria-hidden />
             <div className="grid grid-cols-[auto_1fr] items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
@@ -997,11 +1024,30 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                   <PanelLeft className="size-5" />
                 </button>
                 <Wordmark className="text-[30px] text-slate-900 dark:text-white" />
+                {view === 'ask' && !landing && (
+                  <button onClick={() => setSidebar(true)} className="ml-2 hidden items-center gap-1.5 rounded-full border border-[#e4e7da] bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-600 md:inline-flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                    <History className="size-3.5" /> Your questions
+                    <span className="rounded-full bg-[#F3F7EC] px-1.5 text-[11px] text-[#4A6128] dark:bg-slate-800 dark:text-slate-300">{conversations.length}</span>
+                  </button>
+                )}
               </div>
               <nav className="hidden items-center gap-1 rounded-full border border-[#e4e7da] bg-white/90 p-1 shadow-sm md:flex dark:border-slate-700 dark:bg-slate-900" aria-label="Echo">
-                <span className="rounded-full bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white">Home</span>
-                <button onClick={goAsk} className="rounded-full px-4 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">Ask Echo</button>
-                <button onClick={() => openActions(undefined, recentPlans[0] ?? null)} className="rounded-full px-4 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">Action Center</button>
+                {(
+                  [
+                    ['Home', view === 'home', () => { setView('home'); document.getElementById('echo-main')?.scrollTo({ top: 0 }) }],
+                    ['Ask Echo', view === 'ask', goAsk],
+                    ['Action Center', view === 'actions', () => openActions(undefined, actionPlan ?? recentPlans[0] ?? null)],
+                  ] as const
+                ).map(([label, on, go]) => (
+                  <button
+                    key={label}
+                    onClick={go}
+                    aria-current={on ? 'page' : undefined}
+                    className={clsx('rounded-full px-4 py-1.5 text-sm transition', on ? 'bg-indigo-600 font-semibold text-white' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800')}
+                  >
+                    {label}
+                  </button>
+                ))}
               </nav>
               <div className="flex items-center justify-end gap-2.5">
                 <div className="hidden min-w-0 truncate text-sm text-slate-600 lg:block dark:text-slate-300">
@@ -1063,7 +1109,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
         )}
 
         <main id="echo-main" className="min-h-48 flex-1 overflow-y-auto">
-          <div key={view} className={clsx('view-in mx-auto space-y-5 px-4 py-6 transition-[max-width] duration-300', view === 'home' ? 'max-w-none !px-0 !pt-0' : view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
+          <div key={view} className={clsx('view-in mx-auto space-y-5 px-4 py-6 transition-[max-width] duration-300', view === 'home' ? 'max-w-none !px-0 !pt-0' : view === 'actions' || (view === 'ask' && landing) ? 'max-w-[1600px] sm:px-8 sm:!pt-8' : view === 'ask' && current ? 'max-w-7xl' : mini ? 'max-w-6xl' : 'max-w-5xl')}>
             {view === 'home' ? (
               <HomeDashboard
                 manager={manager}
@@ -1095,8 +1141,8 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
               <>
                 {/* The Action Center follows the answers: pick which answer's actions to work on, or the general tools. */}
                 {!actionLaunch && (recentPlans.length > 0 || actionPlan) && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm dark:border-slate-800 dark:bg-slate-900/80">
-                    <WandSparkles className="size-4 shrink-0 text-indigo-500" />
+                  <div className="mb-6 flex flex-wrap items-center gap-2 rounded-full border border-[#e4e7da] bg-white/90 py-1.5 pl-4 pr-1.5 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900/80">
+                    <WandSparkles className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300" />
                     <label htmlFor="plan-pick" className="shrink-0 font-medium">
                       Actions for
                     </label>
@@ -1104,7 +1150,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                       id="plan-pick"
                       value={actionPlan?.runId ?? ''}
                       onChange={(e) => openActions(undefined, recentPlans.find((p) => p.runId === e.target.value) ?? null)}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+                      className="min-w-0 flex-1 rounded-full border border-[#e4e7da] bg-[#f7f8f3] px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                     >
                       {recentPlans.map((p) => (
                         <option key={p.runId} value={p.runId}>
@@ -1170,9 +1216,15 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
               )}
             </form>
             {error && <p className={clsx('text-sm', onDark ? 'text-center text-rose-100' : 'text-rose-600 dark:text-rose-400')}>{error}</p>}
+            {!busy && landing && (
+              <div className="ask2-try" aria-hidden>
+                <span>Try asking</span>
+                <i />
+              </div>
+            )}
             {!busy && (landing || tipsOpen) && (
-              <div className={clsx('flex flex-wrap items-center gap-2', landing && 'justify-center')}>
-                {(tipsHidden ? SUGGESTED.slice(0, SUGGESTED_SHORT) : SUGGESTED).map((q, i) => (
+              <div className={clsx('flex flex-wrap items-center gap-2', landing && 'ask2-chips')}>
+                {(tipsHidden && !landing ? SUGGESTED.slice(0, SUGGESTED_SHORT) : SUGGESTED).map((q, i) => (
                   <button
                     key={q}
                     onClick={() => ask(promptFor(q))}
@@ -1190,7 +1242,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                     {q}
                   </button>
                 ))}
-                {!tipsHidden && (
+                {(!tipsHidden || landing) && (
                   <button
                     onClick={() => ask(GUARDRAIL_EXAMPLE)}
                     className={clsx(
@@ -1203,7 +1255,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                   </button>
                 )}
                 {/* Only offered when there are more suggestions than the short list shows. */}
-                {SUGGESTED.length > SUGGESTED_SHORT && (
+                {!landing && SUGGESTED.length > SUGGESTED_SHORT && (
                   <button
                     onClick={() => setTipsHidden(!tipsHidden)}
                     aria-expanded={!tipsHidden}
@@ -1227,7 +1279,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
             )}
             </>)
             return landing ? (
-              <AskHero on firstName={manager.Manager_Name.split(' ')[0]}>{askBox}</AskHero>
+              <AskHero on firstName={manager.Manager_Name.split(' ')[0]} team={manager.Primary_Team} people={manager.Pilot_Assigned_Employees}>{askBox}</AskHero>
             ) : current || busy ? (
               <AnswerBand
                 team={manager.Primary_Team}
@@ -1275,7 +1327,25 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 {!mapOpen && <BriefPending activity={{}} />}
               </section>
             ) : !current ? (
-              <MeetingPrep managerName={manager.Manager_Name} partners={partners.data ?? []} gapCount={updates.data ? openGaps : null} visibility={null} loading={false} quarter={updates.data?.quarter ?? null} onAsk={ask} onGaps={goHome} />
+              <div className="ask2-below">
+                <MeetingPrep managerName={manager.Manager_Name} partners={partners.data ?? []} gapCount={updates.data ? openGaps : null} visibility={null} loading={false} quarter={updates.data?.quarter ?? null} onAsk={ask} onGaps={goHome} />
+                <RecentList
+                  total={conversations.length}
+                  onAll={() => setAllRecent(true)}
+                  items={(allRecent ? conversations : conversations.slice(0, 4)).map((c, i) => {
+                    const last = c.messages.at(-1)
+                    const plan = last ? recentPlans.find((p) => p.runId === last.runId) : undefined
+                    return {
+                      id: c.id,
+                      title: plan?.headline || c.messages[0]?.question || c.title,
+                      when: `${ago(last?.askedAt ?? c.createdAt)}${plan ? ` · ${c.messages[0]?.question ?? c.title}` : ''}`,
+                      color: TEAM_COLORS[i % TEAM_COLORS.length],
+                      onOpen: () => setCurrentId(c.id),
+                      actions: plan && plan.actions.length ? { count: plan.actions.length, onOpen: () => openActions(undefined, plan) } : undefined,
+                    }
+                  })}
+                />
+              </div>
             ) : (
               <>
                 <section className="space-y-4">

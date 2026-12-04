@@ -5,6 +5,7 @@
  * come from the caller, from the same team data the rest of Home uses.
  */
 import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export type OfficeRoom = {
@@ -67,15 +68,25 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   const scene = new THREE.Scene()
+  renderer.toneMapping = THREE.NeutralToneMapping
+  renderer.toneMappingExposure = 0.93
   const camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 600)
-  const hemi = new THREE.HemisphereLight(0xffffff, 0xbdb497, 1.9)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const envRoom = new RoomEnvironment()
+  const envMap = pmrem.fromScene(envRoom, 0.04).texture
+  scene.environment = envMap
+  scene.environmentIntensity = 0.45
+  envRoom.dispose()
+  pmrem.dispose()
+  const hemi = new THREE.HemisphereLight(0xfffdf6, 0xc9bfa2, 1.15)
   scene.add(hemi)
-  const sun = new THREE.DirectionalLight(0xfff1d8, 2.6)
+  const sun = new THREE.DirectionalLight(0xffecd0, 2.4)
   sun.position.set(-24, 48, 30)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 32, bottom: -32, near: 10, far: 140 })
   sun.shadow.bias = -0.0006
+  sun.shadow.normalBias = 0.02
   scene.add(sun)
 
   const disposables: { dispose: () => void }[] = []
@@ -197,14 +208,29 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
   const basic = (o: THREE.MeshBasicMaterialParameters) => track(new THREE.MeshBasicMaterial(o))
   const plane = (w: number, h: number) => track(new THREE.PlaneGeometry(w, h))
 
-  S(box(45.2, 0.32, 31.2), '#CFC8B3', 0, -0.16, 0)
-  S(box(46.4, 1.2, 32.4), '#D9D3C1', 0, -0.9, 0)
+  S(box(45.2, 0.32, 31.2), '#E2DAC6', 0, -0.16, 0)
+  S(box(46.4, 1.2, 32.4), '#CFC5AE', 0, -0.9, 0)
   {
     const f = new THREE.Mesh(plane(44, 30), std({ map: stoneTex(22, 15), roughness: 0.85 }))
     f.rotation.x = -Math.PI / 2
     f.position.y = 0.002
     f.receiveShadow = true
     scene.add(f)
+  }
+  // a soft shadow on the page under the building, so it sits on the cream rather than floating
+  {
+    const c = document.createElement('canvas')
+    c.width = 512; c.height = 384
+    const g = c.getContext('2d')!
+    g.filter = 'blur(28px)'
+    g.fillStyle = 'rgba(70,78,45,0.55)'
+    g.beginPath(); g.roundRect(70, 60, 372, 264, 40); g.fill()
+    const tex = track(new THREE.CanvasTexture(c))
+    const shade = new THREE.Mesh(plane(62, 46), basic({ map: tex, transparent: true, depthWrite: false }))
+    shade.rotation.x = -Math.PI / 2
+    shade.position.set(1.2, -1.52, 1.6)
+    shade.renderOrder = -1
+    scene.add(shade)
   }
   const pickables: THREE.Mesh[] = []
   for (const r of R) {
@@ -229,8 +255,9 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
   const OH = 2.8, OT = 0.4, IH = 2.4
   const outer = (x0: number, z0: number, x1: number, z1: number) => {
     const len = Math.hypot(x1 - x0, z1 - z0), a = -Math.atan2(z1 - z0, x1 - x0)
-    S(box(len, OH, OT), '#7A8266', (x0 + x1) / 2, OH / 2, (z0 + z1) / 2, a)
-    S(box(len, 0.06, OT + 0.04), '#9AA286', (x0 + x1) / 2, OH + 0.03, (z0 + z1) / 2, a)
+    S(box(len, OH, OT), '#EDE6D6', (x0 + x1) / 2, OH / 2, (z0 + z1) / 2, a)
+    S(box(len, 0.14, OT + 0.06), '#6E7A4C', (x0 + x1) / 2, OH + 0.07, (z0 + z1) / 2, a)
+    S(box(len, 0.22, OT + 0.02), '#D9CFB8', (x0 + x1) / 2, 0.11, (z0 + z1) / 2, a)
   }
   outer(-22.2, -15, -2, -15); outer(2, -15, 22.2, -15); outer(-22, -15, -22, 15); outer(22, -15, 22, 15); outer(-22.2, 15, 0, 15); outer(3, 15, 22.2, 15)
   const inRoom = (x: number, z: number, skip: R) => R.find((r) => r !== skip && x > r.b[0] && x < r.b[1] && z > r.b[2] && z < r.b[3])
@@ -294,8 +321,8 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
   }
   function plant(x: number, z: number, sz = 1, pot = '#E9E4DC') {
     S(cyl(0.28 * sz, 0.22 * sz, 0.5 * sz), pot, x, 0.25 * sz, z)
-    const leaves: [number, number, number, number][] = [[0, 0.85, 0, 0.42], [0.18, 1.15, 0.05, 0.3], [-0.16, 1.1, -0.06, 0.32], [0.02, 1.45, 0.02, 0.26]]
-    leaves.forEach(([a, b, c, r], i) => S(sph(r * sz, 8), ['#7D9B4F', '#5E7D3A', '#9AB56A', '#6B8B45'][i], x + a * sz, b * sz, z + c * sz))
+    const leaves: [number, number, number, number][] = [[0, 0.85, 0, 0.42], [0.2, 1.1, 0.08, 0.32], [-0.18, 1.08, -0.08, 0.34], [0.05, 1.42, -0.04, 0.28], [-0.08, 1.3, 0.18, 0.24], [0.14, 0.95, -0.2, 0.26]]
+    leaves.forEach(([a, b, c, r], i) => S(sph(r * sz, 9), ['#7FA352', '#5E8A3C', '#9CBF6A', '#6E9447', '#88AD5C', '#557F36'][i], x + a * sz, b * sz, z + c * sz))
   }
   function desk(x: number, z: number, ry: number, occupied: boolean, acc: string, room: number) {
     const c = Math.cos(ry), s = Math.sin(ry)
@@ -524,7 +551,7 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
     const dir = b.clone().sub(a)
     mid.add(new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(side))
     const curve = new THREE.QuadraticBezierCurve3(a.clone(), mid, b.clone())
-    const g1 = track(new THREE.TubeGeometry(curve, 110, r, 6, false)), g2 = track(new THREE.TubeGeometry(curve, 110, r * 2.6, 8, false))
+    const g1 = track(new THREE.TubeGeometry(curve, 110, r, 6, false)), g2 = track(new THREE.TubeGeometry(curve, 110, r * 2.4, 8, false))
     g1.setDrawRange(0, 0); g2.setDrawRange(0, 0)
     const c = new THREE.Color(color)
     const core = new THREE.Mesh(g1, basic({ color: c, transparent: true, opacity: 0 }))
@@ -559,8 +586,8 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
     const help = r.help ?? 0, hidden = r.hidden ?? 0
     return {
       r,
-      help: help > 0 ? mkThread(HOME, end, '#3F7A2E', 7 + dist * 0.18, 1.0, 0.04 + (0.06 * help) / maxHelp) : null,
-      hidden: hidden > 0 ? mkThread(HOME, end, '#D0603C', 10 + dist * 0.26, -1.0, 0.04 + (0.06 * hidden) / maxHelp) : null,
+      help: help > 0 ? mkThread(HOME, end, '#3F7A2E', 7 + dist * 0.18, 1.0, 0.022 + (0.034 * help) / maxHelp) : null,
+      hidden: hidden > 0 ? mkThread(HOME, end, '#D0603C', 10 + dist * 0.26, -1.0, 0.022 + (0.034 * hidden) / maxHelp) : null,
     }
   })
   const ring = new THREE.Mesh(track(new THREE.RingGeometry(0.975, 1, 200)), basic({ color: 0x63703c, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }))
@@ -598,7 +625,7 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
     const k0 = ease(sm(r, 1.4, 3.6))
     // Fit the floor between the side panels (on wide screens they sit on top of the canvas).
     const avail = W >= 1280 ? Math.max(320, W - 660) : W
-    const dist = Math.min(1.6, Math.max(W / H < 1.5 ? 1.05 : 0.82, 900 / avail, 560 / H))
+    const dist = Math.min(1.5, Math.max(W / H < 1.5 ? 0.98 : 0.86, 790 / avail, 500 / H))
     camPos.set(1, lerp(84, 60 * dist, k0), lerp(7.5, 49 * dist, k0))
     camLook.set(1, 0, lerp(1.2, 0.2, k0))
     if (motion) camPos.x += Math.sin(T * 0.12) * 2.2 * sm(r, 3, 5)
@@ -693,7 +720,7 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
         used.add(idx)
         const seat = homeSeats[idx]
         const a = new THREE.Vector3(seat.x, 1.75, seat.z), end = new THREE.Vector3(room.cx, 2.2 + 1.2, room.cz)
-        const th = mkThread(a, end, '#' + new THREE.Color(room.color).multiplyScalar(0.82).getHexString(), 5 + a.distanceTo(end) * 0.22, (j - (list.length - 1) / 2) * 2.2, 0.05)
+        const th = mkThread(a, end, '#' + new THREE.Color(room.color).multiplyScalar(0.82).getHexString(), 5 + a.distanceTo(end) * 0.22, (j - (list.length - 1) / 2) * 2.2, 0.03)
         const glow = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: SOFT, color: new THREE.Color(room.color), transparent: true, opacity: 0, depthWrite: false })))
         glow.scale.setScalar(2.6)
         glow.position.set(seat.x, 1.2, seat.z)
@@ -718,6 +745,7 @@ export function createOffice(canvas: HTMLCanvasElement, rooms: OfficeRoom[], opt
       cancelAnimationFrame(raf)
       clearHelpers()
       disposables.forEach((d) => d.dispose())
+      envMap.dispose()
       renderer.dispose()
     },
   }
