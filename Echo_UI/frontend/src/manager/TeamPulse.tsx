@@ -177,7 +177,7 @@ function ChangedTab({ updates, busy, onAsk, onTab }: { updates: TeamUpdates; bus
         )
       })}
       <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-        {busy ? 'A question is running. Open an update when it finishes. ' : 'Open an update to get its answer and read the brief on the page. '}
+        {busy ? 'A question is running. Open an update when it finishes. ' : 'Open an update to get its answer and read it on the page. '}
         Calculated from your team's records and survey scores, without AI.
       </p>
     </>

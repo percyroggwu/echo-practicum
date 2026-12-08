@@ -38,7 +38,7 @@ const FUNCTIONS: { id: string; title: string; purpose: string; controls: string[
     controls: [
       'Answers that fail review are sent back for revision; unverified answers are labelled',
       'Failed or quota-limited runs show a plain message, never partial numbers',
-      'Any run can be stopped; limitations are listed with every brief',
+      'Any run can be stopped; limitations are listed with every answer',
     ],
   },
 ]

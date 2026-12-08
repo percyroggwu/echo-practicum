@@ -816,7 +816,11 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
         </button>
         <button
           className="ml-auto hidden size-8 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:text-slate-800 lg:grid dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-          onClick={() => setMini(true)}
+          onClick={() => {
+            // In the slide-out panel this closes it; the permanent sidebar (other screens) shrinks to its rail.
+            setMini(true)
+            setSidebar(false)
+          }}
           title="Minimize sidebar"
           aria-label="Minimize sidebar"
         >
@@ -1288,7 +1292,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 total={Math.max(1, (current?.messages.length ?? 0) + (pendingQuestion !== null ? 1 : 0))}
                 busy={busy}
                 preparing={pendingQuestion !== null}
-                headline={pendingQuestion !== null ? preparationStatus : busy ? status : message?.stopped ? 'You stopped this question' : outcomes ? outcomes.headline : 'Done. Read the brief below'}
+                headline={pendingQuestion !== null ? preparationStatus : busy ? status : message?.stopped ? 'You stopped this question' : outcomes ? outcomes.headline : 'Done. Read the answer below'}
                 states={states}
                 mapOpen={mapOpen}
                 onMap={() => setMapOpen(!mapOpen)}
@@ -1309,7 +1313,7 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                 states={states}
                 activity={activity}
                 busy={busy}
-                headline={pendingQuestion !== null ? preparationStatus : busy ? status : message?.stopped ? 'You stopped this question' : outcomes ? outcomes.headline : current ? 'Done. Read the brief below' : 'Ask a question to see how Echo finds the answer'}
+                headline={pendingQuestion !== null ? preparationStatus : busy ? status : message?.stopped ? 'You stopped this question' : outcomes ? outcomes.headline : current ? 'Done. Read the answer below' : 'Ask a question to see how Echo finds the answer'}
                 outcomes={outcomes?.agents}
                 onMinimize={() => setMapOpen(false)}
               />

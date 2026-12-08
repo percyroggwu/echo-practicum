@@ -6,7 +6,7 @@ import { visibleAgents, type AgentState } from '../lib/events'
 
 /** Plain roles: how the agents are introduced to managers (the name itself comes from agentLabel). */
 export const ROLES: Record<AgentName, { title: string; line: string }> = {
-  Orchestrator: { title: 'The brief', line: 'Plans the answer and writes your brief' },
+  Orchestrator: { title: 'The answer', line: 'Plans the answer and explains what it means' },
   DataBuilder: { title: 'Work records', line: 'Finds the work and feedback in the records' },
   TextBuilder: { title: 'Survey results', line: 'Reads what the team says, as themes only' },
   Visualizer: { title: 'Charts', line: 'Shows the evidence as a chart' },

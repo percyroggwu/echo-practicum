@@ -215,14 +215,14 @@ function PersonCard({ finding, actions, followUps, example, onDraft, onDecide }:
   const visibility = VISIBILITY[finding.visibility_state]
   const recognition = RECOGNITION[finding.recognition_state]
   return (
-    <li className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+    <li className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/50">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div className="min-w-0 flex-1 text-sm font-medium">
           {finding.employee_names.join(', ') || finding.employee_ids.join(', ')} <span className="font-normal text-slate-500">helped {finding.beneficiary_team}</span>
         </div>
         {finding.contribution_date && <span className="text-xs text-slate-500">{finding.contribution_date}</span>}
       </div>
-      <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">{finding.work_summary}</p>
+      <p title={finding.work_summary} className="mt-1 line-clamp-2 text-[13px] leading-snug text-slate-700 dark:text-slate-300">{finding.work_summary}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {visibility && <Badge tone={visibility.tone}>{visibility.text}</Badge>}
         {recognition && <Badge tone={recognition.tone}>{recognition.text}</Badge>}
@@ -259,12 +259,14 @@ export default function DiscoverySection({ managerId, runId, section, discovery,
   onDraft?: (example: Example) => void
 }) {
   const findings = discovery?.findings ?? []
+  const [showAll, setShowAll] = useState(false)
+  const shownFindings = showAll ? findings : findings.slice(0, 3)
   const cards = findings.length > 0
   const { actions, followUps, error, decide } = useRunActions(managerId, runId, cards || (section?.finding_ids.length ?? 0) > 0)
   const exampleFor = (f: DiscoveryFinding) => examples.find((e) => e.contribution_id === f.contribution_id) ?? examples.find((e) => f.employee_ids.includes(e.employee_id))
 
   return (
-    <section className="rounded-2xl border border-teal-200 bg-white p-5 shadow-sm dark:border-teal-500/30 dark:bg-slate-900" aria-labelledby={`${runId}-discovery`}>
+    <section className="rounded-2xl border border-teal-200 bg-white p-4 shadow-sm dark:border-teal-500/30 dark:bg-slate-900" aria-labelledby={`${runId}-discovery`}>
       <div className="flex flex-wrap items-center gap-2">
         <Compass className="size-4" style={{ color: 'var(--color-discovery)' }} />
         <h3 id={`${runId}-discovery`} className="text-sm font-semibold">{cards ? 'Who went unnoticed' : 'Discovery'}</h3>
@@ -278,7 +280,7 @@ export default function DiscoverySection({ managerId, runId, section, discovery,
       {cards ? (
         <>
           <ul className="mt-3 space-y-2">
-            {findings.map((f) => (
+            {shownFindings.map((f) => (
               <PersonCard
                 key={f.finding_id}
                 finding={f}
@@ -290,7 +292,12 @@ export default function DiscoverySection({ managerId, runId, section, discovery,
               />
             ))}
           </ul>
-          <Fold title="Details" defaultOpen={false} className="mt-3 rounded-xl border border-slate-100 dark:border-slate-800">
+          {findings.length > 3 && (
+            <button onClick={() => setShowAll(!showAll)} className="mt-2 text-xs font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+              {showAll ? 'Show fewer' : `Show ${findings.length - 3} more`}
+            </button>
+          )}
+          <Fold title="Discovery details" defaultOpen={false} className="mt-3 rounded-xl border border-slate-100 dark:border-slate-800">
             <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
               {discovery?.period?.start && (
                 <li>

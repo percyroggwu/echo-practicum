@@ -40,7 +40,7 @@ export function runOutcomes(meta: RunMeta, artifact: Artifact): { agents: Partia
       : 'Did not fully verify this answer'
   return {
     agents: {
-      Orchestrator: 'Wrote the brief',
+      Orchestrator: 'Wrote the answer',
       DataBuilder: `${plural(queries.length, 'query', 'queries')} on your team's records`,
       TextBuilder: usedSurvey ? "Added your team's survey results" : 'Not needed for this question',
       Visualizer: charts ? plural(charts, 'chart') : 'No chart needed',
