@@ -216,7 +216,7 @@ export function GoalsTab({ watch, updates }: { watch: Watched[]; updates: TeamUp
           <Target className="size-5" />
         </span>
         <p className="text-sm font-medium">No goals yet</p>
-        <p className="text-sm text-slate-500">Open a brief and choose "Track next quarter". Its measures will show here with how they are moving.</p>
+        <p className="text-sm text-slate-500">Open an answer and choose "Track next quarter". Its measures will show here with how they are moving.</p>
       </div>
     )
   return (

@@ -222,14 +222,14 @@ type BriefBlock =
 
 /** Echo's answer as display blocks: label lines become headings, "Team: ..." leads go bold,
  * and the "X work: summary Excerpt: ..." paragraphs fold into one "Supporting records" list. */
-const ABBREVIATION = /\b(?:vs|Dr|Mr|Mrs|Ms|St|etc|e\.g|i\.e|U\.S)\.$/i
+const ABBREVIATION = /\b(?:vs|Dr|Mr|Mrs|Ms|Prof|St|Fig|Figs|e\.g|i\.e|U\.S|[ap]\.m)\.$/i
 /** The first sentence of a paragraph and the rest. A citation chip after the full stop stays with the sentence; "vs." and "Dr." do not end it. */
 export function splitFirstSentence(text: string): [string, string] {
-  const boundary = /([.!?])((?:\s*\[[^\]\n]*\])*)\s+(?=[A-Z0-9"\u201c(])/g
+  const boundary = /([.!?])((?:\s*\[[^\]\n]*\])*)(["\u201d\u2019)]*)\s+(?=[A-Z0-9"\u201c(])/g
   let m: RegExpExecArray | null
   while ((m = boundary.exec(text))) {
     if (m[1] === '.' && ABBREVIATION.test(text.slice(0, m.index + 1))) continue
-    const end = m.index + m[1].length + m[2].length
+    const end = m.index + m[1].length + m[2].length + m[3].length
     return [text.slice(0, end).trim(), text.slice(end).trim()]
   }
   return [text.trim(), '']
@@ -395,8 +395,11 @@ export default function Brief({
   // Without a headline card the brief's first sentence becomes the headline, so every answer opens with its one-line result.
   const firstBlock = allBlocks[0]
   const firstText = !card && firstBlock?.kind === 'text' ? firstBlock : null
-  const [liveLead, leadRest] = firstText ? splitFirstSentence(firstText.text) : ['', '']
-  const leadUsed = !!liveLead
+  const [leadSentence, leadRest] = firstText ? splitFirstSentence(firstText.text) : ['', '']
+  // A very long "sentence" means no real sentence end was found: show the whole brief as before, not a wall of text as the headline.
+  const leadUsed = !!leadSentence && leadSentence.length <= 240
+  // A label such as "Clarification needed:" stays with the headline.
+  const liveLead = leadUsed ? (firstText?.lead ? `${firstText.lead}: ${leadSentence}` : leadSentence) : ''
   const baseBlocks: BriefBlock[] = leadUsed ? [...(leadRest ? [{ kind: 'text' as const, text: leadRest }] : []), ...allBlocks.slice(1)] : allBlocks
   // Without a headline card the brief is the answer itself; it opens with its first two paragraphs and the rest is one click away.
   let paragraphs = 0
