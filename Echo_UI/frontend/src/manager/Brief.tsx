@@ -222,6 +222,19 @@ type BriefBlock =
 
 /** Echo's answer as display blocks: label lines become headings, "Team: ..." leads go bold,
  * and the "X work: summary Excerpt: ..." paragraphs fold into one "Supporting records" list. */
+const ABBREVIATION = /\b(?:vs|Dr|Mr|Mrs|Ms|St|etc|e\.g|i\.e|U\.S)\.$/i
+/** The first sentence of a paragraph and the rest. A citation chip after the full stop stays with the sentence; "vs." and "Dr." do not end it. */
+export function splitFirstSentence(text: string): [string, string] {
+  const boundary = /([.!?])((?:\s*\[[^\]\n]*\])*)\s+(?=[A-Z0-9"\u201c(])/g
+  let m: RegExpExecArray | null
+  while ((m = boundary.exec(text))) {
+    if (m[1] === '.' && ABBREVIATION.test(text.slice(0, m.index + 1))) continue
+    const end = m.index + m[1].length + m[2].length
+    return [text.slice(0, end).trim(), text.slice(end).trim()]
+  }
+  return [text.trim(), '']
+}
+
 export function briefBlocks(answer: string): BriefBlock[] {
   const blocks: BriefBlock[] = []
   for (const paragraph of answer.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)) {
@@ -281,7 +294,7 @@ export function BriefPending({ activity }: { activity: Partial<Record<AgentName,
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {(['Orchestrator', 'DataBuilder', 'TextBuilder', 'Verifier', ...(activity.Discovery ? ['Discovery'] : [])] as AgentName[]).map((agent) => (
-        <AgentCard key={agent} agent={agent} title={agent === 'Orchestrator' ? 'The brief' : agent === 'DataBuilder' ? 'The records' : agent === 'TextBuilder' ? "The team's voice" : agent === 'Discovery' ? 'Cross-team patterns' : 'The fact-check'} muted>
+        <AgentCard key={agent} agent={agent} title={agent === 'Orchestrator' ? 'What this means' : agent === 'DataBuilder' ? 'The records' : agent === 'TextBuilder' ? "The team's voice" : agent === 'Discovery' ? 'Cross-team patterns' : 'The fact-check'} muted>
           <div className="flex items-center gap-2 text-sm text-slate-500">
             <Loader2 className="size-4 animate-spin" style={{ color: agentColor(agent) }} />
             {activity[agent] ?? 'Waiting for the coordinator…'}
@@ -326,7 +339,7 @@ export default function Brief({
   if (!artifact || meta.state === 'failed' || meta.state === 'cancelled' || artifact.status === 'failed') {
     return (
       <>
-        <AgentCard agent="Orchestrator" title="The brief">
+        <AgentCard agent="Orchestrator" title="The answer">
           <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
             {meta.state === 'cancelled' ? 'You stopped this question.' : "Echo couldn't finish this one — usually a temporary model limit. Try again later, or switch to Demo."}
@@ -359,6 +372,8 @@ export default function Brief({
   // A person Discovery found is shown once, in its card, so "Worth recognizing" lists only the others.
   const found = artifact.discovery?.findings ?? []
   const examples = (artifact.examples ?? []).filter((e) => !found.some((f) => f.employee_ids.includes(e.employee_id) || f.contribution_id === e.contribution_id))
+  // Discovery's rows only get a "Draft note" button when the person is also one of the examples; otherwise the list below is the only place to draft.
+  const discoveryCanDraft = found.length > 0 && found.every((f) => (artifact.examples ?? []).some((e) => f.employee_ids.includes(e.employee_id) || f.contribution_id === e.contribution_id))
   // The answer's own explanation, one sentence per line, without citation tags (the sources stay in "The full answer").
   const meaning = !card
     ? []
@@ -377,11 +392,17 @@ export default function Brief({
   const lead = /\d[\d,.]*/.exec(meaning[0] ?? '')?.[0]
   const meaningShort = (meaning.length > 2 && lead && artifact.headline?.includes(lead) ? meaning.slice(1) : meaning).slice(0, 2)
   const allBlocks = briefBlocks(artifact.answer)
+  // Without a headline card the brief's first sentence becomes the headline, so every answer opens with its one-line result.
+  const firstBlock = allBlocks[0]
+  const firstText = !card && firstBlock?.kind === 'text' ? firstBlock : null
+  const [liveLead, leadRest] = firstText ? splitFirstSentence(firstText.text) : ['', '']
+  const leadUsed = !!liveLead
+  const baseBlocks: BriefBlock[] = leadUsed ? [...(leadRest ? [{ kind: 'text' as const, text: leadRest }] : []), ...allBlocks.slice(1)] : allBlocks
   // Without a headline card the brief is the answer itself; it opens with its first two paragraphs and the rest is one click away.
   let paragraphs = 0
-  const cut = allBlocks.findIndex((b) => b.kind === 'text' && ++paragraphs > 2)
+  const cut = baseBlocks.findIndex((b) => b.kind === 'text' && ++paragraphs > 1)
   const shortened = !card && !fullBrief && cut > 0
-  const shownBlocks = shortened ? allBlocks.slice(0, cut) : allBlocks
+  const shownBlocks = shortened ? baseBlocks.slice(0, cut) : baseBlocks
   const chips = found.length > 0 || examples.length > 0 ? actions.filter((a) => a.kind !== 'recognize') : actions
   const chartFold = charts.length > 0 && (
     <Fold
@@ -418,7 +439,7 @@ export default function Brief({
     <>
       {(artifact.discovery_section?.present || found.length > 0) && <DiscoverySection managerId={managerId} runId={meta.id} section={artifact.discovery_section} discovery={artifact.discovery} examples={artifact.examples} onDraft={setDraft} />}
       {examples.length > 0 && (
-        <Fold title={found.length > 0 ? 'Also worth recognizing' : 'Worth recognizing'} meta={`${examples.length} ${examples.length === 1 ? 'person' : 'people'}`} defaultOpen>
+        <Fold title={found.length > 0 ? 'Also worth recognizing' : 'Worth recognizing'} meta={`${examples.length} ${examples.length === 1 ? 'person' : 'people'}`} defaultOpen={found.length === 0 || !discoveryCanDraft}>
           <p className="mb-3 text-xs text-slate-500">{artifact.examples_note ?? 'Praised by the team they helped, but not yet recognized.'}</p>
           <ul className="space-y-2">
             {examples.map((example) => (
@@ -456,6 +477,121 @@ export default function Brief({
         chartFold
       )}
     </>
+  )
+  const briefBody = (
+    <>
+            <div className="text-[15px] leading-7">
+              {shownBlocks.map((block, i) => {
+                const cited = (text: string) => <SourcedText text={text} sources={sources} onOpen={(id) => setOpenSource(openSource === id ? null : id)} onOpenPulse={onOpenPulse} />
+                if (block.kind === 'table') return <MarkdownTable key={i} text={block.text} />
+                if (block.kind === 'heading')
+                  return <h4 key={i} className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400 first:mt-0">{block.text}</h4>
+                if (block.kind === 'excerpts')
+                  return (
+                    <details key={i} className="mb-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                      <summary className="cursor-pointer font-medium text-slate-600 dark:text-slate-300">Supporting records ({block.items.length})</summary>
+                      <ul className="mt-2 space-y-2">
+                        {block.items.map((item, j) => (
+                          <li key={j}>
+                            <b className="font-medium">{item.label}</b>
+                            <span className="block text-slate-500 dark:text-slate-400">{cited(item.excerpt)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )
+                return (
+                  <p key={i} className="mb-2 last:mb-0">
+                    {block.lead && <b className="font-semibold">{block.lead}: </b>}
+                    {cited(block.text)}
+                  </p>
+                )
+              })}
+            </div>
+            {!card && cut > 0 && (
+              <button onClick={() => setFullBrief(!fullBrief)} className="mt-2 text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+                {fullBrief ? 'Show less' : 'Show the full answer'}
+              </button>
+            )}
+            {opened && openFrom === 'answer' && (
+              <div className="slide-in mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <div className="mb-2 flex items-center justify-between text-xs font-medium text-slate-500">
+                  Data behind this
+                  <button className="hover:text-slate-800 dark:hover:text-slate-200" onClick={() => setOpenSource(null)}>
+                    Hide
+                  </button>
+                </div>
+                <SqlBlock evidence={opened} />
+              </div>
+            )}
+    </>
+  )
+  const brief = (
+    <AgentCard agent="Orchestrator" title="What this means">
+      {briefBody}
+    </AgentCard>
+  )
+  const briefCard = card && (meaningShort.length > 0 || actions.length > 0) && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              {/* Explain the numbers before suggesting anything: what they mean, and whether it's one person or many. */}
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">What this means</div>
+              {fullBrief && <div className="slide-in">{briefBody}</div>}
+              {meaningShort.length > 0 && !fullBrief && (
+                <div>
+                  <ul className="space-y-1.5 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200">
+                    {meaningShort.map((line) => (
+                      <li key={line} className="flex gap-2">
+                        <span className="mt-[9px] size-1.5 shrink-0 rounded-full bg-indigo-400" aria-hidden />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <button onClick={() => setFullBrief(!fullBrief)} aria-expanded={fullBrief} className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+                {fullBrief ? 'Hide the full answer' : 'Show the full answer'} <ChevronDown className={clsx('size-4 transition-transform', fullBrief && 'rotate-180')} />
+              </button>
+              {actions.length > 0 && (
+                <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+                  <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">What you can do</div>
+                  <div className="flex flex-wrap gap-2">
+                    {chips.map((action) => (
+                      <button
+                        key={action.title}
+                        onClick={onAct}
+                        disabled={!onAct}
+                        className="tone-card inline-flex items-center gap-2 rounded-xl py-1.5 pl-1.5 pr-3 text-left text-sm font-medium transition hover:-translate-y-0.5 disabled:hover:translate-y-0"
+                        style={toneStyle(action.tone)}
+                      >
+                        <ActionIcon action={action} size="sm" /> {action.title}
+                      </button>
+                    ))}
+                  </div>
+                  {onAct && (
+                    <button onClick={onAct} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500">
+                      <WandSparkles className="size-4" /> Act on this <ArrowRight className="size-4" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+  )
+  // The order: the one-line answer, then what it means (the main thing, left and wider) beside Discovery (who), then the chart. They stack in that order on narrow screens.
+  const hasPeople = !!(artifact.discovery_section?.present || found.length > 0 || examples.length > 0)
+  const hasVisual = charts.length > 0 || !!artifact.journey || chartFailed
+  const rightCard = card ? briefCard : baseBlocks.length > 0 ? brief : null
+  // Left (wider): the summary, with the chart under it. Right: Discovery. Narrow screens stack them in that order.
+  const mainColumn = (rightCard || hasVisual) && (
+    <div className="min-w-0 space-y-4">
+      {rightCard}
+      {hasVisual && visual}
+    </div>
+  )
+  const peopleAndBrief = (hasPeople || mainColumn) && (
+    <div className={clsx(hasPeople && mainColumn ? 'grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start' : 'space-y-4')}>
+      {mainColumn}
+      {hasPeople && <div className="min-w-0 space-y-4">{people}</div>}
+    </div>
   )
   const modeNote = artifact.status === 'declined'
     ? 'Declined before any data was read'
@@ -521,107 +657,17 @@ export default function Brief({
               )}
             </section>
           )}
-          {card && people}
-          {card && (meaningShort.length > 0 || actions.length > 0) && (
+          {!card && leadUsed && (
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              {/* Explain the numbers before suggesting anything: what they mean, and whether it's one person or many. */}
-              {meaningShort.length > 0 && (
-                <div>
-                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">What this means</div>
-                  <ul className="space-y-1.5 text-[15px] leading-relaxed text-slate-700 dark:text-slate-200">
-                    {meaningShort.map((line) => (
-                      <li key={line} className="flex gap-2">
-                        <span className="mt-[9px] size-1.5 shrink-0 rounded-full bg-indigo-400" aria-hidden />
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {actions.length > 0 && (
-                <div className={clsx(meaningShort.length > 0 && 'mt-5 border-t border-slate-100 pt-4 dark:border-slate-800')}>
-                  <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">What you can do</div>
-                  <div className="flex flex-wrap gap-2">
-                    {chips.map((action) => (
-                      <button
-                        key={action.title}
-                        onClick={onAct}
-                        disabled={!onAct}
-                        className="tone-card inline-flex items-center gap-2 rounded-xl py-1.5 pl-1.5 pr-3 text-left text-sm font-medium transition hover:-translate-y-0.5 disabled:hover:translate-y-0"
-                        style={toneStyle(action.tone)}
-                      >
-                        <ActionIcon action={action} size="sm" /> {action.title}
-                      </button>
-                    ))}
-                  </div>
-                  {onAct && (
-                    <button onClick={onAct} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500">
-                      <WandSparkles className="size-4" /> Act on this <ArrowRight className="size-4" />
-                    </button>
-                  )}
-                </div>
-              )}
+              <p className="text-lg font-semibold leading-snug tracking-tight sm:text-xl">
+                <SourcedText text={liveLead} sources={sources} onOpen={(id) => setOpenSource(openSource === id ? null : id)} onOpenPulse={onOpenPulse} />
+              </p>
             </section>
           )}
-          {card && visual}
+          {peopleAndBrief}
           {/* With a journey, the finding is already on screen, so the steps come next; otherwise they follow the brief. */}
           {artifact.journey && steps}
-          {(() => { const brief = (
-          <AgentCard agent="Orchestrator" title="The brief">
-            <div className="text-[15px] leading-7">
-              {shownBlocks.map((block, i) => {
-                const cited = (text: string) => <SourcedText text={text} sources={sources} onOpen={(id) => setOpenSource(openSource === id ? null : id)} onOpenPulse={onOpenPulse} />
-                if (block.kind === 'table') return <MarkdownTable key={i} text={block.text} />
-                if (block.kind === 'heading')
-                  return <h4 key={i} className="mb-1 mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400 first:mt-0">{block.text}</h4>
-                if (block.kind === 'excerpts')
-                  return (
-                    <details key={i} className="mb-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
-                      <summary className="cursor-pointer font-medium text-slate-600 dark:text-slate-300">Supporting records ({block.items.length})</summary>
-                      <ul className="mt-2 space-y-2">
-                        {block.items.map((item, j) => (
-                          <li key={j}>
-                            <b className="font-medium">{item.label}</b>
-                            <span className="block text-slate-500 dark:text-slate-400">{cited(item.excerpt)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )
-                return (
-                  <p key={i} className="mb-2 last:mb-0">
-                    {block.lead && <b className="font-semibold">{block.lead}: </b>}
-                    {cited(block.text)}
-                  </p>
-                )
-              })}
-            </div>
-            {!card && cut > 0 && (
-              <button onClick={() => setFullBrief(!fullBrief)} className="mt-2 text-sm font-medium text-indigo-700 hover:underline dark:text-indigo-300">
-                {fullBrief ? 'Show less' : 'Show the full answer'}
-              </button>
-            )}
-            {opened && openFrom === 'answer' && (
-              <div className="slide-in mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-                <div className="mb-2 flex items-center justify-between text-xs font-medium text-slate-500">
-                  Data behind this
-                  <button className="hover:text-slate-800 dark:hover:text-slate-200" onClick={() => setOpenSource(null)}>
-                    Hide
-                  </button>
-                </div>
-                <SqlBlock evidence={opened} />
-              </div>
-            )}
-          </AgentCard>
-          )
-          return card ? (
-            <Fold title="The full answer" defaultOpen={false} meta="with sources">
-              {brief}
-            </Fold>
-          ) : brief })()}
 
-          {!card && visual}
-          {!card && people}
 
           {artifact.metrics && artifact.metrics.length > 0 && (
             <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -646,7 +692,7 @@ export default function Brief({
           {artifact.triangle && (
             <Fold
               title="The evidence triangle"
-              defaultOpen={!card}
+              defaultOpen={false}
               meta={
                 <span className={clsx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium', conflict ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300')}>
                   {conflict ? <AlertTriangle className="size-3.5" /> : <Check className="size-3.5" />}
@@ -665,7 +711,7 @@ export default function Brief({
           )}
 
           {artifact.impact && artifact.impact.length > 0 && (
-            <Fold title="Why it matters" icon={<Briefcase className="size-4 text-amber-600 dark:text-amber-300" />} defaultOpen={!card}>
+            <Fold title="Why it matters" icon={<Briefcase className="size-4 text-amber-600 dark:text-amber-300" />} defaultOpen={false}>
               <ul className="space-y-1.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
                 {artifact.impact.map((point, i) => (
                   <li key={i} className="flex gap-2">
@@ -679,7 +725,7 @@ export default function Brief({
 
 
           {artifact.watch && artifact.watch.length > 0 && (
-            <Fold title="How you'll know it helped" meta={tracked ? 'Tracking' : undefined} defaultOpen={!card}>
+            <Fold title="How you'll know it helped" meta={tracked ? 'Tracking' : undefined} defaultOpen={false}>
               <table className="w-full text-left text-sm">
                 <thead className="text-xs text-slate-500">
                   <tr>
@@ -812,7 +858,10 @@ export default function Brief({
 function MoreDetail({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
-    <div>
+    <div data-fold data-plain="true" data-open={open ? 'true' : 'false'}>
+      {/* Read by the "In this answer" panel, so it can show that more sits below. */}
+      <span className="fold-title hidden">More detail</span>
+      <span className="fold-meta hidden">Sources, checks and limits</span>
       <button
         onClick={() => setOpen(!open)}
         aria-expanded={open}
@@ -826,7 +875,7 @@ function MoreDetail({ children }: { children: ReactNode }) {
   )
 }
 
-type Entry = { el: HTMLElement; title: string; meta: string; open: boolean }
+type Entry = { el: HTMLElement; title: string; meta: string; open: boolean; plain: boolean }
 
 /** "In this answer": lists the answer's sections in order; a click opens that section and scrolls to it. */
 function AnswerContents({ container }: { container: RefObject<HTMLDivElement | null> }) {
@@ -844,6 +893,7 @@ function AnswerContents({ container }: { container: RefObject<HTMLDivElement | n
             title: el.querySelector('.fold-title')?.textContent?.trim() ?? '',
             meta: el.querySelector('.fold-meta')?.textContent?.trim() ?? '',
             open: el.dataset.open === 'true',
+            plain: el.dataset.plain === 'true',
           })),
       )
     read()
@@ -854,14 +904,16 @@ function AnswerContents({ container }: { container: RefObject<HTMLDivElement | n
   if (!entries.length) return null
   const go = (entry: Entry, i: number) => {
     setActive(i)
-    if (!entry.open) entry.el.querySelector<HTMLButtonElement>('button')?.click()
-    window.setTimeout(() => entry.el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+    const opening = !entry.open
+    // A plain dropdown ("More detail") toggles; a numbered section only ever opens.
+    if (entry.plain || opening) entry.el.querySelector<HTMLButtonElement>('button')?.click()
+    if (opening) window.setTimeout(() => entry.el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
   }
   return (
     <nav aria-label="In this answer" className="hidden rounded-2xl border border-slate-200 bg-white p-3 xl:sticky xl:top-4 xl:block dark:border-slate-800 dark:bg-slate-900">
       <div className="px-2 pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-slate-500">In this answer</div>
       <ol className="space-y-0.5">
-        {entries.map((entry, i) => (
+        {entries.flatMap((entry, i) => (entry.plain ? [] : [{ entry, i }])).map(({ entry, i }, n) => (
           <li key={i}>
             <button
               onClick={() => go(entry, i)}
@@ -870,7 +922,7 @@ function AnswerContents({ container }: { container: RefObject<HTMLDivElement | n
                 active === i ? 'bg-indigo-50 font-semibold text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-200' : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800',
               )}
             >
-              <span className="w-5 shrink-0 font-display text-[13px] text-slate-400">{String(i + 1).padStart(2, '0')}</span>
+              <span className="w-5 shrink-0 font-display text-[13px] text-slate-400">{String(n + 1).padStart(2, '0')}</span>
               <span className="min-w-0 flex-1 leading-snug">
                 {entry.title}
                 {entry.meta && <span className="block truncate text-[11px] font-normal text-slate-400">{entry.meta}</span>}
@@ -879,6 +931,19 @@ function AnswerContents({ container }: { container: RefObject<HTMLDivElement | n
           </li>
         ))}
       </ol>
+      {entries.some((entry) => entry.plain) && (
+        <div className="mt-1.5 border-t border-slate-100 pt-1.5 dark:border-slate-800">
+          {entries.flatMap((entry, i) => (entry.plain ? [{ entry, i }] : [])).map(({ entry, i }) => (
+            <button key={i} onClick={() => go(entry, i)} aria-expanded={entry.open} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800">
+              <ChevronDown className={clsx('size-4 shrink-0 text-slate-400 transition-transform duration-300', entry.open && 'rotate-180')} />
+              <span className="min-w-0 flex-1 leading-snug">
+                {entry.title}
+                {entry.meta && <span className="block truncate text-[11px] font-normal text-slate-400">{entry.meta}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </nav>
   )
 }
