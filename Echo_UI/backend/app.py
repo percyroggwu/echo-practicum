@@ -1605,6 +1605,15 @@ def build_presentation(manager, results, summary=None):
         text(slide, 11.0, 6.95, 1.67, 0.25, f"{page} / {total}", size=10, colour="6F8095", align=PP_ALIGN.RIGHT)
         return slide
 
+    def question_size(question):
+        """Largest title size at which the whole question fits above the content, which starts at 1.85 in.
+        Georgia bold is about 0.66 em per character; the box is 11.8 in of text across and about 0.95 in tall."""
+        for size in (28, 24, 20, 18, 16, 14, 12):
+            lines = -(-len(question) // int(11.8 * 72 / (size * 0.66)))
+            if lines * size * 1.2 / 72 <= 0.95:
+                return size
+        return 11
+
     def title(slide, words, size=30, top=0.8):
         text(slide, 0.67, top, 12.0, 1.0, words, size=size, font=serif, bold=True)
 
@@ -1662,7 +1671,8 @@ def build_presentation(manager, results, summary=None):
                 r = p.add_run()
                 r.text, r.font.size, r.font.bold, r.font.name = str(i + 1), Pt(16), True, serif
                 r.font.color.rgb = rgb("FFFFFF")
-                text(slide, x + 0.9, y + 0.12, 4.75, 0.7, q, size=16, anchor=MSO_ANCHOR.MIDDLE)
+                short = q if len(q) <= 130 else q[:127].rstrip() + "…"  # the whole question is on the cover and on its own slide
+                text(slide, x + 0.9, y + 0.12, 4.75, 0.7, short, size=16 if len(q) < 60 else 13 if len(q) <= 130 else 11, anchor=MSO_ANCHOR.MIDDLE)
             continue
         if item == "actions":
             slide = content("Putting it together", page, total)
@@ -1704,7 +1714,7 @@ def build_presentation(manager, results, summary=None):
         eyebrow = f"Question {i + 1} of {len(results)}" if len(results) > 1 else "The question"
         if kind == "result":
             slide = content(eyebrow, page, total)
-            title(slide, q, size=28 if len(q) < 70 else 24)
+            title(slide, q, size=question_size(q))
             if not a or a.get("status") not in ("complete", "declined"):
                 text(slide, 0.67, 2.2, 12, 0.6, "This question did not finish, so it has no result to present.", size=18, colour=PPT_MUTED)
                 continue
