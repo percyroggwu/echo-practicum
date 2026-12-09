@@ -71,6 +71,16 @@ function Ripples({ style }: { style: CSSProperties }) {
   )
 }
 
+/** Title size for a question: long questions get smaller type so up to three lines end above the content (which starts at 163 to 178 px). */
+export function questionTitleSize(question: string): number {
+  const n = question.length
+  if (n <= 60) return 37
+  if (n <= 95) return 32
+  if (n <= 150) return 28
+  if (n <= 230) return 24
+  return 21
+}
+
 /** A light content slide: palette ribbon, eyebrow, title, and the footer with the page number. */
 function Frame({ eyebrow, title, titleSize = 40, team, page, total, children }: { eyebrow: string; title?: string; titleSize?: number; team: string; page: number; total: number; children: ReactNode }) {
   return (
@@ -186,11 +196,13 @@ function Agenda({ results, team, page, total }: { results: Result[]; team: strin
     <Frame eyebrow="What we looked at" title={`${results.length} questions, one story`} titleSize={48} team={team} page={page} total={total}>
       <div className="absolute left-16 right-16 top-[192px] grid grid-cols-2 gap-x-7 gap-y-5">
         {results.slice(0, 8).map((r, i) => (
-          <div key={i} className="flex h-[88px] items-center gap-5 rounded-2xl border bg-white px-5" style={{ borderColor: '#E3E8EE' }}>
+          <div key={i} className="flex min-h-[88px] items-center gap-5 rounded-2xl border bg-white px-5 py-2" style={{ borderColor: '#E3E8EE' }}>
             <span className="grid size-12 shrink-0 place-items-center rounded-full font-display text-[21px] font-semibold text-white" style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }}>
               {i + 1}
             </span>
-            <span className="text-[21px] leading-snug">{r.question}</span>
+            <span className="leading-snug" style={{ fontSize: r.question.length <= 70 ? 21 : r.question.length <= 130 ? 17 : 14 }}>
+              {r.question}
+            </span>
           </div>
         ))}
       </div>
@@ -202,7 +214,7 @@ function ResultSlide({ result, index, count, team, page, total }: { result: Resu
   const colour = SERIES_COLORS[index % SERIES_COLORS.length]
   const eyebrow = count > 1 ? `Question ${index + 1} of ${count}` : 'The question'
   const title = result.question
-  const titleSize = title.length < 70 ? 37 : 32
+  const titleSize = questionTitleSize(title)
   const a = result.artifact
   if (!a || (a.status !== 'complete' && a.status !== 'declined'))
     return (
