@@ -20,6 +20,8 @@ import { inputClass } from "../components/ui";
 import { WayDrawing } from "./actionLook";
 import { ACTION_TIME_ZONE, VENUES } from "./mockActionData";
 import RestaurantMap, { VenueCard } from "./RestaurantMap";
+import VenueMap3D from "./VenueMap3D";
+import { FOOD_GROUPS } from "./venueToys";
 import {
   formatDate,
   formatTime,
@@ -34,8 +36,6 @@ import { BookingSteps, demoRef, simulatedTables, useBookingSequence } from "./bo
 const STEPS = ["Event details", "Choose venue", "Review", "Booked"];
 
 const SEATING = ["Indoor table", "Private or semi-private area", "Outdoor, if weather allows"] as const;
-// Kinds of food for the filter: the first word of each cuisine, e.g. "American" from "American, made from scratch".
-const CUISINES = [...new Set(VENUES.map((v) => v.cuisine.split(",")[0].trim()))].filter((c) => c !== "Restaurant").sort();
 
 export default function TeamEventPlanner({
   managerId,
@@ -108,7 +108,7 @@ export default function TeamEventPlanner({
       VENUES.filter(
         (venue) =>
           venue.walk <= maxWalk &&
-          (food === "Any" || venue.cuisine.includes(food)),
+          (food === "Any" || !!FOOD_GROUPS.find((g) => g.key === food)?.match(venue.cuisine)),
       ),
     [maxWalk, food],
   );
@@ -298,61 +298,58 @@ export default function TeamEventPlanner({
 
       {step === 1 && (
         <div className="space-y-4">
-          <div className="ac-card flex flex-wrap items-center gap-3 !rounded-full px-5 py-3">
-            <label className="text-xs font-medium text-slate-500">
-              Walk from the office
-              <select
-                className="ml-2 rounded-full border border-[#E4E7DA] bg-[#FCFCFA] px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-                value={maxWalk}
-                onChange={(e) => setMaxWalk(Number(e.target.value))}
-              >
-                {[5, 10, 15].map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    Up to {minutes} min
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-medium text-slate-500">
-              Food
-              <select
-                className="ml-2 rounded-full border border-[#E4E7DA] bg-[#FCFCFA] px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-                value={food}
-                onChange={(e) => setFood(e.target.value)}
-              >
-                <option>Any</option>
-                {CUISINES.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <span className="ml-auto self-center text-xs text-slate-500">
-              {venues.length} places · {teamSize} people · your budget ${budget}/person. Check prices, hours and group size with the restaurant.
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rf-eyebrow mr-1">Walk</span>
+            {[5, 10, 15].map((minutes) => (
+              <button key={minutes} type="button" aria-pressed={maxWalk === minutes} className={maxWalk === minutes ? "rf-chip rf-chip-on" : "rf-chip"} onClick={() => setMaxWalk(minutes)}>
+                Up to {minutes} min
+              </button>
+            ))}
+            <span className="mx-1 hidden h-6 w-px bg-[#E4E7DA] sm:block dark:bg-slate-700" />
+            <span className="rf-eyebrow mr-1">Food</span>
+            {FOOD_GROUPS.map((g) => (
+              <button key={g.key} type="button" aria-pressed={food === g.key} className={food === g.key ? "vm-food vm-food-on" : "vm-food"} onClick={() => setFood(food === g.key ? "Any" : g.key)}>
+                <b>{g.icon}</b>
+                {g.key}
+              </button>
+            ))}
+
           </div>
-          <div className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
-            <RestaurantMap
-              venues={venues}
-              selectedId={venueId}
-              onSelect={setVenueId}
-            />
-            <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
-              {venues.length ? (
-                venues.map((item) => (
-                  <VenueCard
-                    key={item.id}
-                    venue={item}
-                    selected={venueId === item.id}
-                    onSelect={() => setVenueId(item.id)}
-                  />
-                ))
-              ) : (
-                <div className="rounded-[22px] border border-dashed border-[#D5D9C8] p-8 text-center text-sm text-slate-500 dark:border-slate-700">
-                  No checked restaurants match. Allow a longer walk or another kind of food.
+          <VenueMap3D
+            all={VENUES}
+            venues={venues}
+            selectedId={venueId}
+            onSelect={setVenueId}
+            seats={teamSize}
+            meal={eventType}
+            budget={budget}
+            onContinue={() => valid[1] && setStep(2)}
+            fallback={
+              <div className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
+                <RestaurantMap
+                  venues={venues}
+                  selectedId={venueId}
+                  onSelect={setVenueId}
+                />
+                <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
+                  {venues.length ? (
+                    venues.map((item) => (
+                      <VenueCard
+                        key={item.id}
+                        venue={item}
+                        selected={venueId === item.id}
+                        onSelect={() => setVenueId(item.id)}
+                      />
+                    ))
+                  ) : (
+                    <div className="rounded-[22px] border border-dashed border-[#D5D9C8] p-8 text-center text-sm text-slate-500 dark:border-slate-700">
+                      No checked restaurants match. Allow a longer walk or another kind of food.
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          </div>
+              </div>
+            }
+          />
         </div>
       )}
 

@@ -478,7 +478,7 @@ export default function MeetingScheduler({
                   id: "room",
                   label: "Company room",
                   icon: Building2,
-                  note: "Pick a free room on the floor plan",
+                  note: "Pick a free room in the 3D office",
                 },
                 {
                   id: "virtual",
