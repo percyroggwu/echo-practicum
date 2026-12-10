@@ -1,10 +1,13 @@
 import clsx from "clsx";
-import { Building2, Check, Filter, Monitor, Users } from "lucide-react";
-import { useState } from "react";
-import { Badge, Button, inputClass } from "../components/ui";
+import { Check, Users } from "lucide-react";
+import { useMemo, useState, type CSSProperties } from "react";
+import { inputClass } from "../components/ui";
 import { ROOMS } from "./mockActionData";
 import OfficeFloorMap from "./OfficeFloorMap";
+import OfficeRoomPicker, { type RoomStatus } from "./OfficeRoomPicker";
 import {
+  WORK_END,
+  WORK_START,
   formatDate,
   formatTime,
   fromMinutes,
@@ -14,6 +17,19 @@ import {
 } from "./schedulingUtils";
 import type { EchoAction, MeetingRoom, TimeSlot } from "./actionTypes";
 
+const EQUIPMENT = ["Video", "Display", "Whiteboard", "Projector", "Accessible"];
+const ICON: Record<string, string> = {
+  Video: "🎥",
+  Display: "🖥",
+  Whiteboard: "✎",
+  Projector: "📽",
+  Accessible: "♿",
+};
+
+/**
+ * Find and book a room: the office in 3D (hover a room to peek inside, click to choose it), a booking card for the
+ * chosen room, and the same rooms as a plain list underneath for keyboards, screen readers and small screens.
+ */
 export default function OfficeSpaceFinder({
   actions,
   slot: suppliedSlot,
@@ -41,7 +57,6 @@ export default function OfficeSpaceFinder({
   const [capacity, setCapacity] = useState(suppliedCount ?? 4);
   const [equipment, setEquipment] = useState("Any");
   const [floor, setFloor] = useState("Any");
-  const [availableOnly, setAvailableOnly] = useState(true);
   const [selected, setSelected] = useState<string | null>(
     selectedRoomId ?? null,
   );
@@ -50,30 +65,72 @@ export default function OfficeSpaceFinder({
     start: time,
     end: fromMinutes(toMinutes(time) + duration),
   };
+  const length = toMinutes(slot.end) - toMinutes(slot.start);
   const count = suppliedCount ?? capacity;
+  const floors = [...new Set(ROOMS.map((room) => room.floor))];
+  const when = `${formatTime(slot.start)}–${formatTime(slot.end)}`;
+
+  const freeAt = (room: MeetingRoom, start: number) =>
+    isRoomFree(
+      room.id,
+      { date: slot.date, start: fromMinutes(start), end: fromMinutes(start + length) },
+      actions,
+    );
   const compatibility = new Set(
     ROOMS.filter(
       (room) => room.capacity >= count && isRoomFree(room.id, slot, actions),
     ).map((room) => room.id),
   );
-  const filtered = ROOMS.filter(
-    (room) =>
-      room.capacity >= count &&
-      (equipment === "Any" || room.amenities.includes(equipment)) &&
-      (floor === "Any" || room.floor === floor) &&
-      (!availableOnly || compatibility.has(room.id)),
-  );
-  const filteredIds = new Set(
-    filtered
-      .filter((room) => compatibility.has(room.id))
-      .map((room) => room.id),
-  );
+  const matches = (room: MeetingRoom) =>
+    (equipment === "Any" || room.amenities.includes(equipment)) &&
+    (floor === "Any" || room.floor === floor);
+
+  const status: Record<string, RoomStatus> = useMemo(() => {
+    const out: Record<string, RoomStatus> = {};
+    for (const room of ROOMS) {
+      const free = isRoomFree(room.id, slot, actions);
+      const fits = room.capacity >= count;
+      if (selected === room.id && free && fits) {
+        out[room.id] = { look: "selected", word: "Chosen", hint: `Yours for ${when} · ${room.capacity - count} seats spare` };
+      } else if (!matches(room)) {
+        out[room.id] = { look: "off", word: "Filtered out", hint: "Doesn't match the filters you picked" };
+      } else if (!fits) {
+        out[room.id] = { look: "off", word: "Too small", hint: `Seats ${room.capacity} · you need ${count}` };
+      } else if (!free) {
+        let next: number | null = null;
+        for (let t = toMinutes(slot.start) + 30; t + length <= WORK_END; t += 30) {
+          if (freeAt(room, t)) { next = t; break; }
+        }
+        out[room.id] = {
+          look: "busy",
+          word: "Booked",
+          hint: `Booked at ${formatTime(slot.start)} · ${next === null ? "no free time left that day" : `next free at ${formatTime(fromMinutes(next))}`}`,
+        };
+      } else {
+        out[room.id] = {
+          look: "free",
+          word: "Free",
+          hint: `Free ${when} · fits your ${count} ${count === 1 ? "person" : "people"}`,
+        };
+      }
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actions, slot.date, slot.start, slot.end, count, selected, equipment, floor]);
+
   const choose = (id: string) => {
     const room = ROOMS.find((item) => item.id === id);
-    if (!room || !compatibility.has(id)) return;
+    if (!room || !compatibility.has(id) || !matches(room)) return;
     setSelected(id);
     onChoose?.(room);
   };
+  const chosen = ROOMS.find((room) => room.id === selected && compatibility.has(room.id));
+  // Times around the chosen one, so a booked room's next opening is one click away.
+  const around = [-60, -30, 0, 30, 60]
+    .map((d) => toMinutes(slot.start) + d)
+    .filter((t) => t >= WORK_START && t + length <= WORK_END);
+
+  const chip = (on: boolean) => clsx("rf-chip", on && "rf-chip-on");
   return (
     <section className="space-y-4">
       {standalone && (
@@ -126,134 +183,141 @@ export default function OfficeSpaceFinder({
           </label>
         </div>
       )}
-      <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-3 text-sm text-indigo-900 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-200">
-        <strong>{formatDate(slot.date)}</strong> · {formatTime(slot.start)}–
-        {formatTime(slot.end)} · {count} {count === 1 ? "person" : "people"}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,.75fr)]">
-        <OfficeFloorMap
-          rooms={ROOMS}
-          selectedId={selected}
-          availableIds={filteredIds}
-          onSelect={choose}
-        />
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2 rounded-xl bg-slate-100 p-2 dark:bg-slate-800/60">
-            <Filter className="m-2 size-4 text-slate-400" />
-            <select
-              className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 transition hover:border-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-50 dark:[color-scheme:dark] dark:hover:border-slate-400"
-              value={equipment}
-              onChange={(e) => setEquipment(e.target.value)}
-              aria-label="Equipment filter"
-            >
-              <option>Any</option>
-              <option>Video</option>
-              <option>Display</option>
-              <option>Whiteboard</option>
-              <option>Projector</option>
-              <option>Accessible</option>
-            </select>
-            <select
-              className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 transition hover:border-slate-300 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-50 dark:[color-scheme:dark] dark:hover:border-slate-400"
-              value={floor}
-              onChange={(e) => setFloor(e.target.value)}
-              aria-label="Floor filter"
-            >
-              <option>Any</option>
-              {[...new Set(ROOMS.map((room) => room.floor))].map((value) => (
-                <option key={value}>{value}</option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1.5 px-2 text-xs">
-              <input
-                type="checkbox"
-                checked={availableOnly}
-                onChange={(e) => setAvailableOnly(e.target.checked)}
-              />{" "}
-              Available only
-            </label>
-          </div>
-          <div
-            className="max-h-[420px] space-y-2 overflow-y-auto pr-1"
-            aria-label="Room directory"
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rf-when">
+          <strong>{formatDate(slot.date)}</strong> · {when} · {count}{" "}
+          {count === 1 ? "person" : "people"}
+        </span>
+        <span className="mx-1 hidden h-6 w-px bg-[#E4E7DA] sm:block dark:bg-slate-700" />
+        <button type="button" className={chip(floor === "Any")} onClick={() => setFloor("Any")}>
+          All floors
+        </button>
+        {floors.map((f) => (
+          <button key={f} type="button" className={chip(floor === f)} onClick={() => setFloor(floor === f ? "Any" : f)}>
+            {f}
+          </button>
+        ))}
+        {EQUIPMENT.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={chip(equipment === item)}
+            aria-pressed={equipment === item}
+            onClick={() => setEquipment(equipment === item ? "Any" : item)}
           >
-            {filtered.length === 0 && (
-              <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700">
-                No rooms match these filters for the full interval. Try a
-                different time, capacity, or equipment filter.
+            {ICON[item]} {item}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <OfficeRoomPicker
+          rooms={ROOMS}
+          status={status}
+          onSelect={choose}
+          fallback={
+            <OfficeFloorMap
+              rooms={ROOMS}
+              selectedId={selected}
+              availableIds={new Set(ROOMS.filter((r) => compatibility.has(r.id) && matches(r)).map((r) => r.id))}
+              onSelect={choose}
+            />
+          }
+        />
+
+        <div className="space-y-3">
+          {chosen ? (
+            <div className="ac-card rf-book p-5">
+              <div className="rf-eyebrow">{chosen.floor}</div>
+              <h3 className="rf-book-title">{chosen.name}</h3>
+              <div className="rf-tags mt-2">
+                <span>👥 {chosen.capacity} people</span>
+                {chosen.amenities.map((a) => (
+                  <span key={a}>
+                    {ICON[a] ?? ""} {a}
+                  </span>
+                ))}
               </div>
-            )}
-            {filtered.map((room) => {
-              const available = compatibility.has(room.id);
-              const active = selected === room.id;
-              return (
+              <div className="rf-eyebrow mt-4">{formatDate(slot.date)}</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {around.map((t) => {
+                  const on = t === toMinutes(slot.start);
+                  const free = freeAt(chosen, t);
+                  const label = on ? when : formatTime(fromMinutes(t));
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      disabled={!free || on || !!suppliedSlot}
+                      onClick={() => setTime(fromMinutes(t))}
+                      className={clsx("rf-slot", on && "rf-slot-on", !free && !on && "rf-slot-no")}
+                      title={free ? (suppliedSlot ? "Change the time in the Availability step" : "Move to this time") : "Booked"}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="rf-fit mt-3">
+                Fits your {count} · {chosen.capacity - count} {chosen.capacity - count === 1 ? "seat" : "seats"} spare
+                {chosen.amenities.includes("Video") ? " · has video for remote guests" : ""}
+              </div>
+              {standalone ? (
                 <button
                   type="button"
-                  key={room.id}
-                  disabled={!available}
-                  onClick={() => choose(room.id)}
-                  className={clsx(
-                    "w-full rounded-xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-indigo-500",
-                    active
-                      ? "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500/15 dark:bg-indigo-500/10"
-                      : available
-                        ? "border-slate-200 bg-white hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900"
-                        : "cursor-not-allowed border-slate-200 bg-slate-50 opacity-60 dark:border-slate-800 dark:bg-slate-950",
-                  )}
+                  className="rec-send mt-4 w-full justify-center"
+                  style={{ "--c": "#63703C" } as CSSProperties}
+                  onClick={() => onSaveStandalone?.(chosen, slot, count)}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 font-semibold">
-                        <Building2 className="size-4 text-indigo-500" />
-                        {room.name}
-                      </div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {room.floor} · {room.type}
-                      </div>
-                    </div>
-                    {active ? (
-                      <Badge tone="blue">
-                        <Check className="size-3" /> Selected
-                      </Badge>
-                    ) : (
-                      <Badge tone={available ? "green" : "slate"}>
-                        {available ? "Available" : "Unavailable"}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
-                    <span className="flex items-center gap-1">
-                      <Users className="size-3.5" /> {room.capacity}
-                    </span>
-                    {room.amenities.map((item) => (
-                      <span
-                        key={item}
-                        className="flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800"
-                      >
-                        <Monitor className="size-3" />
-                        {item}
-                      </span>
-                    ))}
-                  </div>
+                  <Check className="size-[18px]" /> Book {chosen.name} · {formatTime(slot.start)}
                 </button>
-              );
-            })}
+              ) : (
+                <div className="rf-picked mt-4">
+                  <Check className="size-4" /> Chosen for this meeting · continue to the agenda
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="ac-card p-5">
+              <div className="rf-eyebrow">Your room</div>
+              <h3 className="rf-book-title">Pick a room in the office</h3>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Hover a room to peek inside. Green rooms are free for {when}; click one to choose it.
+              </p>
+            </div>
+          )}
+
+          <div className="ac-card p-3" aria-label="Room list">
+            <div className="rf-eyebrow px-2 pb-2 pt-1">All rooms</div>
+            <ul className="space-y-1">
+              {ROOMS.map((room) => {
+                const s = status[room.id];
+                const can = compatibility.has(room.id) && matches(room);
+                return (
+                  <li key={room.id}>
+                    <button
+                      type="button"
+                      disabled={!can}
+                      onClick={() => choose(room.id)}
+                      className={clsx("rf-row", s.look === "selected" && "rf-row-on")}
+                    >
+                      <span className="rf-row-dot" data-look={s.look} />
+                      <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
+                      <span className="flex items-center gap-1 text-xs text-slate-500">
+                        <Users className="size-3.5" /> {room.capacity}
+                      </span>
+                      <span className="rf-row-word" data-look={s.look}>
+                        {s.word}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </div>
       </div>
-      {standalone && selected && (
-        <div className="flex justify-end">
-          <Button
-            variant="primary"
-            onClick={() => {
-              const room = ROOMS.find((item) => item.id === selected);
-              if (room) onSaveStandalone?.(room, slot, count);
-            }}
-          >
-            Book room
-          </Button>
-        </div>
-      )}
     </section>
   );
 }

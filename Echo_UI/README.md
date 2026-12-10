@@ -88,6 +88,24 @@ Team Dinner & Event Planner, same date: same four steps and rules in the new loo
 step track, Lunch/Dinner tiles, a honey "suggested intervention" card with the shared-meal drawing, honey venue
 cards and map pins, olive table times, shared buttons) (`TeamEventPlanner.tsx`, `RestaurantMap.tsx`).
 
+Room finder as a 3D office, 2026-12-09: "Find and book a room" and the scheduler's Location step show the office
+in 3D, each floor an island and each room a toy diorama (`OfficeRoomPicker.tsx`, `roomOffice3d.ts`, `roomToys.ts`).
+Hovering a room (or focusing its pin) lifts it and pops up a card with a turning close-up, its size and
+equipment, and why it is or is not free (booked rooms name the next free time). Clicking a free room chooses it;
+a booking card shows times around the chosen one and the fit check, and books through the existing flow. Floor
+and equipment filters are chips. The same rooms stay as a plain list for keyboards and screen readers; without
+WebGL the old floor plan (`OfficeFloorMap.tsx`) is shown. Room data, availability and booking rules are unchanged.
+
+Venue step as a 3D map, 2026-12-09: the Team Dinner & Event Planner's "Choose venue" step shows the streets around
+the office as a tilted 3D map, north up (`VenueMap3D.tsx`, `venueScene3d.ts`, `venueToys.ts`). Streets follow the DC
+grid around Foggy Bottom (numbered and lettered streets, Pennsylvania, New Hampshire and Connecticut Avenues,
+Washington Circle); blocks hold simplified colourful buildings, not real footprints. Each checked restaurant from
+`venues.ts` is a toy shop at its address, nudged off the street. Hover a shop or its row in the side list to peek
+inside at a table set for the team; click to choose it: it glows, a dotted route along streets and three walkers
+appear, and the side panel shows the place, the route, the budget and Continue to review. Walk chips and food tiles
+filter the same 42 places as before; the camera fits what is shown and pans to a place hovered in the list. The map moves like a street map: drag to move, scroll (or pinch) to zoom where the pointer is, right-drag (or Shift-drag) to turn, N to reset, 3D to switch between tilted and flat. Without
+WebGL the OpenStreetMap view (`RestaurantMap.tsx`) is shown. Venue data and booking rules are unchanged.
+
 Answer pages, same date: the shared top bar replaces the sidebar on every Ask Echo page; "Your questions" in the
 top bar opens the question list as a drawer. The olive banner shows the whole question (smaller type for long
 questions instead of cutting it off), with the agents' progress, Stop / New question / Executive deck and the

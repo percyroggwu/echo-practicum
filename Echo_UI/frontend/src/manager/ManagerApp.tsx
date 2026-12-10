@@ -337,7 +337,7 @@ function MeetingPrep({ managerName, partners, gapCount, visibility, loading, qua
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">A ready brief, filled in with your data</p>
       </div>
-      <div className="grid gap-5 md:grid-cols-3">
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         <MeetCard
           kind="team"
           color="#7B934B"
@@ -1053,12 +1053,12 @@ function Workspace({ manager, onLeave }: { manager: Manager; onLeave: () => void
                   </button>
                 ))}
               </nav>
-              <div className="flex items-center justify-end gap-2.5">
+              <div className="flex min-w-0 items-center justify-end gap-1 sm:gap-2.5">
                 <div className="hidden min-w-0 truncate text-sm text-slate-600 lg:block dark:text-slate-300">
                   <span className="font-semibold text-slate-900 dark:text-white">{manager.Manager_Name}</span> · {manager.Primary_Team}{updates.data?.quarter ? ` · ${updates.data.quarter}` : ''}
                 </div>
                 {!fixed && (
-                  <select value={range.id} onChange={(e) => setPeriod(e.target.value)} disabled={busy} className="max-w-[9.5rem] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" aria-label="Time period">
+                  <select value={range.id} onChange={(e) => setPeriod(e.target.value)} disabled={busy} className="min-w-0 max-w-[6.5rem] rounded-lg sm:max-w-[9.5rem] border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" aria-label="Time period">
                     {periods.map((p) => (
                       <option key={p.id} value={p.id}>{p.label}</option>
                     ))}

@@ -188,7 +188,7 @@ export default function RecognizeTool({
           )}
         </div>
       ) : (
-        <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,520px)_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-7 lg:grid-cols-[minmax(0,520px)_minmax(0,1fr)]">
           <div className="ac-card space-y-7 p-6 sm:p-7">
             <div>
               <h3 className="flex items-baseline gap-3 font-display text-2xl font-semibold tracking-tight">

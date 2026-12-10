@@ -20,6 +20,16 @@ postcards for people to thank, illustrated "What you can do"); frontend-only, sa
 the office polish (lighting, thinner threads) in `office3d.ts`, and the Ask Echo start page in the same look (all suggestions as
 chips, six-agent E, meeting briefs and Recent). Checked by `npm run build`, the 6 question-start checks and fixture screenshots.
 
+Room finder in 3D (2026-12-09, branch `room-3d`): the room finder and the scheduler's Location step show the office
+as 3D toy rooms with a hover preview and click-to-choose; frontend-only, same rooms, availability and booking.
+Checked by `npm run build` and browser runs of the full scheduler flow and the standalone booking with fixture data
+(desktop and 390 px); see [Echo_UI/README.md](../Echo_UI/README.md#features).
+
+Venue step in 3D (2026-12-09, same branch): the event planner's venue step shows the streets around the office as a
+tilted 3D map with toy restaurants at their checked addresses, a hover preview, a linked side list and a walking
+route; frontend-only, same venues and filters. Checked by `npm run build` and browser runs of the planner (event
+details to the chosen venue) at 1440, 1920 and 390 px with fixture data.
+
 ## Rename branch: live check and chart-correction loop fix, 2026-12-01
 
 Branch `rename-agents`, cut from `live-round6-fixes` at `4b32232`. Not pushed: the user pushes and opens the PR.
