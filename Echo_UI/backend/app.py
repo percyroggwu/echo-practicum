@@ -350,9 +350,10 @@ def manager_discovery(manager_id: str):
     # Findings saved with save_discovery.py (committed), so the Ping still has the story when live AI is down.
     recorded = ((read_json(RECORDED_DISCOVERY, {}) or {}).get(scope.manager_id.upper()) or {}).get("findings") or []
     if latest or recorded:
-        findings = list((latest[1]["findings"] if latest else []))
-        covered = {tuple(item.get("employee_ids") or ()) for item in findings}
-        findings += [item for item in recorded if tuple(item.get("employee_ids") or ()) not in covered]
+        # The saved story wins for a person it covers, so the Ping always opens with it; live findings fill in the rest.
+        saved = {tuple(item.get("employee_ids") or ()) for item in recorded}
+        findings = list(recorded) + [item for item in (latest[1]["findings"] if latest else [])
+                                     if tuple(item.get("employee_ids") or ()) not in saved]
         base = latest[1] if latest else {"status": "completed", "period": None, "coverage": None}
         return {"source": "live" if latest else "recorded", "as_of": latest[0] if latest else None,
                 "discovery": {**base, "findings": findings[:6]}, "question": latest[2] if latest else None}
