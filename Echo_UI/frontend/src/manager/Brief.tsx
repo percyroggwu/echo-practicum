@@ -253,6 +253,23 @@ export function briefBlocks(answer: string): BriefBlock[] {
   return blocks
 }
 
+/** The raw "Source rows" tables of an answer: a label line, then a table of several rows. They move out of the written
+ * answer (the chart and the explanation say it better) and sit behind "Show the data". A one-row table is the figure itself and stays. */
+export function foldSourceTables(blocks: BriefBlock[]): { blocks: BriefBlock[]; tables: string[] } {
+  const kept: BriefBlock[] = []
+  const tables: string[] = []
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]
+    const next = blocks[i + 1]
+    const labelled = (block.kind === 'text' || block.kind === 'heading') && /^source rows/i.test(block.text.trim())
+    if (labelled && next?.kind === 'table' && next.text.trim().split('\n').filter((line) => !/^\|[\s|:-]+\|$/.test(line.trim())).length > 2) {
+      tables.push(next.text)
+      i++
+    } else kept.push(block)
+  }
+  return { blocks: kept, tables }
+}
+
 const isTable = (text: string) => text.trim().split('\n').every((line) => line.trim().startsWith('|'))
 const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
 const label = (name: string) => name.replace(/_/g, ' ')
@@ -334,6 +351,7 @@ export default function Brief({
   }
   const [draft, setDraft] = useState<Example | null>(null)
   const [fullBrief, setFullBrief] = useState(false)
+  const [showData, setShowData] = useState(false)
   const flowRef = useRef<HTMLDivElement>(null)
 
   if (!artifact || meta.state === 'failed' || meta.state === 'cancelled' || artifact.status === 'failed') {
@@ -391,7 +409,7 @@ export default function Brief({
         .slice(0, 4)
   const lead = /\d[\d,.]*/.exec(meaning[0] ?? '')?.[0]
   const meaningShort = (meaning.length > 2 && lead && artifact.headline?.includes(lead) ? meaning.slice(1) : meaning).slice(0, 2)
-  const allBlocks = briefBlocks(artifact.answer)
+  const { blocks: allBlocks, tables: dataTables } = foldSourceTables(briefBlocks(artifact.answer))
   // Without a headline card the brief's first sentence becomes the headline, so every answer opens with its one-line result.
   const firstBlock = allBlocks[0]
   const firstText = !card && firstBlock?.kind === 'text' ? firstBlock : null
@@ -584,10 +602,20 @@ export default function Brief({
   const hasVisual = charts.length > 0 || !!artifact.journey || chartFailed
   const rightCard = card ? briefCard : baseBlocks.length > 0 ? brief : null
   // Left (wider): the summary, with the chart under it. Right: Discovery. Narrow screens stack them in that order.
-  const mainColumn = (rightCard || hasVisual) && (
+  const mainColumn = (rightCard || hasVisual || dataTables.length > 0) && (
     <div className="min-w-0 space-y-4">
+      {/* A chart question answers with the chart first; the explanation sits under it. */}
+      {charts.length > 0 && visual}
       {rightCard}
-      {hasVisual && visual}
+      {charts.length === 0 && hasVisual && visual}
+      {dataTables.length > 0 && (
+        <div>
+          <button onClick={() => setShowData(!showData)} aria-expanded={showData} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200">
+            {showData ? 'Hide the data' : 'Show the data'} <ChevronDown className={clsx('size-4 transition-transform', showData && 'rotate-180')} />
+          </button>
+          {showData && <div className="slide-in mt-2">{dataTables.map((table, i) => <MarkdownTable key={i} text={table} />)}</div>}
+        </div>
+      )}
     </div>
   )
   const peopleAndBrief = (hasPeople || mainColumn) && (
